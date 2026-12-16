@@ -28,6 +28,10 @@ def create_app(config_path: Optional[str] = None,
 
     app = Flask(__name__)
     app.config["PULSE"] = cfg
+    from . import timefmt
+
+    timefmt.configure(cfg["app"].get("timezone") or "Asia/Dubai",
+                      cfg["app"].get("timezone_label") or "GST")
     _apply_flask_settings(app, cfg)
     _prepare_storage(app, cfg)
 
@@ -151,6 +155,10 @@ def _register_template_helpers(app: Flask) -> None:
         keys = set(errors or {})
         return {f["tab_id"] for f in ScreenRepository.fields(screen) if f["key"] in keys}
 
+    from . import timefmt
+
+    app.jinja_env.filters["gst"] = timefmt.fmt
+    app.jinja_env.globals["tz_label"] = timefmt.label
     app.jinja_env.globals.update(
         screen_tabs=ScreenRepository.tabs,
         screen_fields=ScreenRepository.fields,

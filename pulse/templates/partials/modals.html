@@ -1,0 +1,75 @@
+{# Shared pop-ups and the table pager. #}
+
+{% macro export_button(label="Export") -%}
+<button class="btn btn-secondary" type="button" data-modal-open="export-modal">
+  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8l8 8M16 8l-8 8"/></svg>
+  {{ label }} to Excel</button>
+{%- endmacro %}
+
+{% macro export_modal(action, ranges, keep, subject) -%}
+<dialog class="modal" id="export-modal" aria-labelledby="export-title">
+  <form method="get" action="{{ action }}" data-download data-range-form>
+    <h2 id="export-title">Export to Excel</h2>
+    <p class="muted caption">{{ subject }}. Times are in {{ tz_label() }}.{% if keep.values()|select|list %} Your current search and filters apply.{% endif %}</p>
+    {% for k, v in keep.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <fieldset class="options">
+      <legend class="label">Time frame</legend>
+      {% for k, r in ranges.items() %}
+      <label class="check"><input type="radio" name="range" value="{{ k }}" {% if loop.first %}checked{% endif %}> {{ r[0] }}</label>
+      {% if k == "custom" %}
+      <div class="custom-range">
+        <input class="input" type="date" name="from" aria-label="From date">
+        <span class="muted">to</span>
+        <input class="input" type="date" name="to" aria-label="To date">
+      </div>
+      {% endif %}
+      {% endfor %}
+    </fieldset>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Download .xlsx</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro pdf_modal(tabs, action="") -%}
+<dialog class="modal" id="pdf-modal" aria-labelledby="pdf-title">
+  <form method="get" action="{{ action }}" data-download>
+    <input type="hidden" name="pick" value="1">
+    <h2 id="pdf-title">PDF report <span class="mono muted" data-modal-subject></span></h2>
+    <p class="muted caption">Choose the sections to include.</p>
+    <div class="options">
+      <label class="check strong"><input type="checkbox" data-check-all checked> All sections</label>
+      {% for t in tabs %}
+      <label class="check"><input type="checkbox" name="tab" value="{{ t.id }}" data-pick checked> {{ loop.index }}. {{ t.name }}</label>
+      {% endfor %}
+      <label class="check"><input type="checkbox" name="comments" value="1" data-pick checked> Comments</label>
+      <label class="check"><input type="checkbox" name="audit" value="1" data-pick checked> Audit trail</label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Download PDF</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro pager(page, total, per_page, noun="rows") -%}
+{% set pages = ((total - 1) // per_page) + 1 if total else 1 %}
+<div class="pager">
+  <span class="caption muted tnum">{% if total %}{{ (page - 1) * per_page + 1 }}–{{ [page * per_page, total]|min }} of {{ total }} {{ noun }}{% else %}0 {{ noun }}{% endif %}</span>
+  <span class="pager-nav">
+    {% set args = request.args.to_dict() %}
+    {% set va = request.view_args or {} %}
+    {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for(request.endpoint, **dict(va, **args)) }}">← Previous</a>{% endif %}
+    <span class="caption">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for(request.endpoint, **dict(va, **args)) }}">Next →</a>{% endif %}
+  </span>
+  <label class="page-size caption muted">Rows
+    <select class="input select" data-page-size aria-label="Rows per page">
+      {% for n in (10, 25, 50, 100) %}<option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+  </label>
+</div>
+{%- endmacro %}

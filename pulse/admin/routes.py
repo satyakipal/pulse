@@ -66,12 +66,14 @@ def menu_form(menu_id=None):
             if menu:
                 repo.update(menu, form.get("name"), form.get("emoji"), form.get("description"),
                             active=form.get("active") == "1", view=view,
-                            screen_id=screen_id, user=current_user.username)
+                            screen_id=screen_id, user=current_user.username,
+                            acronym=form.get("acronym"))
                 flash("Menu updated.", "success")
             else:
                 repo.create(form.get("name"), form.get("emoji"), form.get("description"),
                             parent_id=parent_id, view=view,
-                            screen_id=screen_id, user=current_user.username)
+                            screen_id=screen_id, user=current_user.username,
+                            acronym=form.get("acronym"))
                 flash("Menu created.", "success")
             return redirect(url_for("admin.menus"))
         except MenuError as exc:
@@ -127,9 +129,18 @@ def screens():
         except SchemaError as exc:
             flash(str(exc), "error")
     db = get_db()
-    counts = {s["_id"]: db.records.count_documents({"screen_id": s["_id"]}) for s in _screens().all()}
-    return render_template("admin/screens.html", screens=_screens().all(), counts=counts,
-                           admin_section="screens", page_title="Screens")
+    all_screens = _screens().all()
+    counts = {s["_id"]: db.records.count_documents({"screen_id": s["_id"], "deleted": {"$ne": True}})
+              for s in all_screens}
+    # Where each screen is used: "parent › sub menu" for every sub menu pointing at it.
+    parents = {m["_id"]: m for m in db.menus.find({"parent_id": None})}
+    locations = {s["_id"]: [] for s in all_screens}
+    for m in db.menus.find({"screen_id": {"$ne": None}, "parent_id": {"$ne": None}}).sort("order", 1):
+        parent = parents.get(m["parent_id"])
+        if m["screen_id"] in locations and parent:
+            locations[m["screen_id"]].append({"parent": parent, "menu": m})
+    return render_template("admin/screens.html", screens=all_screens, counts=counts,
+                           locations=locations, admin_section="screens", page_title="Screens")
 
 
 @bp.route("/screens/<screen_id>")
@@ -245,10 +256,10 @@ def preview(screen_id):
 
     screen = _screen_or_404(screen_id)
     records = RecordRepository(get_db(), current_app.config["UPLOAD_PATH"])
-    numbers = {f["key"]: records.preview_number(screen, f)
-               for f in ScreenRepository.fields(screen) if f["control"] == "auto_number"}
+    menus = MenuRepository(get_db())
+    numbers = records.preview_number(menus.acronym_for(menus.for_screen(screen["_id"], "create")))
     return render_template("main/form.html", screen=screen, menu=None, parent=None,
-                           record=None, values={}, errors={}, numbers=numbers, list_menu=None,
+                           record=None, values={}, errors={}, next_no=numbers, list_menu=None,
                            mode="preview", admin_section="screens",
                            page_title="Preview: %s" % screen["name"])
 
@@ -272,8 +283,13 @@ def users():
             return redirect(url_for("admin.users"))
         except UserError as exc:
             flash(str(exc), "error")
-    return render_template("admin/users.html", users=repo.all(), role_labels=ROLE_LABELS,
-                           values=request.form, admin_section="users", page_title="Users & access")
+    from ..paging import page_args, paginate
+
+    everyone = repo.all()
+    page, per_page = page_args()
+    return render_template("admin/users.html", users=paginate(everyone, page, per_page),
+                           total=len(everyone), page=page, page_size=per_page,
+                           role_labels=ROLE_LABELS, values=request.form, admin_section="users", page_title="Users & access")
 
 
 @bp.route("/users/<user_id>", methods=["GET", "POST"])

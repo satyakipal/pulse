@@ -20,6 +20,8 @@ DEFAULTS: Dict[str, Any] = {
         "session_cookie_secure": False,
         "session_lifetime_minutes": 480,
         "theme": "aurora",
+        "timezone": "Asia/Dubai",
+        "timezone_label": "GST",
     },
     "mongo": {
         "uri": "mongodb://localhost:27017",

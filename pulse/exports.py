@@ -1,0 +1,101 @@
+"""Excel (.xlsx) exports of list views and the audit trail."""
+import io
+from typing import Iterable, List
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+from . import timefmt
+from .records import display_value
+from .screens import ScreenRepository
+
+HEAD_FILL = PatternFill("solid", fgColor="533AFD")
+HEAD_FONT = Font(bold=True, color="FFFFFF")
+
+
+def _local(dt):
+    """Excel has no time zones: write the GST wall-clock time as a naive datetime."""
+    local = timefmt.to_local(dt)
+    return local.replace(tzinfo=None) if local else None
+
+
+def _book(title: str, headers: List[str], rows: Iterable[list], meta: List[str]) -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = title[:31] or "Export"
+    for line in meta:
+        ws.append([line])
+    ws.append([])
+    head_row = ws.max_row + 1
+    ws.append(headers)
+    for cell in ws[head_row]:
+        cell.fill, cell.font = HEAD_FILL, HEAD_FONT
+        cell.alignment = Alignment(vertical="center")
+    widths = [len(h) for h in headers]
+    for row in rows:
+        ws.append(row)
+        r = ws.max_row
+        for i, value in enumerate(row):
+            if hasattr(value, "strftime"):
+                ws.cell(row=r, column=i + 1).number_format = "dd-mmm-yyyy hh:mm"
+                widths[i] = max(widths[i], 18)
+            else:
+                widths[i] = max(widths[i], min(len(str(value or "")), 60))
+    for i, w in enumerate(widths, start=1):
+        ws.column_dimensions[get_column_letter(i)].width = w + 2
+    ws.freeze_panes = ws.cell(row=head_row + 1, column=2)
+    ws.auto_filter.ref = "A%d:%s%d" % (head_row, get_column_letter(len(headers)), ws.max_row)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _cell(field: dict, value):
+    if field["control"] == "file":
+        return value.get("stored_name", "") if isinstance(value, dict) else ""
+    if field["data_type"] == "boolean":
+        return "Yes" if value else "No"
+    if field["data_type"] in ("integer", "decimal") and value is not None:
+        return value
+    if field["data_type"] in ("date", "datetime") and value is not None and hasattr(value, "strftime"):
+        return value.replace(tzinfo=None) if getattr(value, "tzinfo", None) else value
+    return display_value(field, value)
+
+
+def records_xlsx(screen: dict, records: List[dict], range_label: str, generated_by: str,
+                 app_name: str) -> bytes:
+    fields = [f for f in ScreenRepository.fields(screen) if f["control"] != "auto_number"]
+    tz = timefmt.label()
+    headers = (["%s No" % screen["record_label"]] + [f["label"] for f in fields]
+               + ["Comments", "Created (%s)" % tz, "Created by", "Updated (%s)" % tz, "Updated by"])
+    rows = []
+    for r in records:
+        data = r.get("data", {})
+        rows.append([r.get("number", "")] + [_cell(f, data.get(f["key"])) for f in fields]
+                    + [len(r.get("comments") or []), _local(r.get("created_at")),
+                       r.get("created_by", ""), _local(r.get("updated_at")), r.get("updated_by", "")])
+    meta = ["%s · %s export" % (app_name, screen["name"]),
+            "Time frame: %s · %d record%s" % (range_label, len(rows), "" if len(rows) == 1 else "s"),
+            "Generated %s by %s" % (timefmt.fmt(timefmt.now_local()), generated_by)]
+    return _book(screen["record_label"] + "s", headers, rows, meta)
+
+
+def audit_xlsx(entries: List[dict], range_label: str, generated_by: str, app_name: str) -> bytes:
+    from .audit import ACTION_LABELS
+
+    headers = ["Date (%s)" % timefmt.label(), "User", "Username", "Action", "Record No",
+               "Record", "Screen", "Changes"]
+    rows = []
+    for a in entries:
+        changes = "; ".join(
+            "%s: %s%s" % (c.get("label", ""), (str(c["old"]) + " -> ") if c.get("old") else "",
+                          c.get("new") if c.get("new") not in (None, "") else "(cleared)")
+            for c in a.get("changes") or [])
+        rows.append([_local(a.get("at")), a.get("user_name", ""), a.get("username", ""),
+                     ACTION_LABELS.get(a.get("action"), a.get("action", "")), a.get("number", ""),
+                     a.get("title", ""), a.get("screen_name", ""), changes])
+    meta = ["%s · Audit trail export" % app_name,
+            "Time frame: %s · %d entr%s" % (range_label, len(rows), "y" if len(rows) == 1 else "ies"),
+            "Generated %s by %s" % (timefmt.fmt(timefmt.now_local()), generated_by)]
+    return _book("Audit trail", headers, rows, meta)

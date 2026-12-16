@@ -1,4 +1,5 @@
 {% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
 {% macro icon(name) -%}
 <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == "view" %}<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
@@ -9,10 +10,7 @@
 {%- endmacro %}
 {% block breadcrumb %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endblock %}
 {% block title %}{{ menu.name }}{% endblock %}
-{% block actions %}
-  {% if create_menu and can_edit %}<a class="btn btn-primary" href="{{ url_for('main.menu', slug=create_menu.slug) }}">+ {{ create_menu.name }}</a>{% endif %}
-  <a class="btn btn-secondary" href="{{ url_for('main.menu', slug=menu.slug) }}">{{ menu.name }}</a>
-{% endblock %}
+{% block actions %}{{ ui.export_button() }}{% endblock %}
 {% block strip %}
 <form class="filter-strip" method="get">
   <div class="search">
@@ -41,7 +39,7 @@
     <thead><tr>
       <th>{{ screen.record_label }} No</th>
       {% for c in columns if c.control != "auto_number" %}<th>{{ c.label }}</th>{% endfor %}
-      <th>Created</th>
+      <th>Created ({{ tz_label() }})</th>
       <th class="right sticky">Actions</th>
     </tr></thead>
     <tbody>
@@ -54,13 +52,14 @@
           {% set v = display_value(c, raw) %}
           <td {% if c.control in ("text", "textarea", "markdown") and c.data_type == "string" %}class="wrap"{% endif %}>{% if c.control in ("dropdown", "radio") and v %}<span class="chip {{ chip_class(c, raw) }}">{{ v }}</span>{% else %}{{ v|truncate(60) }}{% endif %}</td>
         {% endfor %}
-        <td class="tnum muted">{{ r.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td class="tnum muted">{{ r.created_at|gst('%d %b %y %H:%M', false) }}</td>
         <td class="right sticky">
           <div class="actions">
             <a class="act" href="{{ href }}?mode=view" title="View" aria-label="View">{{ icon("view") }}</a>
             {% if can_edit %}<a class="act" href="{{ href }}" title="Edit" aria-label="Edit">{{ icon("edit") }}</a>{% endif %}
             <a class="act" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
-               title="Download PDF report" aria-label="Download PDF report">{{ icon("download") }}</a>
+               data-modal-open="pdf-modal" data-action="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
+               data-subject="{{ r.number }}" title="Download PDF report" aria-label="Download PDF report">{{ icon("download") }}</a>
             {% if can_edit %}
             <form method="post" action="{{ url_for('main.delete_record', screen_slug=screen.slug, record_id=r._id) }}" data-confirm="Delete {{ r.number }}? It will be hidden from the portal.">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -74,15 +73,7 @@
     </tbody>
   </table>
   </div>
-  {% set pages = ((total - 1) // page_size) + 1 %}
-  {% if pages > 1 %}
-  <div class="pager">
-    {% set args = dict(request.args) %}
-    {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.menu', slug=menu.slug, **args) }}">← Previous</a>{% endif %}
-    <span class="caption">Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.menu', slug=menu.slug, **args) }}">Next →</a>{% endif %}
-  </div>
-  {% endif %}
+  {{ ui.pager(page, total, page_size, screen.record_label|lower ~ "s") }}
   {% else %}
   <div class="empty-state">
     <h2>{% if q or filters.values()|select|list or period != 'all' %}No matches{% else %}No {{ screen.record_label|lower }}s yet{% endif %}</h2>
@@ -90,4 +81,6 @@
   </div>
   {% endif %}
 </div>
+{{ ui.export_modal(url_for('main.export_list', slug=menu.slug), ranges, dict(filters, q=q), screen.name ~ ": every field of each " ~ screen.record_label|lower) }}
+{{ ui.pdf_modal(pdf_tabs) }}
 {% endblock %}

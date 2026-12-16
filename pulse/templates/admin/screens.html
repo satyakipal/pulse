@@ -1,21 +1,39 @@
 {% extends "layout.html" %}
 {% block subtitle %}<p class="subtitle">A screen defines the tabs and fields of one kind of record, such as an Incident.</p>{% endblock %}
+{% block actions %}<button class="btn btn-primary" type="button" data-modal-open="new-screen">+ New screen</button>{% endblock %}
 {% block content %}
-<div class="grid">
+<div class="screen-grid">
   {% for s in screens %}
-  <a class="card card-link" href="{{ url_for('admin.builder', screen_id=s._id) }}">
-    <h2>{{ s.name }}</h2>
-    <p class="muted">{{ s.description or ("Records called " ~ s.record_label) }}</p>
-    <span class="caption tnum">{{ s.tabs|length }} tabs · {{ s.fields|selectattr('active')|list|length }} fields · {{ counts[s._id] }} records</span>
+  <a class="card card-link screen-card" href="{{ url_for('admin.builder', screen_id=s._id) }}">
+    <div class="screen-card-head">
+      <h2>{{ s.name }}</h2>
+      <span class="caption tnum">{{ counts[s._id] }} record{{ "" if counts[s._id] == 1 else "s" }}</span>
+    </div>
+    <div class="screen-loc" aria-label="Menu location">
+      {% for group in locations[s._id]|groupby("parent.name") %}
+        {% set p = group.list[0].parent %}
+        <span class="loc-chip">{{ p.emoji }} {{ p.name }} › {% for loc in group.list %}{{ loc.menu.name }}{% if not loop.last %}, {% endif %}{% endfor %}</span>
+      {% else %}
+        <span class="loc-chip none">Not in any menu yet</span>
+      {% endfor %}
+    </div>
+    <span class="caption tnum muted">{{ s.tabs|length }} tabs · {{ s.fields|selectattr('active')|list|length }} fields{% if s.description %} · {{ s.description|truncate(50) }}{% endif %}</span>
   </a>
+  {% else %}
+  <div class="card empty-state"><h2>No screens yet</h2><p class="muted">Use New screen to define your first record type.</p></div>
   {% endfor %}
-  <form class="card" method="post">
+</div>
+<dialog class="modal" id="new-screen" aria-labelledby="new-screen-title">
+  <form method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h2>New screen</h2>
+    <h2 id="new-screen-title">New screen</h2>
     <div class="field"><label for="name">Screen name <span class="req">*</span></label><input class="input" id="name" name="name" required placeholder="Incident"></div>
     <div class="field"><label for="record_label">Record label <span class="req">*</span></label><input class="input" id="record_label" name="record_label" required placeholder="Incident"><span class="caption">Used in buttons, e.g. "Save Incident".</span></div>
     <div class="field"><label for="description">Description</label><input class="input" id="description" name="description" placeholder="P1 and P2 incidents"></div>
-    <button class="btn btn-primary" type="submit">Create screen</button>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Create screen</button>
+    </div>
   </form>
-</div>
+</dialog>
 {% endblock %}

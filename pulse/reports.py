@@ -7,6 +7,7 @@ from typing import Optional
 from fpdf import FPDF
 from fpdf.fonts import FontFace
 
+from . import timefmt
 from .records import display_value
 from .screens import ScreenRepository
 
@@ -48,7 +49,7 @@ def _value(field: dict, value) -> str:
         parts = [value.get("stored_name") or value.get("original_name", "")]
         extra = [p for p in (_size(value.get("size")), value.get("uploaded_by")) if p]
         if value.get("uploaded_at"):
-            extra.append(value["uploaded_at"].strftime("%d %b %Y %H:%M"))
+            extra.append(timefmt.fmt(value["uploaded_at"]))
         if extra:
             parts.append(" · ".join(extra))
         return "\n".join(parts)
@@ -79,7 +80,25 @@ class _ReportPDF(FPDF):
         self.cell(0, 5, "Page %d of {nb}" % self.page_no(), align="R")
 
 
-def build_record_pdf(screen: dict, record: dict, app_name: str, generated_by: str) -> bytes:
+def _section(pdf, width, title):
+    if pdf.get_y() > pdf.h - 50:
+        pdf.add_page()
+    y = pdf.get_y()
+    pdf.set_fill_color(*SOFT)
+    pdf.rect(pdf.l_margin, y, width, 9, "F")
+    pdf.set_fill_color(*PRIMARY)
+    pdf.rect(pdf.l_margin, y, 1.2, 9, "F")
+    pdf.set_xy(pdf.l_margin + 4, y)
+    pdf.set_text_color(*INK)
+    pdf.set_font("Inter", "B", 11)
+    pdf.cell(width - 4, 9, title)
+    pdf.ln(11)
+
+
+def build_record_pdf(screen: dict, record: dict, app_name: str, generated_by: str,
+                     tabs: Optional[set] = None, comments: bool = True,
+                     audit: bool = True) -> bytes:
+    """tabs: ids of the tabs to include (None = all). comments/audit add those sections."""
     label = screen["record_label"]
     pdf = _ReportPDF("%s Report" % label, record["number"], app_name)
     pdf.add_page()
@@ -104,28 +123,17 @@ def build_record_pdf(screen: dict, record: dict, app_name: str, generated_by: st
     pdf.cell(width * 0.4, 10, record["number"], align="R")
     pdf.set_xy(16, 25)
     pdf.set_font("Inter", "", 8)
-    pdf.cell(width, 5, "Generated %s UTC by %s" % (datetime.utcnow().strftime("%d %b %Y %H:%M"),
-                                                   generated_by))
+    pdf.cell(width, 5, "Generated %s by %s" % (timefmt.fmt(timefmt.now_local()), generated_by))
     pdf.set_y(44)
 
     data = record.get("data", {})
     for n, tab in enumerate(ScreenRepository.tabs(screen), start=1):
+        if tabs is not None and tab["id"] not in tabs:
+            continue
         fields = ScreenRepository.fields(screen, tab["id"])
         if not fields:
             continue
-        if pdf.get_y() > pdf.h - 50:
-            pdf.add_page()
-        # Section heading
-        y = pdf.get_y()
-        pdf.set_fill_color(*SOFT)
-        pdf.rect(pdf.l_margin, y, width, 9, "F")
-        pdf.set_fill_color(*PRIMARY)
-        pdf.rect(pdf.l_margin, y, 1.2, 9, "F")
-        pdf.set_xy(pdf.l_margin + 4, y)
-        pdf.set_text_color(*INK)
-        pdf.set_font("Inter", "B", 11)
-        pdf.cell(width - 4, 9, "%d. %s" % (n, tab["name"]))
-        pdf.ln(11)
+        _section(pdf, width, "%d. %s" % (n, tab["name"]))
 
         pdf.set_font("Inter", "", 9.5)
         pdf.set_draw_color(*HAIRLINE)
@@ -140,30 +148,52 @@ def build_record_pdf(screen: dict, record: dict, app_name: str, generated_by: st
                 row.cell(_value(f, data.get(f["key"])), style=FontFace(color=INK))
         pdf.ln(6)
 
-    # Audit trail
-    if pdf.get_y() > pdf.h - 50:
-        pdf.add_page()
-    y = pdf.get_y()
-    pdf.set_fill_color(*SOFT)
-    pdf.rect(pdf.l_margin, y, width, 9, "F")
-    pdf.set_fill_color(*PRIMARY)
-    pdf.rect(pdf.l_margin, y, 1.2, 9, "F")
-    pdf.set_xy(pdf.l_margin + 4, y)
-    pdf.set_font("Inter", "B", 11)
-    pdf.set_text_color(*INK)
-    pdf.cell(width - 4, 9, "Audit trail")
-    pdf.ln(11)
+    if comments:
+        notes = record.get("comments") or []
+        _section(pdf, width, "Comments (%d)" % len(notes))
+        if not notes:
+            pdf.set_font("Inter", "", 9.5)
+            pdf.set_text_color(*MUTE)
+            pdf.cell(width, 6, "No comments yet.")
+            pdf.ln(10)
+        for c in notes:
+            if pdf.get_y() > pdf.h - 35:
+                pdf.add_page()
+            pdf.set_font("Inter", "B", 9)
+            pdf.set_text_color(*INK)
+            pdf.cell(width * 0.6, 5, c.get("by_name") or c.get("by", ""))
+            pdf.set_font("Inter", "", 8.5)
+            pdf.set_text_color(*MUTE)
+            pdf.cell(width * 0.4, 5, timefmt.fmt(c.get("at")), align="R")
+            pdf.ln(5.5)
+            pdf.set_font("Inter", "", 9.5)
+            pdf.set_text_color(*INK)
+            if c.get("text"):
+                pdf.multi_cell(width, 5, c["text"])
+            if c.get("file"):
+                pdf.set_text_color(*MUTE)
+                pdf.set_font("Inter", "", 8.5)
+                pdf.multi_cell(width, 5, "Attachment: %s (%s)" % (c["file"]["stored_name"],
+                                                                  _size(c["file"].get("size"))))
+            pdf.set_draw_color(*HAIRLINE)
+            pdf.line(pdf.l_margin, pdf.get_y() + 1.5, pdf.l_margin + width, pdf.get_y() + 1.5)
+            pdf.ln(4)
+        pdf.ln(4)
+
+    if not audit:
+        return bytes(pdf.output())
+    _section(pdf, width, "Audit trail")
     pdf.set_font("Inter", "", 9)
     pdf.set_fill_color(255, 255, 255)
     with pdf.table(col_widths=(30, 20, 50), cell_fill_color=(255, 255, 255), cell_fill_mode="NONE", first_row_as_headings=True, line_height=5,
                    borders_layout="HORIZONTAL_LINES", padding=(1.5, 2),
                    headings_style=FontFace(emphasis="BOLD", color=MUTE, fill_color=(255, 255, 255))) as table:
         head = table.row()
-        for h in ("When (UTC)", "By", "What"):
+        for h in ("When (%s)" % timefmt.label(), "By", "What"):
             head.cell(h)
         for h in record.get("history", []):
             row = table.row()
-            row.cell(h["at"].strftime("%d %b %Y %H:%M") if h.get("at") else "")
+            row.cell(timefmt.fmt(h.get("at"), with_label=False))
             row.cell(h.get("by", ""))
             what = h.get("action", "")
             if h.get("fields"):

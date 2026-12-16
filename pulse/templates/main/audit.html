@@ -1,5 +1,7 @@
 {% extends "layout.html" %}
 {% from "partials/activity.html" import when, changes %}
+{% import "partials/modals.html" as ui with context %}
+{% block actions %}{{ ui.export_button() }}{% endblock %}
 {% block subtitle %}<p class="subtitle">Full history of record activity: who did what, and when.</p>{% endblock %}
 {% block strip %}
 <form class="filter-strip audit-filters" method="get">
@@ -44,17 +46,10 @@
     </tbody>
   </table>
   </div>
-  {% set pages = ((total - 1) // page_size) + 1 %}
-  {% if pages > 1 %}
-  <div class="pager">
-    {% set args = dict(request.args) %}
-    {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.audit_trail', **args) }}">← Previous</a>{% endif %}
-    <span class="caption">Page {{ page }} of {{ pages }}</span>
-    {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.audit_trail', **args) }}">Next →</a>{% endif %}
-  </div>
-  {% endif %}
+  {{ ui.pager(page, total, page_size, "entries") }}
   {% else %}
   <div class="empty-state"><h2>No audit entries</h2><p class="muted">{% if q or date_from or date_to or user or action %}Try a wider date range or fewer filters.{% else %}Activity appears here as soon as records are created or changed.{% endif %}</p></div>
   {% endif %}
 </div>
+{{ ui.export_modal(url_for('main.export_audit'), ranges, {"q": q, "user": user, "action": action}, "Audit trail entries with date, user, action and changes") }}
 {% endblock %}

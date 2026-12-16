@@ -1,5 +1,6 @@
 {% extends "layout.html" %}
 {% from "partials/activity.html" import entry %}
+{% import "partials/modals.html" as ui with context %}
 {% block subtitle %}<p class="subtitle">Every change to a record, grouped by record number. Opening a record marks its notifications as read.</p>{% endblock %}
 {% block actions %}
   {% if notice_count %}
@@ -31,4 +32,5 @@
 <div class="card empty-state"><div class="card-emoji">🔔</div><h2>No notifications yet</h2>
   <p class="muted">When someone creates, edits or deletes a record, you'll see it here.</p></div>
 {% endfor %}
+{% if total > 10 %}<div class="card pager-card">{{ ui.pager(page, total, page_size, "records") }}</div>{% endif %}
 {% endblock %}

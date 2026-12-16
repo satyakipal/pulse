@@ -23,6 +23,13 @@
     <label for="description">Short description</label>
     <input class="input" id="description" name="description" value="{{ values.description or '' }}" maxlength="200" placeholder="{{ 'Log a new P1 or P2 incident' if is_child else 'Track P1 and P2 incidents' }}">
   </div>
+  {% if not is_child %}
+  <div class="field">
+    <label for="acronym">Acronym for record numbers</label>
+    <input class="input mono" id="acronym" name="acronym" value="{{ values.acronym or '' }}" maxlength="3" placeholder="auto, e.g. IM" style="width: 120px; text-transform: uppercase">
+    <span class="caption">2-3 letters. Records created under this menu are numbered MM-YY-<b>ACRONYM</b>-0001.</span>
+  </div>
+  {% endif %}
   {% if is_child %}
   {% set current = (values.view or 'placeholder') ~ (':' ~ values.screen_id if values.screen_id and values.view != 'placeholder' else '') %}
   <div class="field">

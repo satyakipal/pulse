@@ -27,7 +27,8 @@
     if (next) next.addEventListener("click", function () { show(current + 1); });
 
     var firstError = panels.findIndex(function (p) { return p.hasAttribute("data-has-error"); });
-    show(firstError >= 0 ? firstError : 0);
+    var hashPanel = window.location.hash ? panels.findIndex(function (p) { return "#" + p.id === window.location.hash; }) : -1;
+    show(firstError >= 0 ? firstError : (hashPanel >= 0 ? hashPanel : 0));
 
     // Before submit, jump to the first empty mandatory text field so it can be seen.
     form.addEventListener("submit", function (e) {
@@ -186,14 +187,22 @@
 /* Local times, and closing pop-up menus when clicking elsewhere. */
 (function () {
   "use strict";
-  var fmtDate = { day: "2-digit", month: "short", year: "numeric" };
-  var fmtTime = { hour: "2-digit", minute: "2-digit" };
-  document.querySelectorAll("time.local-time").forEach(function (el) {
-    var d = new Date(el.getAttribute("datetime"));
-    if (isNaN(d)) return;
-    el.textContent = d.toLocaleDateString(undefined, fmtDate) + " · " + d.toLocaleTimeString(undefined, fmtTime);
-    el.title = d.toString();
+  function syncModeLabel() {
+    var dark = document.documentElement.getAttribute("data-mode") === "dark";
+    document.querySelectorAll("[data-mode-label]").forEach(function (el) {
+      el.textContent = dark ? "☀️ Day mode" : "🌙 Night mode";
+    });
+  }
+  document.querySelectorAll("[data-toggle-mode]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var dark = document.documentElement.getAttribute("data-mode") !== "dark";
+      if (dark) document.documentElement.setAttribute("data-mode", "dark");
+      else document.documentElement.removeAttribute("data-mode");
+      try { localStorage.setItem("pulse-mode", dark ? "dark" : "light"); } catch (e) {}
+      syncModeLabel();
+    });
   });
+  syncModeLabel();
   document.addEventListener("click", function (e) {
     document.querySelectorAll("details[data-pop][open]").forEach(function (d) {
       if (!d.contains(e.target)) d.removeAttribute("open");
@@ -201,5 +210,64 @@
   });
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") document.querySelectorAll("details[data-pop][open]").forEach(function (d) { d.removeAttribute("open"); });
+  });
+})();
+
+/* Pop-up dialogs: export time frame, PDF tab selection, and page-size selectors. */
+(function () {
+  "use strict";
+  document.addEventListener("click", function (e) {
+    var opener = e.target.closest("[data-modal-open]");
+    if (opener) {
+      var dlg = document.getElementById(opener.getAttribute("data-modal-open"));
+      if (!dlg) return;
+      e.preventDefault();
+      var form = dlg.querySelector("form");
+      if (opener.hasAttribute("data-action") && form) form.setAttribute("action", opener.getAttribute("data-action"));
+      var label = dlg.querySelector("[data-modal-subject]");
+      if (label && opener.hasAttribute("data-subject")) label.textContent = opener.getAttribute("data-subject");
+      if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+      return;
+    }
+    var closer = e.target.closest("[data-modal-close]");
+    if (closer) {
+      var d = closer.closest("dialog");
+      if (d) { e.preventDefault(); d.close ? d.close() : d.removeAttribute("open"); }
+      return;
+    }
+    if (e.target.tagName === "DIALOG" && e.target.open) e.target.close(); // click on backdrop
+  });
+  // Close the dialog shortly after a download form is submitted.
+  document.querySelectorAll("dialog form[data-download]").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      var d = form.closest("dialog");
+      setTimeout(function () { if (d.close) d.close(); }, 150);
+    });
+  });
+  // Custom range: enable date inputs only when "Custom" is picked.
+  document.querySelectorAll("[data-range-form]").forEach(function (form) {
+    function sync() {
+      var custom = form.querySelector("input[name=range][value=custom]");
+      form.querySelectorAll(".custom-range input").forEach(function (i) {
+        i.disabled = !(custom && custom.checked);
+        i.required = !!(custom && custom.checked);
+      });
+    }
+    form.addEventListener("change", sync);
+    sync();
+  });
+  // "Select all" toggles for PDF tabs.
+  document.querySelectorAll("[data-check-all]").forEach(function (box) {
+    box.addEventListener("change", function () {
+      box.closest("form").querySelectorAll("input[type=checkbox][data-pick]").forEach(function (c) { c.checked = box.checked; });
+    });
+  });
+  document.querySelectorAll("select[data-page-size]").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var url = new URL(window.location.href);
+      url.searchParams.set("per_page", sel.value);
+      url.searchParams.delete("page");
+      window.location = url.toString();
+    });
   });
 })();

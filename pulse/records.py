@@ -9,7 +9,7 @@ from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from werkzeug.utils import secure_filename
 
 from .screens import OPTION_CONTROLS, ScreenRepository
-from .util import oid, utcnow
+from .util import new_id, oid, utcnow
 
 PAGE_SIZE = 25
 
@@ -140,18 +140,27 @@ class RecordRepository:
             return None
         return path
 
-    def next_number(self, screen: dict, field: dict) -> str:
-        period = utcnow().strftime("%Y%m")
-        doc = self.db.counters.find_one_and_update(
-            {"screen_id": screen["_id"], "field": field["key"], "period": period},
-            {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
-        return "%s-%s-%03d" % (field["prefix"], period, doc["seq"])
+    # Record numbers: <MM>-<YY>-<ACRONYM>-<running number>, e.g. 12-26-IM-0001.
+    # MM and YY are the creation month and year in the portal time zone (GST). The running
+    # number is per acronym and never resets, so numbers stay unique across months.
+    def _number(self, acronym: str, seq: int) -> str:
+        from .timefmt import now_local
 
-    def preview_number(self, screen: dict, field: dict) -> str:
-        period = utcnow().strftime("%Y%m")
-        doc = self.db.counters.find_one({"screen_id": screen["_id"], "field": field["key"],
-                                         "period": period})
-        return "%s-%s-%03d" % (field["prefix"], period, (doc["seq"] if doc else 0) + 1)
+        local = now_local()
+        return "%s-%s-%s-%04d" % (local.strftime("%m"), local.strftime("%y"), acronym, seq)
+
+    def next_number(self, acronym: str) -> str:
+        acronym = (acronym or "REC").upper()
+        doc = self.db.counters.find_one_and_update(
+            {"screen_id": None, "field": "record_no:" + acronym, "period": "all"},
+            {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+        return self._number(acronym, doc["seq"])
+
+    def preview_number(self, acronym: str) -> str:
+        acronym = (acronym or "REC").upper()
+        doc = self.db.counters.find_one({"screen_id": None, "field": "record_no:" + acronym,
+                                         "period": "all"})
+        return self._number(acronym, (doc["seq"] if doc else 0) + 1)
 
     # ---- validation ----
     def validate(self, screen: dict, form, files, record: Optional[dict] = None
@@ -196,23 +205,23 @@ class RecordRepository:
         return data, errors, uploads
 
     # ---- writes ----
-    def create(self, screen: dict, data: Dict, uploads: Dict, user) -> dict:
+    def create(self, screen: dict, data: Dict, uploads: Dict, user, acronym: str = "",
+               menu_id=None) -> dict:
         now = utcnow()
-        number = None
+        number = self.next_number(acronym)
         for field in ScreenRepository.fields(screen):
             if field["control"] == "auto_number":
-                data[field["key"]] = self.next_number(screen, field)
-                number = number or data[field["key"]]
+                data[field["key"]] = number  # auto-number fields show the record number
         doc = {"screen_id": screen["_id"], "screen_version": screen.get("version", 1),
-               "number": number, "data": data, "created_at": now, "updated_at": now,
+               "menu_id": menu_id, "number": number, "data": data,
+               "created_at": now, "updated_at": now,
                "created_by": user.username, "updated_by": user.username,
-               "history": [{"at": now, "by": user.username, "action": "created"}]}
+               "history": [{"at": now, "by": user.username, "action": "created"}],
+               "comments": []}
         doc["_id"] = self.col.insert_one(doc).inserted_id
-        if not number:
-            doc["number"] = str(doc["_id"])[-8:].upper()
-        self._store_files(screen, doc, uploads, user)
-        self.col.update_one({"_id": doc["_id"]}, {"$set": {"number": doc["number"],
-                                                           "data": doc["data"]}})
+        if uploads:
+            self._store_files(screen, doc, uploads, user)
+            self.col.update_one({"_id": doc["_id"]}, {"$set": {"data": doc["data"]}})
         return doc
 
     def update(self, screen: dict, record: dict, data: Dict, uploads: Dict, user) -> None:
@@ -257,12 +266,59 @@ class RecordRepository:
                                                 screen_id=screen["_id"], field=key))
             record["data"][key] = meta
 
+    # ---- comments ----
+    COMMENT_MAX = 5000
+
+    def add_comment(self, screen: dict, record: dict, text: str, upload, user) -> Optional[dict]:
+        """Append a comment (text and/or one file) to the record. Returns None when empty."""
+        text = (text or "").strip()[:self.COMMENT_MAX]
+        has_file = bool(upload and getattr(upload, "filename", ""))
+        if not text and not has_file:
+            return None
+        now = utcnow()
+        comment = {"id": new_id(), "at": now, "by": user.username,
+                   "by_name": getattr(user, "display_name", user.username), "text": text}
+        if has_file:
+            folder = os.path.join(self.upload_root, screen["slug"], str(record["_id"]), "comments")
+            os.makedirs(folder, exist_ok=True)
+            original = secure_filename(upload.filename) or "file"
+            ext = os.path.splitext(original)[1].lower()[:11]
+            stored = secure_filename("%s_Comment_%s%s" % (record.get("number") or "record",
+                                                          now.strftime("%Y%m%d%H%M%S"), ext))
+            path = os.path.join(folder, "%s__%s" % (comment["id"], stored))
+            upload.stream.seek(0)
+            sha = hashlib.sha256()
+            with open(path, "wb") as out:
+                for chunk in iter(lambda: upload.stream.read(65536), b""):
+                    sha.update(chunk)
+                    out.write(chunk)
+            comment["file"] = {"original_name": original, "stored_name": stored,
+                               "path": os.path.relpath(path, self.upload_root),
+                               "size": os.path.getsize(path), "sha256": sha.hexdigest(),
+                               "content_type": upload.mimetype}
+        self.col.update_one({"_id": record["_id"]}, {
+            "$push": {"comments": comment,
+                      "history": {"at": now, "by": user.username, "action": "commented"}},
+            "$set": {"updated_at": now, "updated_by": user.username}})
+        record.setdefault("comments", []).append(comment)
+        return comment
+
+    def comment(self, record: dict, comment_id: str) -> Optional[dict]:
+        return next((c for c in record.get("comments", []) if c.get("id") == comment_id), None)
+
     # ---- search ----
     def search(self, screen: dict, q: str = "", filters: Optional[Dict[str, str]] = None,
-               page: int = 1, since: Optional[datetime] = None) -> Tuple[List[dict], int]:
+               page: int = 1, since: Optional[datetime] = None,
+               until: Optional[datetime] = None, page_size: Optional[int] = PAGE_SIZE
+               ) -> Tuple[List[dict], int]:
+        """Matching records, newest first. page_size=None returns every match (exports)."""
         query: Dict = {"screen_id": screen["_id"], "deleted": {"$ne": True}}
-        if since is not None:
-            query["created_at"] = {"$gte": since}
+        if since is not None or until is not None:
+            query["created_at"] = {}
+            if since is not None:
+                query["created_at"]["$gte"] = since
+            if until is not None:
+                query["created_at"]["$lt"] = until
         clauses = []
         q = (q or "").strip()
         if q:
@@ -283,8 +339,9 @@ class RecordRepository:
         if clauses:
             query["$and"] = clauses
         total = self.col.count_documents(query)
-        cursor = (self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
-                  .skip((max(page, 1) - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
+        if page_size:
+            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
         return list(cursor), total
 
 

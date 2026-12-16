@@ -56,8 +56,17 @@
 
   <main class="workspace">
     {% from "partials/activity.html" import when, changes %}
-    <div class="band {% block band_class %}{% endblock %}">
-    <div class="topbar">
+    <header class="band {% block band_class %}{% endblock %}">
+      <div class="band-row">
+        <div class="band-title">
+          {% block header %}
+          {% block breadcrumb %}{% endblock %}
+          <h1>{% block title %}{{ page_title }}{% endblock %}</h1>
+          {% block subtitle %}{% endblock %}
+          {% endblock %}
+        </div>
+        <div class="header-actions">{% block actions %}{% endblock %}</div>
+        <div class="topbar">
       <details class="pop notif" data-pop>
         <summary class="icon-round" aria-label="Notifications{% if notice_count %}, {{ notice_count }} unread{% endif %}" title="Notifications">
           <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
@@ -86,7 +95,7 @@
               <div class="notif-item {% if not item.read %}unread{% endif %}">
                 <span class="action-chip action-{{ a.action }}">{{ a.action|capitalize }}</span>
                 <span class="notif-meta">{{ when(a.at) }} · {{ a.user_name }}</span>
-                {% if a.action == "updated" and a.changes %}<div class="notif-change">{{ a.changes[0].label }}: {{ a.changes[0].new or "(cleared)" }}{% if a.changes|length > 1 %} +{{ a.changes|length - 1 }}{% endif %}</div>{% endif %}
+                {% if a.action in ("updated", "commented") and a.changes %}<div class="notif-change">{{ a.changes[0].label }}: {{ a.changes[0].new or "(cleared)" }}{% if a.changes|length > 1 %} +{{ a.changes|length - 1 }}{% endif %}</div>{% endif %}
               </div>
               {% endfor %}
             </a>
@@ -106,6 +115,7 @@
         </summary>
         <div class="pop-panel menu-panel">
           <div class="menu-who"><b>{{ current_user.display_name }}</b><span class="caption mono">{{ current_user.username }}</span><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
+          <button class="menu-item" type="button" data-toggle-mode><span data-mode-label>🌙 Night mode</span></button>
           <a class="menu-item" href="{{ url_for('account.change_password') }}">🔑 Change password</a>
           <form method="post" action="{{ url_for('auth.logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -113,20 +123,9 @@
           </form>
         </div>
       </details>
-    </div>
-    {% block header %}
-    <header class="workspace-header">
-      <div class="header-row">
-        <div>
-          {% block breadcrumb %}{% endblock %}
-          <h1>{% block title %}{{ page_title }}{% endblock %}</h1>
-          {% block subtitle %}{% endblock %}
         </div>
-        <div class="header-actions">{% block actions %}{% endblock %}</div>
       </div>
     </header>
-    {% endblock %}
-    </div>
     {% block strip %}{% endblock %}
     <section class="workspace-body">
       {% include "partials/flash.html" %}

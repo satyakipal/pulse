@@ -13,6 +13,9 @@ app:
   session_lifetime_minutes: 480
   # Look of the portal: aurora (light lavender), sunrise (warm peach) or vivid (indigo sidebar).
   theme: aurora
+  # Every system timestamp (created, updated, audit, notifications, exports) is shown in this zone.
+  timezone: Asia/Dubai
+  timezone_label: GST
 
 mongo:
   uri: mongodb://localhost:27017

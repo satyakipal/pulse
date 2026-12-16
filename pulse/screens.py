@@ -29,7 +29,7 @@ CONTROLS = {
     "date": ("Date", ("date",)),
     "datetime": ("Date and time", ("datetime",)),
     "file": ("File upload", ("file",)),
-    "auto_number": ("Auto number (e.g. INC-202612-001)", ("string",)),
+    "auto_number": ("Record number (MM-YY-ACRONYM-0001)", ("string",)),
 }
 DATA_TYPES = {
     "string": "String", "integer": "Integer", "decimal": "Decimal", "boolean": "Boolean",
@@ -322,11 +322,6 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         field["options"] = values.get("options") or []
         if not [o for o in field["options"] if o["active"]]:
             raise SchemaError("Add at least one active option.")
-    if control == "auto_number":
-        prefix = (values.get("prefix") or "").strip().upper()
-        if not re.match(r"^[A-Z][A-Z0-9]{0,9}$", prefix):
-            raise SchemaError("Prefix must be 1-10 letters or digits, starting with a letter.")
-        field["prefix"] = prefix
     if control == "file":
         accept = (values.get("accept") or "").strip().lower()
         exts = [e.strip() for e in accept.replace(";", ",").split(",") if e.strip()]

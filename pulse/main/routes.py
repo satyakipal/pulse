@@ -8,8 +8,10 @@ from flask import (abort, current_app, flash, jsonify, redirect, render_template
 from flask_login import current_user
 
 from ..audit import AuditRepository, describe_changes
+from .. import timefmt
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
+from ..paging import RANGES, page_args, paginate, parse_range
 from ..rbac import EDITOR, VIEWER, can_edit, role_required
 from ..records import RecordRepository
 from ..screens import OPTION_CONTROLS, ScreenRepository
@@ -72,9 +74,12 @@ def _create_view(item, parent, screen):
     if request.method == "POST":
         data, errors, uploads = records.validate(screen, request.form, request.files)
         if not errors:
-            record = records.create(screen, data, uploads, current_user)
+            record = records.create(screen, data, uploads, current_user,
+                                    acronym=MenuRepository(get_db()).acronym_for(parent),
+                                    menu_id=item["_id"])
             AuditRepository(get_db()).log(screen, record, current_user, "created",
                                           describe_changes(screen, {}, record["data"]))
+            _add_comment(screen, record, records)
             flash("%s %s saved." % (screen["record_label"], record["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen["slug"],
                                     record_id=str(record["_id"])))
@@ -83,13 +88,9 @@ def _create_view(item, parent, screen):
     list_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_LIST)
     return render_template("main/form.html", screen=screen, menu=item, parent=parent,
                            active_menu=item, record=None, values=values, errors=errors,
-                           numbers=_previews(records, screen), list_menu=list_menu,
+                           next_no=records.preview_number(MenuRepository(get_db()).acronym_for(parent)),
+                           list_menu=list_menu,
                            mode="create", page_title=item["name"])
-
-
-def _previews(records, screen):
-    return {f["key"]: records.preview_number(screen, f)
-            for f in ScreenRepository.fields(screen) if f["control"] == "auto_number"}
 
 
 def _list_view(item, parent, screen):
@@ -98,13 +99,13 @@ def _list_view(item, parent, screen):
                      if f.get("searchable") and f["control"] in OPTION_CONTROLS]
     filters = {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
     q = request.args.get("q", "")
-    page = max(request.args.get("page", 1, type=int), 1)
+    page, per_page = page_args()
     period = request.args.get("period", "all")
     if period not in PERIODS:
         period = "all"
     since = utcnow() - timedelta(days=PERIODS[period][1]) if PERIODS[period][1] else None
     records = _records()
-    rows, total = records.search(screen, q, filters, page, since=since)
+    rows, total = records.search(screen, q, filters, page, since=since, page_size=per_page)
     hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
                    if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file",)][:2]
     search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
@@ -113,7 +114,54 @@ def _list_view(item, parent, screen):
                            active_menu=item, columns=columns, rows=rows, total=total,
                            q=q, filters=filters, filter_fields=filter_fields, page=page,
                            period=period, periods=PERIODS, search_hint=search_hint,
-                           page_size=25, create_menu=create_menu, page_title=item["name"])
+                           page_size=per_page, create_menu=create_menu, ranges=RANGES,
+                           pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
+
+
+def _list_filters(screen):
+    filter_fields = [f for f in ScreenRepository.fields(screen)
+                     if f.get("searchable") and f["control"] in OPTION_CONTROLS]
+    return {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
+
+
+@bp.route("/m/<slug>/export.xlsx")
+@role_required(VIEWER)
+def export_list(slug):
+    """Excel export of a list view: current search and filters, for the chosen time frame."""
+    from ..exports import records_xlsx
+
+    item = _menu_or_404(slug)
+    screen = ScreenRepository(get_db()).get(item.get("screen_id")) if item.get("screen_id") else None
+    if item.get("parent_id") is None or item.get("view") != VIEW_LIST or screen is None:
+        abort(404)
+    try:
+        since, until, label = parse_range(request.args)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.menu", slug=slug))
+    rows, _ = _records().search(screen, request.args.get("q", ""), _list_filters(screen),
+                                since=since, until=until, page_size=None)
+    data = records_xlsx(screen, rows, label, current_user.display_name,
+                        current_app.config["PULSE"]["app"]["name"])
+    stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name="%s_%s.xlsx" % (
+        screen["slug"].replace("-", "_"), stamp),
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _add_comment(screen, doc, records) -> bool:
+    """Save the comment text/file sent with a form, log it and notify. True when one was added."""
+    comment = records.add_comment(screen, doc, request.form.get("comment_text", ""),
+                                  request.files.get("comment_file"), current_user)
+    if comment is None:
+        return False
+    note = comment["text"] or "(file only)"
+    if comment.get("file"):
+        note += " [%s]" % comment["file"]["stored_name"]
+    AuditRepository(get_db()).log(screen, doc, current_user, "commented",
+                                  [{"key": "comment", "label": "Comment", "old": None,
+                                    "new": note[:300]}])
+    return True
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>", methods=["GET", "POST"])
@@ -148,8 +196,9 @@ def record(screen_slug, record_id):
         flash("Fix the highlighted fields and save again.", "error")
     return render_template("main/form.html", screen=screen, menu=list_menu, parent=parent,
                            active_menu=list_menu, record=doc, values=values, errors=errors,
-                           numbers={}, list_menu=list_menu,
+                           next_no=None, list_menu=list_menu,
                            record_files=bool(records.files(screen, doc)),
+                           pdf_tabs=ScreenRepository.tabs(screen),
                            activity=AuditRepository(get_db()).for_record(doc["_id"])[:20],
                            mode="edit" if can_edit(current_user) and request.args.get("mode") != "view" else "view",
                            page_title="%s %s" % (screen["record_label"], doc["number"]))
@@ -207,8 +256,17 @@ def report_pdf(screen_slug, record_id):
     from ..reports import build_record_pdf
 
     screen, doc = _record_or_404(screen_slug, record_id)
+    options = {}
+    if request.args.get("pick"):  # sent by the "choose tabs" pop-up
+        options = {"tabs": set(request.args.getlist("tab")),
+                   "comments": bool(request.args.get("comments")),
+                   "audit": bool(request.args.get("audit"))}
+        if not options["tabs"] and not options["comments"] and not options["audit"]:
+            flash("Pick at least one section for the PDF.", "error")
+            return redirect(request.referrer or url_for("main.record", screen_slug=screen_slug,
+                                                        record_id=record_id))
     pdf = build_record_pdf(screen, doc, current_app.config["PULSE"]["app"]["name"],
-                           current_user.display_name)
+                           current_user.display_name, **options)
     return send_file(io.BytesIO(pdf), mimetype="application/pdf", as_attachment=True,
                      download_name="%s_Report.pdf" % doc["number"])
 
@@ -224,13 +282,42 @@ def delete_record(screen_slug, record_id):
     return redirect(url_for("main.menu", slug=list_menu["slug"]) if list_menu else url_for("main.home"))
 
 
+@bp.route("/s/<screen_slug>/r/<record_id>/comment", methods=["POST"])
+@role_required(EDITOR)
+def add_comment(screen_slug, record_id):
+    screen, doc = _record_or_404(screen_slug, record_id)
+    if _add_comment(screen, doc, _records()):
+        flash("Comment added to %s." % doc["number"], "success")
+    else:
+        flash("Write a comment or attach a file first.", "error")
+    return redirect(url_for("main.record", screen_slug=screen_slug, record_id=record_id,
+                            mode=request.form.get("mode") or None, _anchor="comments"))
+
+
+@bp.route("/s/<screen_slug>/r/<record_id>/comment/<comment_id>/file")
+@role_required(VIEWER)
+def comment_file(screen_slug, record_id, comment_id):
+    _, doc = _record_or_404(screen_slug, record_id)
+    records = _records()
+    comment = records.comment(doc, comment_id)
+    meta = (comment or {}).get("file")
+    path = records.file_path(meta) if meta else None
+    if path is None:
+        abort(404)
+    return send_file(path, as_attachment=True, download_name=meta["stored_name"],
+                     mimetype=meta.get("content_type") or None)
+
+
 # ---------------- Notifications ----------------
 
 @bp.route("/notifications")
 @role_required(VIEWER)
 def notifications():
-    groups = AuditRepository(get_db()).recent_groups(current_user.doc["_id"], limit=300)
-    return render_template("main/notifications.html", groups=groups, page_title="Notifications")
+    groups = AuditRepository(get_db()).recent_groups(current_user.doc["_id"], limit=1000)
+    page, per_page = page_args()
+    return render_template("main/notifications.html", groups=paginate(groups, page, per_page),
+                           total=len(groups), page=page, page_size=per_page,
+                           page_title="Notifications")
 
 
 @bp.route("/notifications/open/<record_id>")
@@ -270,7 +357,7 @@ def read_all_notifications():
 def audit_trail():
     from datetime import datetime
 
-    from ..audit import ACTION_LABELS, PAGE_SIZE
+    from ..audit import ACTION_LABELS
 
     def parse(name):
         raw = request.args.get(name, "")
@@ -284,14 +371,36 @@ def audit_trail():
     q = request.args.get("q", "")
     username = request.args.get("user", "")
     action = request.args.get("action", "")
-    page = max(request.args.get("page", 1, type=int), 1)
-    rows, total = AuditRepository(get_db()).search(date_from, date_to, q, username, action, page)
+    page, per_page = page_args()
+    rows, total = AuditRepository(get_db()).search(date_from, date_to, q, username, action, page,
+                                                   page_size=per_page)
     users = sorted(get_db().audit.distinct("username"))
     return render_template("main/audit.html", rows=rows, total=total, page=page,
-                           page_size=PAGE_SIZE, q=q, user=username, action=action,
+                           page_size=per_page, ranges=RANGES, q=q, user=username, action=action,
                            date_from=request.args.get("from", ""),
                            date_to=request.args.get("to", ""), users=users,
                            action_labels=ACTION_LABELS, page_title="Audit Trail")
+
+
+@bp.route("/audit/export.xlsx")
+@role_required(VIEWER)
+def export_audit():
+    from ..exports import audit_xlsx
+
+    try:
+        since, until, label = parse_range(request.args)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.audit_trail"))
+    query = AuditRepository(get_db())
+    rows, _ = query.search(None, None, request.args.get("q", ""), request.args.get("user", ""),
+                           request.args.get("action", ""), page_size=None,
+                           since=since, until=until)
+    data = audit_xlsx(rows, label, current_user.display_name,
+                      current_app.config["PULSE"]["app"]["name"])
+    stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name="audit_trail_%s.xlsx" % stamp,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @bp.route("/healthz")

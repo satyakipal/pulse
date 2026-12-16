@@ -1,10 +1,10 @@
 {% extends "layout.html" %}
 {% from "partials/field.html" import render %}
-{% block band_class %}hero{% endblock %}
-{% block header %}<div class="hero-band" aria-hidden="true"></div>{% endblock %}
+{% import "partials/modals.html" as ui with context %}
+{% block header %}{% if parent %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endif %}<h1>{{ page_title }}</h1>{% endblock %}
 {% block content %}
 {% set tabs = screen_tabs(screen) %}
-{% set number = record.number if record else (numbers.values()|list|first if numbers else None) %}
+{% set number = record.number if record else next_no %}
 {% set disabled = mode == "view" %}
 {% set error_tabs = tabs_with_errors(screen, errors) %}
 <form class="card form-card" method="post" enctype="multipart/form-data" novalidate data-tabbed-form>
@@ -25,7 +25,7 @@
       {% else %}
         {% if list_menu %}<a class="btn btn-outline" href="{{ url_for('main.menu', slug=list_menu.slug) }}">← Back to {{ list_menu.name }}</a>{% endif %}
         {% if record %}
-          <a class="btn btn-outline" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=record._id) }}">↓ PDF report</a>
+          <a class="btn btn-outline" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=record._id) }}" data-modal-open="pdf-modal">↓ PDF report</a>
           {% if record_files %}<a class="btn btn-outline" href="{{ url_for('main.download_all', screen_slug=screen.slug, record_id=record._id) }}">↓ Attachments</a>{% endif %}
         {% endif %}
         {% if mode != "view" %}<button class="btn btn-primary" type="submit">Save {{ screen.record_label }}</button>{% endif %}
@@ -37,6 +37,7 @@
     {% for t in tabs %}
     <button type="button" class="form-tab {% if t.id in error_tabs %}tab-error{% endif %}" role="tab" data-tab="{{ loop.index0 }}">{{ loop.index }}. {{ t.name }}</button>
     {% endfor %}
+    <button type="button" class="form-tab tab-comments" role="tab" data-tab="{{ tabs|length }}">{{ tabs|length + 1 }}. Comments{% if record and record.comments %} <span class="tab-count">{{ record.comments|length }}</span>{% endif %}</button>
   </div>
 
   {% for t in tabs %}
@@ -55,17 +56,53 @@
   </div>
   {% endfor %}
 
+  {# Built-in Comments tab: on create it is saved with the form, on a saved record it posts on its own. #}
+  {% set comment_form = "comment-form" if record else None %}
+  <div class="form-panel" role="tabpanel" data-panel="{{ tabs|length }}" id="comments" hidden>
+    {% if record %}
+      {% for c in record.comments or [] %}
+      <div class="comment">
+        <div class="comment-head"><span><b>{{ c.by_name or c.by }}</b> · {{ c.by }}</span><span class="tnum">{{ c.at|gst('%d %b %Y · %H:%M') }}</span></div>
+        {% if c.text %}<div class="comment-body">{{ c.text }}</div>{% endif %}
+        {% if c.file %}<div class="comment-file">📎 <a href="{{ url_for('main.comment_file', screen_slug=screen.slug, record_id=record._id, comment_id=c.id) }}">{{ c.file.stored_name }}</a></div>{% endif %}
+      </div>
+      {% else %}
+      <p class="muted">No comments yet.</p>
+      {% endfor %}
+    {% endif %}
+    {% if mode == "preview" or (can_edit and mode in ("create", "edit", "view")) %}
+    <div class="comment-new">
+      <label class="label" for="comment_text">{% if record %}Add a comment{% else %}Comment <span class="muted">(optional)</span>{% endif %}</label>
+      <textarea class="input" id="comment_text" name="comment_text" rows="3" maxlength="5000"
+                placeholder="Write a note for the team…" {% if comment_form %}form="{{ comment_form }}"{% endif %}>{{ values.get('comment_text', '') if values else '' }}</textarea>
+      <div class="comment-actions">
+        <label class="file-inline"><span class="muted caption">Attach a file (optional)</span>
+          <input type="file" name="comment_file" {% if comment_form %}form="{{ comment_form }}"{% endif %}></label>
+        {% if record %}<button class="btn btn-primary btn-sm" type="submit" form="{{ comment_form }}">Post comment</button>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
   <div class="form-foot">
     <button type="button" class="btn btn-outline" data-prev>← Previous Tab</button>
-    <span class="muted" data-tab-count>Tab 1 of {{ tabs|length }}</span>
+    <span class="muted" data-tab-count>Tab 1 of {{ tabs|length + 1 }}</span>
     <button type="button" class="btn btn-outline" data-next>Next Tab →</button>
   </div>
 
   {% if record %}
-  <p class="caption audit">Created by {{ record.created_by }} on {{ record.created_at.strftime('%d %b %Y %H:%M') }} UTC
-    · last updated by {{ record.updated_by }} on {{ record.updated_at.strftime('%d %b %Y %H:%M') }} UTC</p>
+  <p class="caption audit">Created by {{ record.created_by }} on {{ record.created_at|gst }}
+    · last updated by {{ record.updated_by }} on {{ record.updated_at|gst }}</p>
   {% endif %}
 </form>
+{% if record and can_edit %}
+<form id="comment-form" method="post" enctype="multipart/form-data" hidden
+      action="{{ url_for('main.add_comment', screen_slug=screen.slug, record_id=record._id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="mode" value="{{ 'view' if mode == 'view' else '' }}">
+</form>
+{% endif %}
+{% if record %}{{ ui.pdf_modal(pdf_tabs, url_for('main.report_pdf', screen_slug=screen.slug, record_id=record._id)) }}{% endif %}
 {% if record and activity %}
 {% from "partials/activity.html" import entry %}
 <div class="card activity-card">

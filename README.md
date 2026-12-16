@@ -103,6 +103,20 @@ confirmation first (`--yes` skips the prompt). Use it only on test databases.
 Deleting a record from the list hides it everywhere but keeps it in the
 database and its files on disk, for audit.
 
+**Record numbers** follow `MM-YY-ACRONYM-NNNN`, e.g. `12-26-IM-0001`. MM and
+YY are the creation month and year in GST; the acronym (2-3 letters) is set on
+the parent menu (default: its initials); the running number is per acronym and
+never resets. Records created before this format keep their old numbers.
+
+**Comments**: every create and view form ends with a built-in Comments tab
+(text plus one optional file). Editors and Super Admins can comment; each
+comment is audited and notified, and shows in the PDF report.
+
+**Exports**: every list view and the Audit Trail have *Export to Excel*, which
+asks for a time frame (presets or custom GST dates) and applies the current
+search and filters. The PDF download asks which tabs, comments and audit trail
+to include. Tables page at 10/25/50/100 rows.
+
 ## Notifications and Audit Trail
 
 Every create, edit and delete of a record is written to the `audit` collection
@@ -111,7 +125,8 @@ notification to every other active user (bell, top right), grouped by record
 number. Opening a notification, or the record itself, marks that record's
 notifications as read; "Mark all as read" clears the rest. The Audit Trail
 (sidebar, bottom) lists the full history, searchable by date range, user,
-action and text. Times are shown in each viewer's local time zone.
+action and text. All times are stored in UTC and shown in Gulf Standard Time
+(`app.timezone`, `app.timezone_label` in config.yaml).
 
 ## Roles
 

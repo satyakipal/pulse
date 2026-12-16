@@ -21,8 +21,8 @@ def test_create_form_renders_tabs(seeded, client):
     html = client.get("/m/create-incident").get_data(as_text=True)
     for tab in ("1. General Information", "2. Categorization &amp; Impact", "5. Documents &amp; Reports"):
         assert tab in html
-    assert "New Incident" in html and "Save Incident" in html and "Tab 1 of 5" in html
-    assert "INC-" in html and "_RCA.pdf" in html
+    assert "New Incident" in html and "Save Incident" in html and "Tab 1 of 6" in html and "6. Comments" in html
+    assert "-IM-0001" in html and "_RCA.pdf" in html
 
 
 def test_required_fields_enforced(seeded, client):
@@ -42,7 +42,8 @@ def test_create_with_upload_list_search_and_download(seeded, client, app):
     assert resp.status_code == 302, resp.get_data(as_text=True)
     with app.app_context():
         rec = get_db().records.find_one()
-    assert rec["number"].startswith("INC-") and rec["number"].endswith("-001")
+    import re
+    assert re.match(r"^\d{2}-\d{2}-IM-0001$", rec["number"])
     meta = rec["data"]["rca_document"]
     assert meta["stored_name"] == "%s_RCA.pdf" % rec["number"]
     assert os.path.isfile(os.path.join(app.config["UPLOAD_PATH"], meta["path"]))

@@ -34,7 +34,7 @@ def seed_incident_example(db) -> bool:
         values.update(kw)
         screens.save_field(s, values, user="seed")
 
-    add(general, "Incident Number (INC No)", "auto_number", key="inc_no", prefix="INC",
+    add(general, "Incident Number (INC No)", "auto_number", key="inc_no",
         show_in_list="1", searchable="1")
     add(general, "Reference Number (Ref No)", "text", key="ref_no", show_in_list="1", searchable="1")
     add(general, "Reference Type", "dropdown", key="ref_type",
@@ -59,7 +59,8 @@ def seed_incident_example(db) -> bool:
     add(docs, "RCA Document", "file", key="rca_document", accept=".pdf")
     add(docs, "Incident Report", "file", key="incident_report", accept=".pdf")
 
-    parent = menus.create("Incident Management", "🚨", "Track P1 and P2 incidents", user="seed")
+    parent = menus.create("Incident Management", "🚨", "Track P1 and P2 incidents", user="seed",
+                          acronym="IM")
     menus.create("Create Incident", "📝", "Log a new P1 or P2 incident", parent_id=parent["_id"],
                  view=VIEW_CREATE, screen_id=s["_id"], user="seed")
     menus.create("List Incident", "📋", "Search and review incidents", parent_id=parent["_id"],

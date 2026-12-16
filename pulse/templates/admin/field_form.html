@@ -40,8 +40,8 @@
     <div class="field"><label for="help">Help text</label>
       <input class="input" id="help" name="help" value="{{ values.help or '' }}" maxlength="200"></div>
 
-    <div class="field" data-show-for="auto_number"><label for="prefix">Number prefix</label>
-      <input class="input mono" id="prefix" name="prefix" value="{{ values.prefix or '' }}" maxlength="10" placeholder="INC"><span class="caption">Numbers look like PREFIX-YYYYMM-001 and reset monthly.</span></div>
+    <div class="field" data-show-for="auto_number"><label>Number format</label>
+      <input class="input mono" value="MM-YY-ACRONYM-0001" disabled><span class="caption">Shows the record's number. The acronym comes from the parent menu (set it under Menus).</span></div>
     <div class="field" data-show-for="file"><label for="accept">Allowed file types</label>
       <input class="input mono" id="accept" name="accept" value="{{ values.accept or '' }}" placeholder=".pdf,.docx"><span class="caption">Leave empty to allow any type.</span></div>
   </div>

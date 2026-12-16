@@ -16,7 +16,8 @@ from .screens import ScreenRepository
 from .util import oid, utcnow
 
 PAGE_SIZE = 50
-ACTION_LABELS = {"created": "Created", "updated": "Updated", "deleted": "Deleted"}
+ACTION_LABELS = {"created": "Created", "updated": "Updated", "commented": "Commented",
+                 "deleted": "Deleted"}
 
 
 def record_title(screen: dict, record: dict) -> str:
@@ -95,15 +96,26 @@ class AuditRepository:
 
     # ---- audit trail ----
     def search(self, date_from: Optional[datetime] = None, date_to: Optional[datetime] = None,
-               q: str = "", username: str = "", action: str = "", page: int = 1
-               ) -> Tuple[List[dict], int]:
+               q: str = "", username: str = "", action: str = "", page: int = 1,
+               page_size: Optional[int] = PAGE_SIZE, since: Optional[datetime] = None,
+               until: Optional[datetime] = None) -> Tuple[List[dict], int]:
+        """Audit entries, newest first. date_from/date_to are GST calendar days; since/until
+        are exact UTC instants (exports). page_size=None returns every match."""
         query: Dict = {}
-        if date_from or date_to:
+        if since or until:
+            query["at"] = {}
+            if since:
+                query["at"]["$gte"] = since
+            if until:
+                query["at"]["$lt"] = until
+        elif date_from or date_to:
+            from .timefmt import local_day_start_utc
+
             query["at"] = {}
             if date_from:
-                query["at"]["$gte"] = date_from
+                query["at"]["$gte"] = local_day_start_utc(date_from)
             if date_to:
-                query["at"]["$lt"] = date_to + timedelta(days=1)
+                query["at"]["$lt"] = local_day_start_utc(date_to + timedelta(days=1))
         if username:
             query["username"] = username
         if action in ACTION_LABELS:
@@ -114,9 +126,10 @@ class AuditRepository:
             query["$or"] = [{"number": pattern}, {"title": pattern}, {"user_name": pattern},
                             {"changes.label": pattern}, {"changes.new": pattern}]
         total = self.db.audit.count_documents(query)
-        rows = list(self.db.audit.find(query).sort("at", DESCENDING)
-                    .skip((max(page, 1) - 1) * PAGE_SIZE).limit(PAGE_SIZE))
-        return rows, total
+        cursor = self.db.audit.find(query).sort("at", DESCENDING)
+        if page_size:
+            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
+        return list(cursor), total
 
     def for_record(self, record_id) -> List[dict]:
         return list(self.db.audit.find({"record_id": record_id}).sort("at", DESCENDING))
