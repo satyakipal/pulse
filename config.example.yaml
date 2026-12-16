@@ -11,6 +11,8 @@ app:
   # Set true when served over HTTPS so session cookies are marked Secure.
   session_cookie_secure: false
   session_lifetime_minutes: 480
+  # Look of the portal: aurora (light lavender), sunrise (warm peach) or vivid (indigo sidebar).
+  theme: aurora
 
 mongo:
   uri: mongodb://localhost:27017

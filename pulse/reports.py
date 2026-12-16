@@ -1,0 +1,173 @@
+"""PDF report of one record, with every field grouped by its tab."""
+import os
+import re
+from datetime import datetime
+from typing import Optional
+
+from fpdf import FPDF
+from fpdf.fonts import FontFace
+
+from .records import display_value
+from .screens import ScreenRepository
+
+FONT_DIR = os.path.join(os.path.dirname(__file__), "static", "fonts", "ttf")
+
+INK = (13, 37, 61)
+MUTE = (100, 116, 141)
+PRIMARY = (83, 58, 253)
+HAIRLINE = (227, 232, 238)
+SOFT = (246, 249, 252)
+BRAND_STRIP = [(245, 233, 212), (255, 179, 122), (201, 182, 255), (83, 58, 253), (234, 34, 97)]
+
+
+def _size(n: Optional[int]) -> str:
+    if not n:
+        return ""
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return ("%d %s" % (n, unit)) if unit == "B" else ("%.1f %s" % (n, unit))
+        n /= 1024.0
+    return ""
+
+
+def _plain(text: str) -> str:
+    """Markdown to readable plain text for the PDF."""
+    text = re.sub(r"\*\*([^*]+)\*\*", r"\1", text or "")
+    text = re.sub(r"\*([^*]+)\*", r"\1", text)
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", text)
+    text = re.sub(r"^\s*#{1,6}\s*", "", text, flags=re.M)
+    text = re.sub(r"^\s*[-*]\s+", u"• ", text, flags=re.M)
+    return text.strip()
+
+
+def _value(field: dict, value) -> str:
+    if field["control"] == "file":
+        if not isinstance(value, dict):
+            return u"—"
+        parts = [value.get("stored_name") or value.get("original_name", "")]
+        extra = [p for p in (_size(value.get("size")), value.get("uploaded_by")) if p]
+        if value.get("uploaded_at"):
+            extra.append(value["uploaded_at"].strftime("%d %b %Y %H:%M"))
+        if extra:
+            parts.append(" · ".join(extra))
+        return "\n".join(parts)
+    if field["control"] == "markdown":
+        return _plain(value) or u"—"
+    if field["data_type"] == "boolean":
+        return "Yes" if value else "No"
+    shown = display_value(field, value)
+    return shown if shown != "" else u"—"
+
+
+class _ReportPDF(FPDF):
+    def __init__(self, title: str, number: str, app_name: str):
+        super().__init__(orientation="P", unit="mm", format="A4")
+        self.report_title, self.number, self.app_name = title, number, app_name
+        self.add_font("Inter", "", os.path.join(FONT_DIR, "Inter-Regular.ttf"))
+        self.add_font("Inter", "B", os.path.join(FONT_DIR, "Inter-SemiBold.ttf"))
+        self.set_margins(16, 16, 16)
+        self.set_auto_page_break(True, margin=18)
+        self.alias_nb_pages()
+
+    def footer(self):
+        self.set_y(-12)
+        self.set_font("Inter", "", 8)
+        self.set_text_color(*MUTE)
+        self.cell(0, 5, "%s · %s" % (self.app_name, self.number), align="L")
+        self.set_x(self.l_margin)
+        self.cell(0, 5, "Page %d of {nb}" % self.page_no(), align="R")
+
+
+def build_record_pdf(screen: dict, record: dict, app_name: str, generated_by: str) -> bytes:
+    label = screen["record_label"]
+    pdf = _ReportPDF("%s Report" % label, record["number"], app_name)
+    pdf.add_page()
+    width = pdf.w - pdf.l_margin - pdf.r_margin
+
+    # Header band
+    pdf.set_fill_color(*PRIMARY)
+    pdf.rect(0, 0, pdf.w, 34, "F")
+    strip = pdf.w / len(BRAND_STRIP)
+    for i, colour in enumerate(BRAND_STRIP):
+        pdf.set_fill_color(*colour)
+        pdf.rect(i * strip, 34, strip + 0.2, 2.2, "F")
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_xy(16, 9)
+    pdf.set_font("Inter", "", 9)
+    pdf.cell(width, 5, "%s · %s" % (app_name, screen["name"]))
+    pdf.set_xy(16, 15)
+    pdf.set_font("Inter", "B", 18)
+    pdf.cell(width * 0.6, 10, "%s Report" % label)
+    pdf.set_xy(16 + width * 0.6, 15)
+    pdf.set_font("Inter", "B", 14)
+    pdf.cell(width * 0.4, 10, record["number"], align="R")
+    pdf.set_xy(16, 25)
+    pdf.set_font("Inter", "", 8)
+    pdf.cell(width, 5, "Generated %s UTC by %s" % (datetime.utcnow().strftime("%d %b %Y %H:%M"),
+                                                   generated_by))
+    pdf.set_y(44)
+
+    data = record.get("data", {})
+    for n, tab in enumerate(ScreenRepository.tabs(screen), start=1):
+        fields = ScreenRepository.fields(screen, tab["id"])
+        if not fields:
+            continue
+        if pdf.get_y() > pdf.h - 50:
+            pdf.add_page()
+        # Section heading
+        y = pdf.get_y()
+        pdf.set_fill_color(*SOFT)
+        pdf.rect(pdf.l_margin, y, width, 9, "F")
+        pdf.set_fill_color(*PRIMARY)
+        pdf.rect(pdf.l_margin, y, 1.2, 9, "F")
+        pdf.set_xy(pdf.l_margin + 4, y)
+        pdf.set_text_color(*INK)
+        pdf.set_font("Inter", "B", 11)
+        pdf.cell(width - 4, 9, "%d. %s" % (n, tab["name"]))
+        pdf.ln(11)
+
+        pdf.set_font("Inter", "", 9.5)
+        pdf.set_draw_color(*HAIRLINE)
+        pdf.set_fill_color(255, 255, 255)
+        with pdf.table(col_widths=(34, 66), first_row_as_headings=False, line_height=5.2,
+                       cell_fill_color=(251, 252, 254), cell_fill_mode="ROWS",
+                       borders_layout="HORIZONTAL_LINES", padding=(2, 2),
+                       text_align=("LEFT", "LEFT")) as table:
+            for f in fields:
+                row = table.row()
+                row.cell(f["label"], style=FontFace(color=MUTE))
+                row.cell(_value(f, data.get(f["key"])), style=FontFace(color=INK))
+        pdf.ln(6)
+
+    # Audit trail
+    if pdf.get_y() > pdf.h - 50:
+        pdf.add_page()
+    y = pdf.get_y()
+    pdf.set_fill_color(*SOFT)
+    pdf.rect(pdf.l_margin, y, width, 9, "F")
+    pdf.set_fill_color(*PRIMARY)
+    pdf.rect(pdf.l_margin, y, 1.2, 9, "F")
+    pdf.set_xy(pdf.l_margin + 4, y)
+    pdf.set_font("Inter", "B", 11)
+    pdf.set_text_color(*INK)
+    pdf.cell(width - 4, 9, "Audit trail")
+    pdf.ln(11)
+    pdf.set_font("Inter", "", 9)
+    pdf.set_fill_color(255, 255, 255)
+    with pdf.table(col_widths=(30, 20, 50), cell_fill_color=(255, 255, 255), cell_fill_mode="NONE", first_row_as_headings=True, line_height=5,
+                   borders_layout="HORIZONTAL_LINES", padding=(1.5, 2),
+                   headings_style=FontFace(emphasis="BOLD", color=MUTE, fill_color=(255, 255, 255))) as table:
+        head = table.row()
+        for h in ("When (UTC)", "By", "What"):
+            head.cell(h)
+        for h in record.get("history", []):
+            row = table.row()
+            row.cell(h["at"].strftime("%d %b %Y %H:%M") if h.get("at") else "")
+            row.cell(h.get("by", ""))
+            what = h.get("action", "")
+            if h.get("fields"):
+                names = {f["key"]: f["label"] for f in screen.get("fields", [])}
+                what += ": " + ", ".join(names.get(k, k) for k in h["fields"])
+            row.cell(what)
+    return bytes(pdf.output())

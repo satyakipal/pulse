@@ -59,8 +59,8 @@
           <div class="actions">
             <a class="act" href="{{ href }}?mode=view" title="View" aria-label="View">{{ icon("view") }}</a>
             {% if can_edit %}<a class="act" href="{{ href }}" title="Edit" aria-label="Edit">{{ icon("edit") }}</a>{% endif %}
-            <a class="act {% if not r._has_files %}disabled{% endif %}" href="{{ url_for('main.download_all', screen_slug=screen.slug, record_id=r._id) }}"
-               title="{{ 'Download attachments' if r._has_files else 'No attachments' }}" aria-label="Download">{{ icon("download") }}</a>
+            <a class="act" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
+               title="Download PDF report" aria-label="Download PDF report">{{ icon("download") }}</a>
             {% if can_edit %}
             <form method="post" action="{{ url_for('main.delete_record', screen_slug=screen.slug, record_id=r._id) }}" data-confirm="Delete {{ r.number }}? It will be hidden from the portal.">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

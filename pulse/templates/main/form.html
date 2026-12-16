@@ -1,6 +1,6 @@
 {% extends "layout.html" %}
 {% from "partials/field.html" import render %}
-{% block header %}{% endblock %}
+{% block header %}<div class="hero-band" aria-hidden="true"></div>{% endblock %}
 {% block content %}
 {% set tabs = screen_tabs(screen) %}
 {% set number = record.number if record else (numbers.values()|list|first if numbers else None) %}
@@ -23,6 +23,10 @@
         <button class="btn btn-primary" type="button" disabled title="Preview only">Save {{ screen.record_label }}</button>
       {% else %}
         {% if list_menu %}<a class="btn btn-outline" href="{{ url_for('main.menu', slug=list_menu.slug) }}">← Back to {{ list_menu.name }}</a>{% endif %}
+        {% if record %}
+          <a class="btn btn-outline" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=record._id) }}">↓ PDF report</a>
+          {% if record_files %}<a class="btn btn-outline" href="{{ url_for('main.download_all', screen_slug=screen.slug, record_id=record._id) }}">↓ Attachments</a>{% endif %}
+        {% endif %}
         {% if mode != "view" %}<button class="btn btn-primary" type="submit">Save {{ screen.record_label }}</button>{% endif %}
       {% endif %}
     </div>

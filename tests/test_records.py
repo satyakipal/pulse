@@ -133,7 +133,7 @@ def test_list_actions_view_delete_and_zip(seeded, client, app):
         plain = get_db().records.find_one({"data.title": "No files here"})
     html = client.get("/m/list-incident").get_data(as_text=True)
     base = "/s/incident/r/%s" % with_files["_id"]
-    for href in (base + "?mode=view", base + "/files.zip", base + "/delete"):
+    for href in (base + "?mode=view", base + "/report.pdf", base + "/delete"):
         assert href in html
     # Read-only view for an editor who clicks the eye icon.
     view = client.get(base + "?mode=view").get_data(as_text=True)
@@ -186,3 +186,33 @@ def test_chip_colour_from_option(seeded, client):
     _create(client)
     html = client.get("/m/list-incident").get_data(as_text=True)
     assert "chip-c-red" in html and "chip-c-indigo" in html
+
+
+def test_pdf_report_grouped_by_tab(seeded, client, app):
+    login(client, *EDITOR)
+    _create(client, ref_no="JIRA-42", root_cause="**DNS** outage\n- step one",
+            rca_document=(io.BytesIO(b"%PDF-1.4 x"), "rca.pdf"))
+    with app.app_context():
+        rec = get_db().records.find_one()
+    base = "/s/incident/r/%s" % rec["_id"]
+    assert base + "/report.pdf" in client.get("/m/list-incident").get_data(as_text=True)
+    resp = client.get(base + "/report.pdf")
+    assert resp.status_code == 200 and resp.mimetype == "application/pdf"
+    assert resp.data.startswith(b"%PDF")
+    assert "%s_Report.pdf" % rec["number"] in resp.headers["Content-Disposition"]
+
+    from pulse.reports import build_record_pdf
+    from pulse.screens import ScreenRepository
+    with app.app_context():
+        s = ScreenRepository(get_db()).by_slug("incident")
+        assert build_record_pdf(s, rec, "Pulse", "Tester").startswith(b"%PDF")
+
+
+def test_viewer_can_download_pdf(seeded, client, app):
+    login(client, *EDITOR)
+    _create(client)
+    with app.app_context():
+        rec = get_db().records.find_one()
+    viewer = app.test_client()
+    login(viewer, "viewer1", "Viewer#2026x")
+    assert viewer.get("/s/incident/r/%s/report.pdf" % rec["_id"]).status_code == 200

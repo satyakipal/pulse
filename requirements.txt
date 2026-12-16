@@ -5,3 +5,4 @@ Flask-WTF==1.2.2
 pymongo==4.18.3
 PyYAML==6.0.3
 gunicorn==23.0.0
+fpdf2==2.8.4

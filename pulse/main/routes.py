@@ -102,8 +102,6 @@ def _list_view(item, parent, screen):
     since = utcnow() - timedelta(days=PERIODS[period][1]) if PERIODS[period][1] else None
     records = _records()
     rows, total = records.search(screen, q, filters, page, since=since)
-    for r in rows:
-        r["_has_files"] = bool(records.files(screen, r))
     hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
                    if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file",)][:2]
     search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
@@ -142,6 +140,7 @@ def record(screen_slug, record_id):
     return render_template("main/form.html", screen=screen, menu=list_menu, parent=parent,
                            active_menu=list_menu, record=doc, values=values, errors=errors,
                            numbers={}, list_menu=list_menu,
+                           record_files=bool(records.files(screen, doc)),
                            mode="edit" if can_edit(current_user) and request.args.get("mode") != "view" else "view",
                            page_title="%s %s" % (screen["record_label"], doc["number"]))
 
@@ -189,6 +188,19 @@ def download_all(screen_slug, record_id):
     buf.seek(0)
     return send_file(buf, as_attachment=True, mimetype="application/zip",
                      download_name="%s_files.zip" % doc["number"])
+
+
+@bp.route("/s/<screen_slug>/r/<record_id>/report.pdf")
+@role_required(VIEWER)
+def report_pdf(screen_slug, record_id):
+    """Printable report of the record: every field grouped by tab, plus the audit trail."""
+    from ..reports import build_record_pdf
+
+    screen, doc = _record_or_404(screen_slug, record_id)
+    pdf = build_record_pdf(screen, doc, current_app.config["PULSE"]["app"]["name"],
+                           current_user.display_name)
+    return send_file(io.BytesIO(pdf), mimetype="application/pdf", as_attachment=True,
+                     download_name="%s_Report.pdf" % doc["number"])
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/delete", methods=["POST"])

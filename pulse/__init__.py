@@ -126,6 +126,7 @@ def _register_template_helpers(app: Flask) -> None:
                             {"screen_id": c["screen_id"], "deleted": {"$ne": True}})
         return {
             "app_name": app.config["PULSE"]["app"]["name"],
+            "ui_theme": _theme(app),
             "app_version": __version__,
             "nav_tree": nav_tree,
             "nav_counts": nav_counts,
@@ -151,6 +152,20 @@ def _register_template_helpers(app: Flask) -> None:
         tabs_with_errors=tabs_with_errors,
         initials=lambda name: "".join(w[0] for w in (name or "?").split()[:2]).upper(),
     )
+
+
+THEMES = ("aurora", "sunrise", "vivid")
+
+
+def _theme(app: Flask) -> str:
+    """app.theme from config; a Super Admin can preview another with ?theme=name."""
+    from flask import request
+
+    theme = app.config["PULSE"]["app"].get("theme") or "aurora"
+    preview = request.args.get("theme")
+    if preview in THEMES and is_super_admin(current_user):
+        theme = preview
+    return theme if theme in THEMES else "aurora"
 
 
 def _register_error_handlers(app: Flask) -> None:

@@ -135,6 +135,11 @@ Health check: `GET /healthz`.
 
 ## Theme
 
+Pick the look with `app.theme` in `config.yaml`: `aurora` (light lavender),
+`sunrise` (warm peach) or `vivid` (indigo sidebar). A Super Admin can preview
+any theme on a page by adding `?theme=sunrise` to the URL.
+
+
 `pulse/static/css/tokens.css` maps the Stride theme (indigo `#533afd`, ink
 `#0d253d`, Inter at weight 300, pill buttons, 8px spacing). Components use only
 these variables, so retheming means editing that one file.

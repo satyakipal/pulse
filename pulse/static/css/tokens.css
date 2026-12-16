@@ -102,20 +102,8 @@
   --gradient-brand: linear-gradient(90deg, #f5e9d4 0%, #ffb37a 25%, #c9b6ff 50%, #533afd 75%, #ea2261 100%);
 }
 
-/* Navy app shell and header band (test round 1 restyle) */
+/* Chip palette, selectable per dropdown option */
 :root {
-  --color-nav-bg: #161a47;
-  --color-nav-bg-2: #1c2157;
-  --color-nav-text: #c9cdf0;
-  --color-nav-mute: #8a90c2;
-  --color-nav-hover: rgba(255, 255, 255, 0.07);
-  --color-nav-line: rgba(255, 255, 255, 0.08);
-  --color-nav-role: #d6a8ff;
-  --gradient-header: linear-gradient(100deg, #fbe4d0 0%, #f9dcc9 22%, #dcd6f6 48%, #b9b6f8 70%, #f2b7c8 100%);
-  --gradient-mark: linear-gradient(135deg, #533afd 0%, #9b5cff 55%, #f96bee 100%);
-  --shadow-active: 0 6px 18px rgba(83, 58, 253, 0.45);
-
-  /* Chip palette, selectable per dropdown option */
   --chip-grey-bg: #eef1f5;   --chip-grey-fg: #4a5a70;   --chip-grey-bd: #dde3ea;
   --chip-red-bg: #fde8ef;    --chip-red-fg: #d1124f;    --chip-red-bd: #f8c3d3;
   --chip-amber-bg: #fdf0df;  --chip-amber-fg: #a35a00;  --chip-amber-bd: #f6d6aa;
@@ -123,4 +111,94 @@
   --chip-blue-bg: #e6efff;   --chip-blue-fg: #1f53d6;   --chip-blue-bd: #c3d5fb;
   --chip-indigo-bg: #eeedff; --chip-indigo-fg: #4434d4; --chip-indigo-bd: #cfcafd;
   --chip-pink-bg: #fde9fb;   --chip-pink-fg: #b0129f;   --chip-pink-bd: #f5c2ef;
+  --gradient-mark: linear-gradient(135deg, #533afd 0%, #9b5cff 55%, #f96bee 100%);
+}
+
+/*
+ * Themes. Pick one with app.theme in config.yaml: aurora, sunrise or vivid.
+ * Each theme only sets these variables; theme.css uses them.
+ */
+:root, [data-theme="aurora"] {
+  --nav-bg: linear-gradient(180deg, #ffffff 0%, #f4f1ff 55%, #fdeef6 100%);
+  --nav-border: #e8e4fb;
+  --nav-text: #3a4560;            --nav-mute: #8a8fb3;
+  --nav-hover: rgba(83, 58, 253, 0.07);
+  --nav-line: #ebe7fb;
+  --nav-active-bg: linear-gradient(90deg, #533afd 0%, #8a5cff 100%);
+  --nav-active-fg: #ffffff;       --nav-active-shadow: 0 6px 16px rgba(83, 58, 253, 0.32);
+  --nav-open-bg: rgba(83, 58, 253, 0.06);
+  --nav-role: #8a3ffc;
+  --nav-badge-bg: rgba(83, 58, 253, 0.12); --nav-badge-fg: #4434d4;
+  --nav-btn-bg: #ffffff;          --nav-btn-fg: #4434d4;  --nav-btn-bd: #d9d3fb;
+  --brand-name: #0d253d;          --brand-sub: #8a8fb3;
+  --page-bg:
+    radial-gradient(900px 500px at 100% 0%, rgba(201, 182, 255, 0.35), transparent 60%),
+    radial-gradient(700px 500px at 0% 100%, rgba(255, 179, 122, 0.18), transparent 60%),
+    radial-gradient(800px 600px at 60% 100%, rgba(249, 107, 238, 0.10), transparent 60%),
+    #f7f6fd;
+  --header-bg: linear-gradient(100deg, rgba(251, 228, 208, .85) 0%, rgba(220, 214, 246, .9) 50%, rgba(242, 183, 200, .8) 100%);
+  --strip-bg: rgba(255, 255, 255, 0.75);
+  --card-bg: rgba(255, 255, 255, 0.88);
+  --card-border: rgba(214, 206, 250, 0.7);
+  --card-shadow: 0 10px 30px rgba(83, 58, 253, 0.07), 0 1px 3px rgba(13, 37, 61, 0.05);
+  --card-accent: transparent;
+  --tab-bg: #f1eefe;  --tab-fg: #3a4560;
+  --tab-active-bg: linear-gradient(90deg, #533afd 0%, #8a5cff 100%);  --tab-active-fg: #ffffff;
+  --th-bg: #f8f6ff;
+}
+
+[data-theme="sunrise"] {
+  --nav-bg: linear-gradient(180deg, #fff7ee 0%, #ffeedd 60%, #ffe3e6 100%);
+  --nav-border: #f6dcc6;
+  --nav-text: #5a3d33;            --nav-mute: #b58a73;
+  --nav-hover: rgba(255, 122, 89, 0.10);
+  --nav-line: #f5dccb;
+  --nav-active-bg: linear-gradient(90deg, #ff7a59 0%, #ea2261 100%);
+  --nav-active-fg: #ffffff;       --nav-active-shadow: 0 6px 16px rgba(234, 34, 97, 0.28);
+  --nav-open-bg: rgba(255, 122, 89, 0.08);
+  --nav-role: #d9480f;
+  --nav-badge-bg: rgba(234, 34, 97, 0.12); --nav-badge-fg: #c2185b;
+  --nav-btn-bg: #ffffff;          --nav-btn-fg: #c2410c;  --nav-btn-bd: #f6cdb5;
+  --brand-name: #3b1f14;          --brand-sub: #b58a73;
+  --page-bg:
+    radial-gradient(900px 520px at 100% 0%, rgba(255, 179, 122, 0.30), transparent 60%),
+    radial-gradient(700px 520px at 0% 100%, rgba(234, 34, 97, 0.10), transparent 60%),
+    #fffaf4;
+  --header-bg: linear-gradient(100deg, #ffe0c2 0%, #ffc9b0 40%, #ffb3c1 75%, #f7b2d9 100%);
+  --strip-bg: rgba(255, 255, 255, 0.8);
+  --card-bg: #ffffff;
+  --card-border: #f6e2d3;
+  --card-shadow: 0 10px 28px rgba(217, 72, 15, 0.07), 0 1px 3px rgba(59, 31, 20, 0.05);
+  --card-accent: linear-gradient(90deg, #ffb37a, #ff7a59, #ea2261);
+  --tab-bg: #fff1e6;  --tab-fg: #5a3d33;
+  --tab-active-bg: linear-gradient(90deg, #ff7a59 0%, #ea2261 100%);  --tab-active-fg: #ffffff;
+  --th-bg: #fff7f0;
+}
+
+[data-theme="vivid"] {
+  --nav-bg: linear-gradient(170deg, #533afd 0%, #6d3cf5 45%, #9b3fd8 100%);
+  --nav-border: transparent;
+  --nav-text: #ece9ff;            --nav-mute: #c3b9ff;
+  --nav-hover: rgba(255, 255, 255, 0.12);
+  --nav-line: rgba(255, 255, 255, 0.16);
+  --nav-active-bg: #ffffff;
+  --nav-active-fg: #4434d4;       --nav-active-shadow: 0 6px 18px rgba(28, 16, 120, 0.35);
+  --nav-open-bg: rgba(255, 255, 255, 0.08);
+  --nav-role: #ffd6f6;
+  --nav-badge-bg: rgba(255, 255, 255, 0.22); --nav-badge-fg: #ffffff;
+  --nav-btn-bg: rgba(255, 255, 255, 0.14);  --nav-btn-fg: #ffffff;  --nav-btn-bd: rgba(255, 255, 255, 0.25);
+  --brand-name: #ffffff;          --brand-sub: #d4ccff;
+  --page-bg:
+    radial-gradient(900px 500px at 100% 0%, rgba(102, 94, 253, 0.16), transparent 60%),
+    radial-gradient(700px 500px at 20% 100%, rgba(56, 189, 248, 0.12), transparent 60%),
+    #f2f4ff;
+  --header-bg: linear-gradient(100deg, #e3e0ff 0%, #d5dcff 45%, #cfe8ff 100%);
+  --strip-bg: rgba(255, 255, 255, 0.8);
+  --card-bg: #ffffff;
+  --card-border: #dfe3fb;
+  --card-shadow: 0 12px 30px rgba(68, 52, 212, 0.08), 0 1px 3px rgba(13, 37, 61, 0.05);
+  --card-accent: linear-gradient(90deg, #533afd, #38bdf8);
+  --tab-bg: #eef0ff;  --tab-fg: #2e3a63;
+  --tab-active-bg: #533afd;  --tab-active-fg: #ffffff;
+  --th-bg: #f5f6ff;
 }

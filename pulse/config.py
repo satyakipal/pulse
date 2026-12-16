@@ -19,6 +19,7 @@ DEFAULTS: Dict[str, Any] = {
         "debug": False,
         "session_cookie_secure": False,
         "session_lifetime_minutes": 480,
+        "theme": "aurora",
     },
     "mongo": {
         "uri": "mongodb://localhost:27017",

@@ -167,7 +167,12 @@
       if (!row) return;
       if (e.target.matches("[data-opt-up]") && row.previousElementSibling) body.insertBefore(row, row.previousElementSibling);
       if (e.target.matches("[data-opt-down]") && row.nextElementSibling) body.insertBefore(row.nextElementSibling, row);
-      if (e.target.matches("[data-opt-remove]")) row.remove();
+      if (e.target.matches("[data-opt-remove]")) {
+        var name = e.target.getAttribute("data-opt-existing");
+        if (name && !window.confirm('Delete option "' + name + '"? Records that already use it keep the stored value, ' +
+            "shown without its label. To hide it from new records but keep the label, untick Active instead.")) return;
+        row.remove();
+      }
     });
     if (body) body.addEventListener("change", function (e) {
       if (e.target.matches("[data-opt-toggle]")) {
