@@ -44,9 +44,12 @@ python3.9 -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 
 cp config.example.yaml config.yaml   # edit secret_key and bootstrap_admin
-flask --app wsgi run --debug          # http://127.0.0.1:5000
+flask --app wsgi run --debug --port 5001   # http://127.0.0.1:5001
 pytest
 ```
+
+macOS uses port 5000 for AirPlay Receiver, so use 5001 (or turn AirPlay
+Receiver off in System Settings).
 
 Sign in with the `bootstrap_admin` credentials from `config.yaml`. You will be
 asked to set a new password on first sign-in.

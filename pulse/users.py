@@ -1,4 +1,5 @@
 """User accounts stored in the `users` collection."""
+import hashlib
 import logging
 from datetime import datetime, timezone
 from typing import Optional
@@ -19,8 +20,13 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Some Python builds (e.g. macOS's bundled Python 3.9, linked to LibreSSL) lack
+# hashlib.scrypt; fall back to PBKDF2-SHA256. check_password_hash reads either.
+HASH_METHOD = "scrypt" if hasattr(hashlib, "scrypt") else "pbkdf2:sha256:600000"
+
+
 def hash_password(password: str) -> str:
-    return generate_password_hash(password, method="scrypt")
+    return generate_password_hash(password, method=HASH_METHOD)
 
 
 def validate_password(password: str) -> Optional[str]:
