@@ -32,6 +32,7 @@ def ensure_indexes(db: Database) -> None:
     db.users.create_index([("username_lower", ASCENDING)], unique=True, name="uniq_username")
     db.users.create_index([("role", ASCENDING), ("active", ASCENDING)], name="role_active")
 
+    from .audit import AuditRepository
     from .menus import MenuRepository
     from .records import RecordRepository
     from .screens import ScreenRepository
@@ -39,6 +40,7 @@ def ensure_indexes(db: Database) -> None:
     MenuRepository.ensure_indexes(db)
     ScreenRepository.ensure_indexes(db)
     RecordRepository.ensure_indexes(db)
+    AuditRepository.ensure_indexes(db)
 
 
 def ping() -> bool:

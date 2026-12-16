@@ -1,0 +1,167 @@
+"""Audit trail of record activity, and the notifications it sends to every user.
+
+audit:          one document per activity (created, updated, deleted) with who, when and
+                what changed, grouped by record number.
+notifications:  one document per (user, audit entry), with a read flag. Everyone except
+                the person who did the work is notified.
+"""
+import re
+from datetime import datetime, timedelta
+from typing import Dict, List, Optional, Tuple
+
+from pymongo import ASCENDING, DESCENDING
+
+from .records import display_value
+from .screens import ScreenRepository
+from .util import oid, utcnow
+
+PAGE_SIZE = 50
+ACTION_LABELS = {"created": "Created", "updated": "Updated", "deleted": "Deleted"}
+
+
+def record_title(screen: dict, record: dict) -> str:
+    """A short human title: a field named like title/subject/summary, else the longest text field."""
+    fields = [f for f in ScreenRepository.fields(screen)
+              if f["control"] == "text" and f["data_type"] == "string"]
+    named = [f for f in fields if re.search(r"title|subject|summary|name", f["key"] + " " + f["label"], re.I)]
+    rest = sorted((f for f in fields if f not in named), key=lambda f: -(f.get("max_char") or 0))
+    for f in named + rest:
+        value = record.get("data", {}).get(f["key"])
+        if value:
+            return str(value)[:140]
+    return ""
+
+
+def _shown(field: dict, value) -> str:
+    if field["control"] == "file":
+        return value.get("original_name", "") if isinstance(value, dict) else ""
+    if field["control"] in ("markdown", "textarea"):
+        text = re.sub(r"\s+", " ", str(value or "")).strip()
+        return (text[:80] + "…") if len(text) > 80 else text
+    return display_value(field, value)
+
+
+def describe_changes(screen: dict, before: Dict, after: Dict) -> List[dict]:
+    """[{label, old, new}] for each field whose value changed."""
+    out = []
+    for f in ScreenRepository.fields(screen, include_archived=True):
+        key = f["key"]
+        if key not in after or before.get(key) == after.get(key):
+            continue
+        if not before and f["control"] == "auto_number":
+            continue  # the number is already shown with every entry
+        old, new = _shown(f, before.get(key)), _shown(f, after.get(key))
+        if old == new and f["control"] != "file":
+            continue
+        if not before and new == "":
+            continue
+        out.append({"key": key, "label": f["label"], "old": old, "new": new})
+    return out
+
+
+class AuditRepository:
+    def __init__(self, db):
+        self.db = db
+
+    @staticmethod
+    def ensure_indexes(db) -> None:
+        db.audit.create_index([("at", DESCENDING)], name="at")
+        db.audit.create_index([("record_id", ASCENDING), ("at", DESCENDING)], name="record_at")
+        db.notifications.create_index([("user_id", ASCENDING), ("read", ASCENDING),
+                                       ("at", DESCENDING)], name="user_read_at")
+
+    # ---- writing ----
+    def log(self, screen: dict, record: dict, user, action: str,
+            changes: Optional[List[dict]] = None) -> dict:
+        now = utcnow()
+        entry = {
+            "at": now, "action": action,
+            "username": user.username,
+            "user_name": getattr(user, "display_name", user.username),
+            "screen_id": screen["_id"], "screen_slug": screen["slug"],
+            "screen_name": screen["name"], "record_label": screen["record_label"],
+            "record_id": record["_id"], "number": record.get("number"),
+            "title": record_title(screen, record),
+            "changes": changes or [],
+        }
+        entry["_id"] = self.db.audit.insert_one(entry).inserted_id
+        recipients = self.db.users.find({"active": True, "username": {"$ne": user.username}},
+                                        {"_id": 1})
+        docs = [{"user_id": u["_id"], "audit_id": entry["_id"], "record_id": record["_id"],
+                 "number": entry["number"], "at": now, "read": False} for u in recipients]
+        if docs:
+            self.db.notifications.insert_many(docs)
+        return entry
+
+    # ---- audit trail ----
+    def search(self, date_from: Optional[datetime] = None, date_to: Optional[datetime] = None,
+               q: str = "", username: str = "", action: str = "", page: int = 1
+               ) -> Tuple[List[dict], int]:
+        query: Dict = {}
+        if date_from or date_to:
+            query["at"] = {}
+            if date_from:
+                query["at"]["$gte"] = date_from
+            if date_to:
+                query["at"]["$lt"] = date_to + timedelta(days=1)
+        if username:
+            query["username"] = username
+        if action in ACTION_LABELS:
+            query["action"] = action
+        q = (q or "").strip()
+        if q:
+            pattern = {"$regex": re.escape(q), "$options": "i"}
+            query["$or"] = [{"number": pattern}, {"title": pattern}, {"user_name": pattern},
+                            {"changes.label": pattern}, {"changes.new": pattern}]
+        total = self.db.audit.count_documents(query)
+        rows = list(self.db.audit.find(query).sort("at", DESCENDING)
+                    .skip((max(page, 1) - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+        return rows, total
+
+    def for_record(self, record_id) -> List[dict]:
+        return list(self.db.audit.find({"record_id": record_id}).sort("at", DESCENDING))
+
+    # ---- notifications ----
+    def unread_count(self, user_id) -> int:
+        return self.db.notifications.count_documents({"user_id": user_id, "read": False})
+
+    def recent_groups(self, user_id, limit: int = 40, unread_only: bool = False) -> List[dict]:
+        """Recent notifications grouped by record number, newest group first."""
+        query = {"user_id": user_id}
+        if unread_only:
+            query["read"] = False
+        notes = list(self.db.notifications.find(query).sort("at", DESCENDING).limit(limit))
+        audits = {a["_id"]: a for a in self.db.audit.find(
+            {"_id": {"$in": [n["audit_id"] for n in notes]}})}
+        groups: Dict = {}
+        order = []
+        for n in notes:
+            a = audits.get(n["audit_id"])
+            if a is None:
+                continue
+            key = n["record_id"]
+            if key not in groups:
+                groups[key] = {"record_id": key, "number": a.get("number"), "title": a.get("title"),
+                               "screen_slug": a.get("screen_slug"),
+                               "record_label": a.get("record_label"), "items": [], "unread": 0,
+                               "deleted": False}
+                order.append(key)
+            g = groups[key]
+            g["items"].append({"id": n["_id"], "read": n["read"], "audit": a})
+            g["unread"] += 0 if n["read"] else 1
+            g["deleted"] = g["deleted"] or a["action"] == "deleted"
+        return [groups[k] for k in order]
+
+    def mark_record_read(self, user_id, record_id) -> int:
+        return self.db.notifications.update_many(
+            {"user_id": user_id, "record_id": record_id, "read": False},
+            {"$set": {"read": True, "read_at": utcnow()}}).modified_count
+
+    def notification(self, user_id, notification_id) -> Optional[dict]:
+        _id = oid(notification_id)
+        return self.db.notifications.find_one({"_id": _id, "user_id": user_id}) if _id else None
+
+    def mark_all_read(self, user_id) -> int:
+        return self.db.notifications.update_many(
+            {"user_id": user_id, "read": False},
+            {"$set": {"read": True, "read_at": utcnow()}}).modified_count

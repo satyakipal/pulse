@@ -1,0 +1,29 @@
+{#- One audit entry: what happened, what changed, and when / who. -#}
+{%- macro when(at) -%}
+<time class="local-time" datetime="{{ at.strftime('%Y-%m-%dT%H:%M:%SZ') }}">{{ at.strftime('%d %b %Y · %H:%M') }} UTC</time>
+{%- endmacro -%}
+
+{%- macro changes(a, limit=3) -%}
+  {%- if a.action == "deleted" -%}
+    <span class="muted">Record deleted</span>
+  {%- elif a.changes -%}
+    <ul class="change-list">
+    {%- for c in a.changes[:limit] -%}
+      <li><span class="change-label">{{ c.label }}</span>
+        {%- if a.action == "updated" and c.old %} <span class="old">{{ c.old }}</span> →{% endif %}
+        <span class="new">{{ c.new or "(cleared)" }}</span></li>
+    {%- endfor -%}
+    {%- if a.changes|length > limit %}<li class="muted">and {{ a.changes|length - limit }} more</li>{% endif -%}
+    </ul>
+  {%- endif -%}
+{%- endmacro -%}
+
+{%- macro entry(a, limit=3) -%}
+<div class="activity">
+  <div class="activity-head">
+    <span class="action-chip action-{{ a.action }}">{{ a.action|capitalize }}</span>
+    <span class="activity-meta">{{ when(a.at) }} · <b>{{ a.user_name }}</b></span>
+  </div>
+  {{ changes(a, limit) }}
+</div>
+{%- endmacro -%}

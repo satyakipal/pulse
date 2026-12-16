@@ -103,6 +103,16 @@ confirmation first (`--yes` skips the prompt). Use it only on test databases.
 Deleting a record from the list hides it everywhere but keeps it in the
 database and its files on disk, for audit.
 
+## Notifications and Audit Trail
+
+Every create, edit and delete of a record is written to the `audit` collection
+with the date, time, user and the fields that changed. Each entry is sent as a
+notification to every other active user (bell, top right), grouped by record
+number. Opening a notification, or the record itself, marks that record's
+notifications as read; "Mark all as read" clears the rest. The Audit Trail
+(sidebar, bottom) lists the full history, searchable by date range, user,
+action and text. Times are shown in each viewer's local time zone.
+
 ## Roles
 
 | Role | Access |
@@ -135,7 +145,7 @@ Health check: `GET /healthz`.
 
 ## Theme
 
-Pick the look with `app.theme` in `config.yaml`: `aurora` (light lavender),
+Pick the look with `app.theme` in `config.yaml`: `aurora` (light lavender, the default),
 `sunrise` (warm peach) or `vivid` (indigo sidebar). A Super Admin can preview
 any theme on a page by adding `?theme=sunrise` to the URL.
 

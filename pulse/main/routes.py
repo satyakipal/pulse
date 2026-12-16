@@ -7,6 +7,7 @@ from flask import (abort, current_app, flash, jsonify, redirect, render_template
                    send_file, url_for)
 from flask_login import current_user
 
+from ..audit import AuditRepository, describe_changes
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
 from ..rbac import EDITOR, VIEWER, can_edit, role_required
@@ -72,6 +73,8 @@ def _create_view(item, parent, screen):
         data, errors, uploads = records.validate(screen, request.form, request.files)
         if not errors:
             record = records.create(screen, data, uploads, current_user)
+            AuditRepository(get_db()).log(screen, record, current_user, "created",
+                                          describe_changes(screen, {}, record["data"]))
             flash("%s %s saved." % (screen["record_label"], record["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen["slug"],
                                     record_id=str(record["_id"])))
@@ -127,12 +130,18 @@ def record(screen_slug, record_id):
     list_menu = menus.for_screen(screen["_id"], VIEW_LIST)
     parent = menus.get(list_menu["parent_id"]) if list_menu else None
     values, errors = {}, {}
+    if request.method == "GET":
+        AuditRepository(get_db()).mark_record_read(current_user.doc["_id"], doc["_id"])
     if request.method == "POST":
         if not can_edit(current_user):
             abort(403)
         data, errors, uploads = records.validate(screen, request.form, request.files, doc)
         if not errors:
+            before = dict(doc.get("data", {}))
             records.update(screen, doc, data, uploads, current_user)
+            changes = describe_changes(screen, before, doc["data"])
+            if changes:
+                AuditRepository(get_db()).log(screen, doc, current_user, "updated", changes)
             flash("%s %s updated." % (screen["record_label"], doc["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen_slug, record_id=record_id))
         values = request.form.to_dict()
@@ -141,6 +150,7 @@ def record(screen_slug, record_id):
                            active_menu=list_menu, record=doc, values=values, errors=errors,
                            numbers={}, list_menu=list_menu,
                            record_files=bool(records.files(screen, doc)),
+                           activity=AuditRepository(get_db()).for_record(doc["_id"])[:20],
                            mode="edit" if can_edit(current_user) and request.args.get("mode") != "view" else "view",
                            page_title="%s %s" % (screen["record_label"], doc["number"]))
 
@@ -208,9 +218,80 @@ def report_pdf(screen_slug, record_id):
 def delete_record(screen_slug, record_id):
     screen, doc = _record_or_404(screen_slug, record_id)
     _records().delete(doc, current_user)
+    AuditRepository(get_db()).log(screen, doc, current_user, "deleted")
     flash("%s %s deleted." % (screen["record_label"], doc["number"]), "success")
     list_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_LIST)
     return redirect(url_for("main.menu", slug=list_menu["slug"]) if list_menu else url_for("main.home"))
+
+
+# ---------------- Notifications ----------------
+
+@bp.route("/notifications")
+@role_required(VIEWER)
+def notifications():
+    groups = AuditRepository(get_db()).recent_groups(current_user.doc["_id"], limit=300)
+    return render_template("main/notifications.html", groups=groups, page_title="Notifications")
+
+
+@bp.route("/notifications/open/<record_id>")
+@role_required(VIEWER)
+def open_notification(record_id):
+    """Go to the record and mark all of its notifications read."""
+    from ..util import oid
+
+    audit = AuditRepository(get_db())
+    rid = oid(record_id)
+    if rid is None:
+        abort(404)
+    audit.mark_record_read(current_user.doc["_id"], rid)
+    rec = get_db().records.find_one({"_id": rid})
+    screen = ScreenRepository(get_db()).get(rec["screen_id"]) if rec else None
+    if rec is None or screen is None or rec.get("deleted"):
+        flash("That record has been deleted. Its history is in the Audit Trail.", "info")
+        return redirect(url_for("main.audit_trail", q=(rec or {}).get("number", "")))
+    return redirect(url_for("main.record", screen_slug=screen["slug"], record_id=record_id,
+                            mode="view"))
+
+
+@bp.route("/notifications/read-all", methods=["POST"])
+@role_required(VIEWER)
+def read_all_notifications():
+    n = AuditRepository(get_db()).mark_all_read(current_user.doc["_id"])
+    flash("Marked %d notification%s as read." % (n, "" if n == 1 else "s"), "success")
+    target = request.form.get("next") or ""
+    return redirect(target if target.startswith("/") and not target.startswith("//")
+                    else url_for("main.notifications"))
+
+
+# ---------------- Audit trail ----------------
+
+@bp.route("/audit")
+@role_required(VIEWER)
+def audit_trail():
+    from datetime import datetime
+
+    from ..audit import ACTION_LABELS, PAGE_SIZE
+
+    def parse(name):
+        raw = request.args.get(name, "")
+        try:
+            return datetime.strptime(raw, "%Y-%m-%d") if raw else None
+        except ValueError:
+            flash("Dates must look like 2026-12-31.", "error")
+            return None
+
+    date_from, date_to = parse("from"), parse("to")
+    q = request.args.get("q", "")
+    username = request.args.get("user", "")
+    action = request.args.get("action", "")
+    page = max(request.args.get("page", 1, type=int), 1)
+    rows, total = AuditRepository(get_db()).search(date_from, date_to, q, username, action, page)
+    users = sorted(get_db().audit.distinct("username"))
+    return render_template("main/audit.html", rows=rows, total=total, page=page,
+                           page_size=PAGE_SIZE, q=q, user=username, action=action,
+                           date_from=request.args.get("from", ""),
+                           date_to=request.args.get("to", ""), users=users,
+                           action_labels=ACTION_LABELS, page_title="Audit Trail")
 
 
 @bp.route("/healthz")

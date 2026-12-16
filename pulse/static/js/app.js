@@ -182,3 +182,24 @@
     if (body && !body.children.length && add) add.click();
   });
 })();
+
+/* Local times, and closing pop-up menus when clicking elsewhere. */
+(function () {
+  "use strict";
+  var fmtDate = { day: "2-digit", month: "short", year: "numeric" };
+  var fmtTime = { hour: "2-digit", minute: "2-digit" };
+  document.querySelectorAll("time.local-time").forEach(function (el) {
+    var d = new Date(el.getAttribute("datetime"));
+    if (isNaN(d)) return;
+    el.textContent = d.toLocaleDateString(undefined, fmtDate) + " · " + d.toLocaleTimeString(undefined, fmtTime);
+    el.title = d.toString();
+  });
+  document.addEventListener("click", function (e) {
+    document.querySelectorAll("details[data-pop][open]").forEach(function (d) {
+      if (!d.contains(e.target)) d.removeAttribute("open");
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") document.querySelectorAll("details[data-pop][open]").forEach(function (d) { d.removeAttribute("open"); });
+  });
+})();

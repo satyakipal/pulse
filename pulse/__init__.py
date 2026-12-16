@@ -124,7 +124,16 @@ def _register_template_helpers(app: Flask) -> None:
                     if c.get("view") == "list" and c.get("screen_id"):
                         nav_counts[c["_id"]] = get_db().records.count_documents(
                             {"screen_id": c["screen_id"], "deleted": {"$ne": True}})
+        notice_count, notice_groups = 0, []
+        if current_user.is_authenticated:
+            from .audit import AuditRepository
+
+            audit = AuditRepository(get_db())
+            notice_count = audit.unread_count(current_user.doc["_id"])
+            notice_groups = audit.recent_groups(current_user.doc["_id"], limit=25)
         return {
+            "notice_count": notice_count,
+            "notice_groups": notice_groups,
             "app_name": app.config["PULSE"]["app"]["name"],
             "ui_theme": _theme(app),
             "app_version": __version__,

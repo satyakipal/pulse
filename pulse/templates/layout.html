@@ -47,23 +47,73 @@
         </details>
       {% endif %}
     </nav>
-    <div class="session">
-      <span class="avatar">{{ initials(current_user.display_name) }}</span>
-      <div class="session-who">
-        <div class="session-name">{{ current_user.display_name }}</div>
-        <div class="session-role">{{ current_user.role_label }}</div>
-      </div>
-      <div class="session-actions">
-        <form method="post" action="{{ url_for('auth.logout') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="btn btn-nav" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M15 17l5-5-5-5M20 12H9M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/></svg>Sign Out</button>
-        </form>
-        <a class="session-link" href="{{ url_for('account.change_password') }}">Password</a>
-      </div>
+    <div class="nav-bottom">
+      <a class="nav-link {% if page_title == 'Audit Trail' %}active{% endif %}" href="{{ url_for('main.audit_trail') }}">
+        <span class="nav-emoji">🕘</span><span class="nav-text">Audit Trail</span>
+      </a>
     </div>
   </aside>
 
   <main class="workspace">
+    {% from "partials/activity.html" import when, changes %}
+    <div class="band {% block band_class %}{% endblock %}">
+    <div class="topbar">
+      <details class="pop notif" data-pop>
+        <summary class="icon-round" aria-label="Notifications{% if notice_count %}, {{ notice_count }} unread{% endif %}" title="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          {% if notice_count %}<span class="bell-badge tnum">{{ notice_count if notice_count < 100 else "99+" }}</span>{% endif %}
+        </summary>
+        <div class="pop-panel notif-panel">
+          <div class="pop-head">
+            <b>Notifications</b>
+            {% if notice_count %}
+            <form method="post" action="{{ url_for('main.read_all_notifications') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="next" value="{{ request.full_path }}">
+              <button class="link-btn" type="submit">Mark all as read</button>
+            </form>
+            {% endif %}
+          </div>
+          <div class="notif-list">
+            {% for g in notice_groups %}
+            <a class="notif-group {% if g.unread %}unread{% endif %}" href="{{ url_for('main.open_notification', record_id=g.record_id) }}">
+              <div class="notif-group-head">
+                <span class="mono">{{ g.number }}</span>
+                {% if g.unread %}<span class="dot-count tnum">{{ g.unread }} new</span>{% endif %}
+              </div>
+              {% if g.title %}<div class="notif-title">{{ g.title }}</div>{% endif %}
+              {% for item in g["items"][:3] %}
+              {% set a = item.audit %}
+              <div class="notif-item {% if not item.read %}unread{% endif %}">
+                <span class="action-chip action-{{ a.action }}">{{ a.action|capitalize }}</span>
+                <span class="notif-meta">{{ when(a.at) }} · {{ a.user_name }}</span>
+                {% if a.action == "updated" and a.changes %}<div class="notif-change">{{ a.changes[0].label }}: {{ a.changes[0].new or "(cleared)" }}{% if a.changes|length > 1 %} +{{ a.changes|length - 1 }}{% endif %}</div>{% endif %}
+              </div>
+              {% endfor %}
+            </a>
+            {% else %}
+            <div class="empty-note">You're all caught up.</div>
+            {% endfor %}
+          </div>
+          <a class="pop-foot" href="{{ url_for('main.notifications') }}">See all notifications</a>
+        </div>
+      </details>
+
+      <details class="pop user-menu" data-pop>
+        <summary class="user-chip">
+          <span class="avatar sm">{{ initials(current_user.display_name) }}</span>
+          <span class="user-chip-text"><span class="user-chip-name">{{ current_user.display_name }}</span><span class="user-chip-role">{{ current_user.role_label }}</span></span>
+          <svg class="chev-down" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="pop-panel menu-panel">
+          <div class="menu-who"><b>{{ current_user.display_name }}</b><span class="caption mono">{{ current_user.username }}</span><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
+          <a class="menu-item" href="{{ url_for('account.change_password') }}">🔑 Change password</a>
+          <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="menu-item danger" type="submit">↪ Sign out</button>
+          </form>
+        </div>
+      </details>
+    </div>
     {% block header %}
     <header class="workspace-header">
       <div class="header-row">
@@ -76,6 +126,7 @@
       </div>
     </header>
     {% endblock %}
+    </div>
     {% block strip %}{% endblock %}
     <section class="workspace-body">
       {% include "partials/flash.html" %}

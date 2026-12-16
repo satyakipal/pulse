@@ -79,11 +79,12 @@ def register(app: Flask) -> None:
     register_cleanup(app)
 
 
-CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments")
+CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",
+                       "notifications")
 
 
 def cleanup_test_data(db, upload_root: str) -> dict:
-    """Delete menus, screens, records, counters, attachments and uploaded files. Keeps users."""
+    """Delete menus, screens, records, audit, notifications and uploaded files. Keeps users."""
     import os
     import shutil
 

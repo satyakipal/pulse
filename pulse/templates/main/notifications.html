@@ -1,0 +1,34 @@
+{% extends "layout.html" %}
+{% from "partials/activity.html" import entry %}
+{% block subtitle %}<p class="subtitle">Every change to a record, grouped by record number. Opening a record marks its notifications as read.</p>{% endblock %}
+{% block actions %}
+  {% if notice_count %}
+  <form method="post" action="{{ url_for('main.read_all_notifications') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-secondary" type="submit">Mark all as read</button>
+  </form>
+  {% endif %}
+{% endblock %}
+{% block content %}
+{% for g in groups %}
+<div class="card group-card">
+  <div class="group-head">
+    <div>
+      <a class="mono" href="{{ url_for('main.open_notification', record_id=g.record_id) }}">{{ g.number }}</a>
+      {% if g.title %}<span class="muted"> · {{ g.title }}</span>{% endif %}
+      {% if g.deleted %}<span class="chip chip-c-red">Deleted</span>{% endif %}
+    </div>
+    <div class="row-actions">
+      {% if g.unread %}<span class="dot-count tnum">{{ g.unread }} new</span>{% endif %}
+      <a class="btn btn-outline btn-sm" href="{{ url_for('main.open_notification', record_id=g.record_id) }}">Open {{ g.record_label|lower }}</a>
+    </div>
+  </div>
+  {% for item in g["items"] %}
+    <div class="{% if not item.read %}is-unread{% endif %}">{{ entry(item.audit, 6) }}</div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state"><div class="card-emoji">🔔</div><h2>No notifications yet</h2>
+  <p class="muted">When someone creates, edits or deletes a record, you'll see it here.</p></div>
+{% endfor %}
+{% endblock %}
