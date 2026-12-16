@@ -1,0 +1,103 @@
+/*
+ * Pulse design tokens, mapped from the Stride theme (stride.md).
+ * Change values here to re-theme the portal; components use only these variables.
+ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 300 600;
+  font-display: swap;
+  src: url("../fonts/inter-latin-var.woff2") format("woff2");
+}
+
+:root {
+  /* Brand & accent */
+  --color-primary: #533afd;
+  --color-primary-deep: #4434d4;
+  --color-primary-press: #2e2b8c;
+  --color-primary-soft: #665efd;
+  --color-primary-subdued: #b9b9f9;
+  --color-brand-dark-900: #1c1e54;
+  --color-ruby: #ea2261;
+  --color-magenta: #f96bee;
+  --color-lemon: #9b6829;
+
+  /* Surface */
+  --color-canvas: #ffffff;
+  --color-canvas-soft: #f6f9fc;
+  --color-canvas-cream: #f5e9d4;
+  --color-hairline: #e3e8ee;
+  --color-hairline-input: #a8c3de;
+
+  /* Text */
+  --color-ink: #0d253d;
+  --color-ink-secondary: #273951;
+  --color-ink-mute: #64748d;
+  --color-ink-mute-2: #61718a;
+  --color-on-primary: #ffffff;
+
+  /* Product-UI states (the theme leaves these to the product) */
+  --color-success: #0e8a5f;
+  --color-success-bg: #e3f6ee;
+  --color-error: #c8174d;
+  --color-error-bg: #fde8ef;
+  --color-info-bg: #eeedff;
+
+  /* Typography */
+  --font-sans: "Sohne", "Inter", "SF Pro Display", -apple-system, system-ui, sans-serif;
+  --font-features: "ss01";
+  --weight-thin: 300;
+  --weight-regular: 400;
+
+  --type-display-lg: 300 32px/1.1 var(--font-sans);
+  --type-display-md: 300 26px/1.12 var(--font-sans);
+  --type-heading-lg: 300 22px/1.1 var(--font-sans);
+  --type-heading-md: 300 20px/1.4 var(--font-sans);
+  --type-heading-sm: 300 18px/1.4 var(--font-sans);
+  --type-body-lg: 300 16px/1.4 var(--font-sans);
+  --type-body-md: 300 15px/1.4 var(--font-sans);
+  --type-body-tabular: 300 14px/1.4 var(--font-sans);
+  --type-button-md: 400 16px/1 var(--font-sans);
+  --type-button-sm: 400 14px/1 var(--font-sans);
+  --type-caption: 400 13px/1.4 var(--font-sans);
+  --type-micro: 300 11px/1.4 var(--font-sans);
+  --type-micro-cap: 400 10px/1.15 var(--font-sans);
+
+  --tracking-display-lg: -0.64px;
+  --tracking-display-md: -0.26px;
+  --tracking-heading-lg: -0.22px;
+  --tracking-heading-md: -0.2px;
+  --tracking-tabular: -0.42px;
+  --tracking-caption: -0.39px;
+  --tracking-micro-cap: 0.1px;
+
+  /* Spacing (8px base) */
+  --space-xxs: 2px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-xxl: 32px;
+  --space-huge: 64px;
+
+  /* Radius */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 9999px;
+
+  /* Elevation */
+  --shadow-1: rgba(0, 55, 112, 0.08) 0 1px 3px;
+  --shadow-2: rgba(0, 55, 112, 0.08) 0 8px 24px, rgba(0, 55, 112, 0.04) 0 2px 6px;
+
+  /* Layout */
+  --sidebar-width: 15vw;
+  --sidebar-min: 220px;
+  --control-height: 40px;
+
+  /* Brand gradient (used as a thin accent in product UI) */
+  --gradient-brand: linear-gradient(90deg, #f5e9d4 0%, #ffb37a 25%, #c9b6ff 50%, #533afd 75%, #ea2261 100%);
+}

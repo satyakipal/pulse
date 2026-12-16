@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "partials/icon.html" import icon %}
+{% block body %}
+<div class="shell">
+  <aside class="sidebar" aria-label="Main navigation">
+    <a class="brand" href="{{ url_for('main.home') }}"><span class="brand-mark">P</span>{{ app_name }}</a>
+    <nav class="nav">
+      <div class="nav-label">Modules</div>
+      {% for m in nav_modules %}
+        {% if m.slug == 'portal-management' %}<div class="nav-label">Administration</div>{% endif %}
+        {% set href = url_for(m.endpoint, slug=m.slug) if m.endpoint == 'main.module' else url_for(m.endpoint) %}
+        <a class="nav-link {% if module is defined and module.slug == m.slug %}active{% endif %}" href="{{ href }}"
+           {% if module is defined and module.slug == m.slug %}aria-current="page"{% endif %}>
+          {{ icon(m.icon) }}<span>{{ m.label }}</span>
+        </a>
+      {% endfor %}
+    </nav>
+    <div class="session">
+      <div class="session-name">{{ current_user.display_name }}</div>
+      <div><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
+      <div class="session-actions">
+        <a class="btn btn-ghost btn-sm" href="{{ url_for('account.change_password') }}">Password</a>
+        <form method="post" action="{{ url_for('auth.logout') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="btn btn-secondary btn-sm" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <header class="workspace-header {% block header_class %}no-tabs{% endblock %}">
+      <h1>{% block title %}{{ page_title }}{% endblock %}</h1>
+      {% block subtitle %}{% endblock %}
+      {% block tabs %}{% endblock %}
+    </header>
+    <section class="workspace-body">
+      {% include "partials/flash.html" %}
+      {% block content %}{% endblock %}
+    </section>
+  </main>
+</div>
+{% endblock %}

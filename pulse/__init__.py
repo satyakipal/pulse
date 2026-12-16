@@ -1,0 +1,136 @@
+"""Pulse: operations and activity tracking portal."""
+import logging
+import secrets
+from datetime import timedelta
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from flask import Flask, render_template
+from flask_login import LoginManager, current_user
+from flask_wtf.csrf import CSRFError, CSRFProtect
+
+from .config import load_config
+from .db import get_db, init_db
+from .modules import MODULES
+from .rbac import ROLE_LABELS, can_edit, has_role, is_super_admin
+from .users import UserRepository, seed_bootstrap_admin
+
+__version__ = "0.1.0"
+
+login_manager = LoginManager()
+csrf = CSRFProtect()
+
+
+def create_app(config_path: Optional[str] = None,
+               overrides: Optional[Dict[str, Any]] = None) -> Flask:
+    cfg = load_config(config_path, overrides=overrides)
+    _configure_logging(cfg["logging"]["level"])
+
+    app = Flask(__name__)
+    app.config["PULSE"] = cfg
+    _apply_flask_settings(app, cfg)
+    _prepare_storage(app, cfg)
+
+    init_db(app)
+    csrf.init_app(app)
+    _init_login(app)
+    _register_blueprints(app)
+    _register_template_helpers(app)
+    _register_error_handlers(app)
+
+    with app.app_context():
+        seed_bootstrap_admin(get_db(), cfg["bootstrap_admin"])
+    return app
+
+
+def _configure_logging(level: str) -> None:
+    logging.basicConfig(level=getattr(logging, str(level).upper(), logging.INFO),
+                        format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+
+
+def _apply_flask_settings(app: Flask, cfg: Dict[str, Any]) -> None:
+    app_cfg = cfg["app"]
+    secret = app_cfg.get("secret_key")
+    if not secret or secret == "change-me":
+        app.logger.warning("app.secret_key is not set; using a random key. "
+                           "Sessions will end whenever the server restarts.")
+        secret = secrets.token_hex(32)
+    app.config.update(
+        SECRET_KEY=secret,
+        DEBUG=bool(app_cfg.get("debug")),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=bool(app_cfg.get("session_cookie_secure")),
+        PERMANENT_SESSION_LIFETIME=timedelta(minutes=int(app_cfg["session_lifetime_minutes"])),
+        MAX_CONTENT_LENGTH=int(cfg["storage"]["max_upload_mb"]) * 1024 * 1024,
+        WTF_CSRF_TIME_LIMIT=None,
+    )
+
+
+def _prepare_storage(app: Flask, cfg: Dict[str, Any]) -> None:
+    path = Path(cfg["storage"]["upload_path"]).expanduser().resolve()
+    path.mkdir(parents=True, exist_ok=True)
+    app.config["UPLOAD_PATH"] = str(path)
+    app.logger.info("Attachment storage: %s", path)
+
+
+def _init_login(app: Flask) -> None:
+    login_manager.init_app(app)
+    login_manager.login_view = "auth.login"
+    login_manager.login_message = "Please sign in to continue."
+    login_manager.login_message_category = "info"
+    login_manager.session_protection = "strong"
+
+    @login_manager.user_loader
+    def load_user(session_id):
+        user = UserRepository(get_db()).load_for_session(session_id)
+        return user if user and user.is_active else None
+
+
+def _register_blueprints(app: Flask) -> None:
+    from .account import bp as account_bp
+    from .admin import bp as admin_bp
+    from .auth import bp as auth_bp
+    from .main import bp as main_bp
+
+    for bp in (auth_bp, account_bp, main_bp, admin_bp):
+        app.register_blueprint(bp)
+
+    @app.before_request
+    def force_password_change():
+        from flask import redirect, request, url_for
+
+        allowed = {"account.change_password", "auth.logout", "static", "main.healthz"}
+        if (current_user.is_authenticated and current_user.must_change_password
+                and request.endpoint not in allowed):
+            return redirect(url_for("account.change_password"))
+        return None
+
+
+def _register_template_helpers(app: Flask) -> None:
+    @app.context_processor
+    def inject():
+        visible = [m for m in MODULES if has_role(current_user, m.min_role)]
+        return {
+            "app_name": app.config["PULSE"]["app"]["name"],
+            "app_version": __version__,
+            "nav_modules": visible,
+            "can_edit": can_edit(current_user),
+            "is_super_admin": is_super_admin(current_user),
+            "role_labels": ROLE_LABELS,
+        }
+
+
+def _register_error_handlers(app: Flask) -> None:
+    def render_error(code, title, message):
+        return render_template("errors/error.html", code=code, title=title,
+                               message=message, page_title=title), code
+
+    app.register_error_handler(403, lambda e: render_error(
+        403, "Access denied", "Your role does not allow access to this page."))
+    app.register_error_handler(404, lambda e: render_error(
+        404, "Page not found", "The page you asked for does not exist."))
+    app.register_error_handler(413, lambda e: render_error(
+        413, "File too large", "The upload exceeds the configured size limit."))
+    app.register_error_handler(CSRFError, lambda e: render_error(
+        400, "Session expired", "The form expired. Go back, refresh and try again."))

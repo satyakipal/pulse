@@ -1,3 +1,106 @@
 # Pulse
 
-Operations and activity tracking portal.
+Operations and activity tracking portal: a metadata-driven Flask + MongoDB app
+where a Super Admin configures each module's screens and fields from the UI.
+
+**Status:** foundation only. Sign-in, roles, config, the split-pane shell and the
+theme are in place. All modules are placeholders until the Portal Management
+builder is designed.
+
+## Stack
+
+- Python 3.9, Flask 3.1 (Blueprints, Jinja2), Flask-Login, Flask-WTF (CSRF)
+- MongoDB 5+ via PyMongo
+- Gunicorn behind nginx for deployment
+- Inter font vendored locally (no internet needed on servers)
+
+## Layout
+
+```
+pulse/
+  __init__.py      app factory (create_app)
+  config.py        config.yaml loader + PULSE__SECTION__KEY env overrides
+  db.py            MongoDB client and indexes
+  rbac.py          roles (viewer < editor < super_admin) and @role_required
+  users.py         user accounts, password hashing, bootstrap admin seeding
+  modules.py       left-nav module registry
+  auth/ account/ main/ admin/   blueprints
+  templates/       Jinja2 templates (layout.html is the 15/85 shell)
+  static/css/      tokens.css (theme tokens) and app.css
+tests/             pytest suite (runs against mongomock, no server needed)
+deploy/            gunicorn config and systemd unit
+```
+
+## Local development (macOS)
+
+```bash
+brew install python@3.9
+brew tap mongodb/brew && brew install mongodb-community && brew services start mongodb-community
+
+python3.9 -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt
+
+cp config.example.yaml config.yaml   # edit secret_key and bootstrap_admin
+flask --app wsgi run --debug          # http://127.0.0.1:5000
+pytest
+```
+
+Sign in with the `bootstrap_admin` credentials from `config.yaml`. You will be
+asked to set a new password on first sign-in.
+
+## Configuration
+
+All settings live in `config.yaml` (see `config.example.yaml`). Precedence:
+built-in defaults < `config.yaml` < environment variables.
+
+| Setting | Env override | Purpose |
+|---|---|---|
+| `app.secret_key` | `PULSE__APP__SECRET_KEY` | Signs session cookies. Required in production. |
+| `app.session_cookie_secure` | `PULSE__APP__SESSION_COOKIE_SECURE` | `true` when served over HTTPS. |
+| `mongo.uri` / `mongo.db_name` | `PULSE__MONGO__URI` / `PULSE__MONGO__DB_NAME` | Database connection. |
+| `storage.upload_path` | `PULSE__STORAGE__UPLOAD_PATH` | Where attachments are stored. Created if missing. |
+| `storage.max_upload_mb` | `PULSE__STORAGE__MAX_UPLOAD_MB` | Request size limit. |
+| `bootstrap_admin.*` | `PULSE__BOOTSTRAP_ADMIN__PASSWORD` etc. | First Super Admin. |
+
+Use `PULSE_CONFIG=/path/config.yaml` to load a file from elsewhere.
+
+**Bootstrap Super Admin:** on startup, if no active Super Admin exists, the
+configured account is created (or restored if it was disabled or demoted) and
+must change its password at first sign-in. Once any Super Admin exists the
+setting is ignored, so the bootstrap password in the file stops mattering.
+
+## Roles
+
+| Role | Access |
+|---|---|
+| Viewer | Read-only on Dashboard and all operational modules |
+| Editor | Viewer plus create, edit and upload (enforced once modules have forms) |
+| Super Admin | Editor plus Portal Management |
+
+Use `@role_required(EDITOR)` on any write route. Templates get `can_edit` and
+`is_super_admin` to hide controls. Changing a password signs out the user's
+other sessions.
+
+## Deployment (RHEL 8.6 family)
+
+```bash
+sudo dnf install -y python39 python39-devel nginx
+# MongoDB: add the official repo, see https://www.mongodb.com/docs/manual/tutorial/install-mongodb-on-red-hat/
+sudo useradd --system --home /opt/pulse pulse
+sudo git clone https://github.com/satyakipal/pulse /opt/pulse
+cd /opt/pulse && sudo python3.9 -m venv .venv && sudo .venv/bin/pip install -r requirements.txt
+sudo mkdir -p /etc/pulse /var/lib/pulse/uploads
+sudo cp config.example.yaml /etc/pulse/config.yaml   # set secret_key, mongo, upload_path=/var/lib/pulse/uploads
+sudo chown -R pulse:pulse /opt/pulse /var/lib/pulse && sudo chmod 640 /etc/pulse/config.yaml && sudo chgrp pulse /etc/pulse/config.yaml
+sudo cp deploy/pulse.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now pulse
+```
+
+Gunicorn listens on `127.0.0.1:8000`; put nginx in front for TLS and proxy to it.
+If SELinux is enforcing, allow nginx to connect: `sudo setsebool -P httpd_can_network_connect 1`.
+Health check: `GET /healthz`.
+
+## Theme
+
+`pulse/static/css/tokens.css` maps the Stride theme (indigo `#533afd`, ink
+`#0d253d`, Inter at weight 300, pill buttons, 8px spacing). Components use only
+these variables, so retheming means editing that one file.

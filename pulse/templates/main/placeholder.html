@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">{{ module.description }}</p>{% endblock %}
+{% block content %}
+<div class="card empty-state">
+  <span class="pill-tag">Phase {{ module.phase }}</span>
+  <h2 style="margin-top: 16px">{{ module.label }} is coming soon</h2>
+  <p class="muted">Screens for this module will be built from the fields a Super Admin defines in Portal Management.</p>
+  {% if not can_edit %}<p class="caption">You have read-only access.</p>{% endif %}
+</div>
+{% endblock %}
