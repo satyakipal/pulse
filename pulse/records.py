@@ -206,7 +206,7 @@ class RecordRepository:
 
     # ---- writes ----
     def create(self, screen: dict, data: Dict, uploads: Dict, user, acronym: str = "",
-               menu_id=None) -> dict:
+               menu_id=None, owner: Optional[str] = None) -> dict:
         now = utcnow()
         number = self.next_number(acronym)
         for field in ScreenRepository.fields(screen):
@@ -216,6 +216,7 @@ class RecordRepository:
                "menu_id": menu_id, "number": number, "data": data,
                "created_at": now, "updated_at": now,
                "created_by": user.username, "updated_by": user.username,
+               "owner": owner or user.username,
                "history": [{"at": now, "by": user.username, "action": "created"}],
                "comments": []}
         doc["_id"] = self.col.insert_one(doc).inserted_id
@@ -265,6 +266,86 @@ class RecordRepository:
             self.db.attachments.insert_one(dict(meta, record_id=record["_id"],
                                                 screen_id=screen["_id"], field=key))
             record["data"][key] = meta
+
+    # ---- ownership ----
+    @staticmethod
+    def owner_of(record: dict) -> str:
+        """Records created before owners existed belong to their creator."""
+        return record.get("owner") or record.get("created_by", "")
+
+    def set_owner(self, record: dict, username: str, user) -> bool:
+        """Change the owner. Returns True when it changed."""
+        if not username or username == self.owner_of(record):
+            return False
+        now = utcnow()
+        self.col.update_one({"_id": record["_id"]}, {
+            "$set": {"owner": username, "updated_at": now, "updated_by": user.username},
+            "$push": {"history": {"at": now, "by": user.username, "action": "updated",
+                                  "fields": ["owner"]}}})
+        record["owner"] = username
+        return True
+
+    @staticmethod
+    def owner_query(username: str) -> Dict:
+        return {"$or": [{"owner": username},
+                        {"owner": {"$in": [None, ""]}, "created_by": username}]}
+
+    def owned(self, username: str, since: Optional[datetime] = None,
+              until: Optional[datetime] = None, statuses: Optional[List[Dict]] = None,
+              screen_id=None, page: int = 1, page_size: Optional[int] = PAGE_SIZE
+              ) -> Tuple[List[dict], int]:
+        """Records owned by a user, across screens, newest first.
+
+        statuses: [{"data.<key>": value}, ...] alternatives (status keys differ by screen).
+        """
+        clauses = [{"deleted": {"$ne": True}}, self.owner_query(username)]
+        if since is not None or until is not None:
+            rng = {}
+            if since is not None:
+                rng["$gte"] = since
+            if until is not None:
+                rng["$lt"] = until
+            clauses.append({"created_at": rng})
+        if statuses:
+            clauses.append({"$or": statuses})
+        if screen_id is not None:
+            clauses.append({"screen_id": screen_id})
+        query = {"$and": clauses}
+        total = self.col.count_documents(query)
+        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
+        if page_size:
+            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
+        return list(cursor), total
+
+    # ---- global search ----
+    def global_search(self, screens: List[dict], q: str, page: int = 1,
+                      page_size: Optional[int] = PAGE_SIZE) -> Tuple[List[dict], int]:
+        """Records in any screen whose number, any text field, option label, owner,
+        creator or comment matches q (case-insensitive substring)."""
+        q = (q or "").strip()
+        if not q:
+            return [], 0
+        pattern = {"$regex": re.escape(q), "$options": "i"}
+        ors: List[Dict] = [{"number": pattern}, {"owner": pattern}, {"created_by": pattern},
+                           {"comments.text": pattern}]
+        keys = set()
+        for screen in screens:
+            for f in ScreenRepository.fields(screen, include_archived=True):
+                if f["control"] in OPTION_CONTROLS:
+                    hits = [o["value"] for o in f.get("options", []) if q.lower() in o["label"].lower()]
+                    if hits:
+                        ors.append({"screen_id": screen["_id"], "data.%s" % f["key"]: {"$in": hits}})
+                elif f["control"] == "file":
+                    ors.append({"data.%s.stored_name" % f["key"]: pattern})
+                elif f["data_type"] == "string" or f["control"] == "auto_number":
+                    keys.add(f["key"])
+        ors.extend({"data.%s" % k: pattern} for k in sorted(keys))
+        query = {"deleted": {"$ne": True}, "$or": ors}
+        total = self.col.count_documents(query)
+        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
+        if page_size:
+            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
+        return list(cursor), total
 
     # ---- comments ----
     COMMENT_MAX = 5000

@@ -1,0 +1,32 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">{% if q %}Results for “{{ q }}” across every record: number, all fields, owner and comments.{% else %}Type a record number or any word in the search box above.{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% if results %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Record No</th><th>Type</th><th>Title</th><th>Status</th><th>Owner</th><th>Matched in</th><th>Created ({{ tz_label() }})</th></tr></thead>
+    <tbody>
+    {% for r in results %}
+      {% set href = url_for('main.record', screen_slug=r.screen.slug, record_id=r.rec._id, mode='view') %}
+      <tr data-href="{{ href }}">
+        <td class="num"><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td>
+        <td>{{ r.screen.name }}</td>
+        <td class="wrap">{{ r.title|truncate(70) }}</td>
+        <td>{% if r.status %}<span class="chip {{ r.status[1] }}">{{ r.status[0] }}</span>{% endif %}</td>
+        <td>{{ r.owner }}</td>
+        <td class="muted">{{ r.matched }}</td>
+        <td class="tnum muted">{{ r.rec.created_at|gst('%d %b %y %H:%M', false) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "results") }}
+  {% else %}
+  <div class="empty-state"><h2>{% if q %}No records match “{{ q }}”{% else %}Search all records{% endif %}</h2>
+    <p class="muted">{% if q %}Try part of the number, such as IM-0012, or a word from the title.{% else %}Searches the record number and every field.{% endif %}</p></div>
+  {% endif %}
+</div>
+{% endblock %}

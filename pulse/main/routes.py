@@ -31,6 +31,23 @@ def _records() -> RecordRepository:
     return RecordRepository(get_db(), current_app.config["UPLOAD_PATH"])
 
 
+def _owner_choices():
+    """Active users who can own a record: [(username, display name)], by name."""
+    users = get_db().users.find({"active": True}, {"username": 1, "display_name": 1})
+    return sorted(((u["username"], u.get("display_name") or u["username"]) for u in users),
+                  key=lambda x: x[1].lower())
+
+
+def _picked_owner(default):
+    wanted = (request.form.get("_owner") or "").strip()
+    return wanted if wanted in {u for u, _ in _owner_choices()} else default
+
+
+def _user_name(username):
+    doc = get_db().users.find_one({"username": username}, {"display_name": 1})
+    return (doc or {}).get("display_name") or username
+
+
 def _menu_or_404(slug):
     menu = MenuRepository(get_db()).by_slug(slug)
     if menu is None or not menu.get("active", True):
@@ -76,9 +93,12 @@ def _create_view(item, parent, screen):
         if not errors:
             record = records.create(screen, data, uploads, current_user,
                                     acronym=MenuRepository(get_db()).acronym_for(parent),
-                                    menu_id=item["_id"])
-            AuditRepository(get_db()).log(screen, record, current_user, "created",
-                                          describe_changes(screen, {}, record["data"]))
+                                    menu_id=item["_id"],
+                                    owner=_picked_owner(current_user.username))
+            changes = describe_changes(screen, {}, record["data"])
+            changes.append({"key": "owner", "label": "Owner", "old": None,
+                            "new": _user_name(record["owner"])})
+            AuditRepository(get_db()).log(screen, record, current_user, "created", changes)
             _add_comment(screen, record, records)
             flash("%s %s saved." % (screen["record_label"], record["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen["slug"],
@@ -89,7 +109,8 @@ def _create_view(item, parent, screen):
     return render_template("main/form.html", screen=screen, menu=item, parent=parent,
                            active_menu=item, record=None, values=values, errors=errors,
                            next_no=records.preview_number(MenuRepository(get_db()).acronym_for(parent)),
-                           list_menu=list_menu,
+                           list_menu=list_menu, owners=_owner_choices(),
+                           owner=values.get("_owner") or current_user.username,
                            mode="create", page_title=item["name"])
 
 
@@ -186,8 +207,12 @@ def record(screen_slug, record_id):
         data, errors, uploads = records.validate(screen, request.form, request.files, doc)
         if not errors:
             before = dict(doc.get("data", {}))
+            old_owner = records.owner_of(doc)
             records.update(screen, doc, data, uploads, current_user)
             changes = describe_changes(screen, before, doc["data"])
+            if records.set_owner(doc, _picked_owner(old_owner), current_user):
+                changes.append({"key": "owner", "label": "Owner", "old": _user_name(old_owner),
+                                "new": _user_name(doc["owner"])})
             if changes:
                 AuditRepository(get_db()).log(screen, doc, current_user, "updated", changes)
             flash("%s %s updated." % (screen["record_label"], doc["number"]), "success")
@@ -196,7 +221,8 @@ def record(screen_slug, record_id):
         flash("Fix the highlighted fields and save again.", "error")
     return render_template("main/form.html", screen=screen, menu=list_menu, parent=parent,
                            active_menu=list_menu, record=doc, values=values, errors=errors,
-                           next_no=None, list_menu=list_menu,
+                           next_no=None, list_menu=list_menu, owners=_owner_choices(),
+                           owner=values.get("_owner") or records.owner_of(doc),
                            record_files=bool(records.files(screen, doc)),
                            pdf_tabs=ScreenRepository.tabs(screen),
                            activity=AuditRepository(get_db()).for_record(doc["_id"])[:20],
@@ -400,6 +426,171 @@ def export_audit():
                       current_app.config["PULSE"]["app"]["name"])
     stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
     return send_file(io.BytesIO(data), as_attachment=True, download_name="audit_trail_%s.xlsx" % stamp,
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+# ---------------- Global search ----------------
+
+def _matched_in(screen, rec, q):
+    """Label of the first field that matches q, for the results list."""
+    ql = q.lower()
+    if ql in (rec.get("number") or "").lower():
+        return "Number"
+    data = rec.get("data", {})
+    for f in ScreenRepository.fields(screen or {"fields": []}, include_archived=True):
+        value = data.get(f["key"])
+        if f["control"] == "file":
+            value = value.get("stored_name") if isinstance(value, dict) else ""
+        from ..records import display_value
+        shown = display_value(f, value) if f["control"] != "file" else value
+        if shown and ql in str(shown).lower():
+            return f["label"]
+    if ql in (rec.get("owner") or "").lower():
+        return "Owner"
+    if ql in (rec.get("created_by") or "").lower():
+        return "Created by"
+    if any(ql in (c.get("text") or "").lower() for c in rec.get("comments") or []):
+        return "Comment"
+    return ""
+
+
+@bp.route("/search")
+@role_required(VIEWER)
+def global_search():
+    from ..audit import record_title
+
+    q = (request.args.get("q") or "").strip()
+    screens = ScreenRepository(get_db()).all()
+    by_id = {sc["_id"]: sc for sc in screens}
+    page, per_page = page_args()
+    rows, total = _records().global_search(screens, q, page, per_page)
+    if total == 1 and page == 1 and rows[0].get("number", "").lower() == q.lower():
+        sc = by_id.get(rows[0]["screen_id"])
+        if sc:  # exact record number: open it straight away
+            return redirect(url_for("main.record", screen_slug=sc["slug"],
+                                    record_id=str(rows[0]["_id"]), mode="view"))
+    results = []
+    for r in rows:
+        sc = by_id.get(r["screen_id"])
+        if sc is None:
+            continue
+        results.append({"rec": r, "screen": sc, "title": record_title(sc, r),
+                        "status": _status_of(sc, r), "matched": _matched_in(sc, r, q),
+                        "owner": _user_name(_records().owner_of(r))})
+    return render_template("main/search.html", q=q, results=results, total=total, page=page,
+                           page_size=per_page, page_title="Search")
+
+
+# ---------------- My records ----------------
+
+def _status_field(screen):
+    return next((f for f in ScreenRepository.fields(screen)
+                 if f["control"] in OPTION_CONTROLS
+                 and (f["key"] == "status" or f["label"].strip().lower() == "status")), None)
+
+
+def _status_of(screen, rec):
+    """(label, chip class) of the record's status, or None."""
+    from ..records import chip_class, display_value
+
+    f = _status_field(screen)
+    if not f:
+        return None
+    raw = rec.get("data", {}).get(f["key"])
+    shown = display_value(f, raw)
+    return (shown, chip_class(f, raw)) if shown else None
+
+
+def _my_query(screens):
+    """Parse the My records filters: (screen or None, status alternatives, since, until)."""
+    from datetime import datetime, timedelta
+
+    from ..timefmt import local_day_start_utc
+
+    since = until = None
+    for name in ("cfrom", "cto"):
+        raw = request.args.get(name, "")
+        if not raw:
+            continue
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d")
+        except ValueError:
+            flash("Dates must look like 2026-12-31.", "error")
+            continue
+        if name == "cfrom":
+            since = local_day_start_utc(day)
+        else:
+            until = local_day_start_utc(day + timedelta(days=1))
+    screen = next((sc for sc in screens if str(sc["_id"]) == request.args.get("type")), None)
+    status = request.args.get("status", "")
+    statuses = []
+    if status:
+        for sc in ([screen] if screen else screens):
+            f = _status_field(sc)
+            if f and any(o["value"] == status for o in f["options"]):
+                statuses.append({"screen_id": sc["_id"], "data.%s" % f["key"]: status})
+        if not statuses:
+            statuses = [{"_id": None}]  # status not used anywhere: no matches
+    return screen, statuses, since, until
+
+
+def _status_options(screens):
+    seen, out = set(), []
+    for sc in screens:
+        f = _status_field(sc)
+        for o in (f or {}).get("options", []):
+            if o["value"] not in seen:
+                seen.add(o["value"])
+                out.append(o)
+    return out
+
+
+@bp.route("/my")
+@role_required(VIEWER)
+def my_records():
+    screens = ScreenRepository(get_db()).all()
+    by_id = {sc["_id"]: sc for sc in screens}
+    screen, statuses, since, until = _my_query(screens)
+    page, per_page = page_args()
+    rows, total = _records().owned(current_user.username, since, until, statuses,
+                                   screen["_id"] if screen else None, page, per_page)
+    from ..audit import record_title
+
+    results = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
+                "status": _status_of(by_id[r["screen_id"]], r)} for r in rows if r["screen_id"] in by_id]
+    return render_template("main/my_records.html", results=results, total=total, page=page,
+                           page_size=per_page, screens=screens, status_options=_status_options(screens),
+                           f_type=request.args.get("type", ""), f_status=request.args.get("status", ""),
+                           f_from=request.args.get("cfrom", ""), f_to=request.args.get("cto", ""),
+                           ranges=RANGES, page_title="My records")
+
+
+@bp.route("/my/export.xlsx")
+@role_required(VIEWER)
+def export_my_records():
+    from ..exports import owned_xlsx
+
+    screens = ScreenRepository(get_db()).all()
+    by_id = {sc["_id"]: sc for sc in screens}
+    screen, statuses, since, until = _my_query(screens)
+    try:
+        r_since, r_until, label = parse_range(request.args)
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("main.my_records"))
+    if r_since or r_until:
+        since, until = r_since or since, r_until or until
+    rows, _ = _records().owned(current_user.username, since, until, statuses,
+                               screen["_id"] if screen else None, page_size=None)
+    from ..audit import record_title
+
+    items = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
+              "status": (_status_of(by_id[r["screen_id"]], r) or ("",))[0]}
+             for r in rows if r["screen_id"] in by_id]
+    data = owned_xlsx(items, current_user.display_name, label,
+                      current_app.config["PULSE"]["app"]["name"])
+    stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name="my_records_%s.xlsx" % stamp,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 

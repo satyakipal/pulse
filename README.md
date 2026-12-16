@@ -117,6 +117,17 @@ asks for a time frame (presets or custom GST dates) and applies the current
 search and filters. The PDF download asks which tabs, comments and audit trail
 to include. Tables page at 10/25/50/100 rows.
 
+**Owners and My records**: every record has an owner, by default the person
+who created it. Editors can change it from the Owner box at the top of the
+form, and the change is audited. *My records* (sidebar, bottom, and the user
+menu) lists everything you own across all menus, filtered by status and
+created dates, with Excel export. Records from before owners existed belong to
+their creator.
+
+**Global search**: the search box left of the bell searches every record by
+number and by every field, owner and comment. An exact record number opens
+the record directly.
+
 ## Notifications and Audit Trail
 
 Every create, edit and delete of a record is written to the `audit` collection

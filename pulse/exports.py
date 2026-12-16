@@ -99,3 +99,17 @@ def audit_xlsx(entries: List[dict], range_label: str, generated_by: str, app_nam
             "Time frame: %s · %d entr%s" % (range_label, len(rows), "y" if len(rows) == 1 else "ies"),
             "Generated %s by %s" % (timefmt.fmt(timefmt.now_local()), generated_by)]
     return _book("Audit trail", headers, rows, meta)
+
+
+def owned_xlsx(items: List[dict], owner_name: str, range_label: str, app_name: str) -> bytes:
+    """Records owned by one user, across screens: items are {rec, screen, title, status}."""
+    tz = timefmt.label()
+    headers = ["Record No", "Type", "Title", "Status", "Created (%s)" % tz, "Created by",
+               "Updated (%s)" % tz, "Updated by"]
+    rows = [[i["rec"].get("number", ""), i["screen"]["name"], i["title"], i["status"],
+             _local(i["rec"].get("created_at")), i["rec"].get("created_by", ""),
+             _local(i["rec"].get("updated_at")), i["rec"].get("updated_by", "")] for i in items]
+    meta = ["%s · Records owned by %s" % (app_name, owner_name),
+            "Time frame: %s · %d record%s" % (range_label, len(rows), "" if len(rows) == 1 else "s"),
+            "Generated %s" % timefmt.fmt(timefmt.now_local())]
+    return _book("My records", headers, rows, meta)

@@ -3,11 +3,16 @@
 {% block body %}
 <div class="auth-page">
   <div class="auth-card">
-    <div class="brand"><span class="brand-mark">P</span>{{ app_name }}</div>
-    <h1>Sign in</h1>
-    <p class="muted">Operations and activity tracking portal.</p>
+    <div class="login-brand" data-login-brand>
+      <div class="pulse-loader" aria-hidden="true">
+        <img class="pulse-loader-mark" src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="" width="160" height="115">
+        <span class="pulse-loader-ring"></span>
+      </div>
+      <div class="wordmark wordmark-lg">{{ app_name|lower }}</div>
+      <p class="login-caption">Never miss a beat</p>
+    </div>
     {% include "partials/flash.html" %}
-    <form method="post" autocomplete="on">
+    <form method="post" autocomplete="on" data-login-form>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field">
         <label for="username">Username</label>
@@ -17,8 +22,21 @@
         <label for="password">Password</label>
         <input class="input" id="password" name="password" type="password" required autocomplete="current-password">
       </div>
-      <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+      <button class="btn btn-primary btn-block" type="submit" data-login-submit>Sign in</button>
     </form>
   </div>
 </div>
+<script>
+  /* While signing in, speed the pulse up so it reads as loading. */
+  (function () {
+    var form = document.querySelector("[data-login-form]");
+    if (!form) return;
+    form.addEventListener("submit", function () {
+      document.querySelector("[data-login-brand]").classList.add("is-loading");
+      var btn = form.querySelector("[data-login-submit]");
+      btn.textContent = "Signing in…";
+      setTimeout(function () { btn.disabled = true; }, 0);
+    });
+  })();
+</script>
 {% endblock %}

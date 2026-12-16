@@ -33,6 +33,16 @@
     </div>
   </div>
 
+  {% if owners is defined and mode != "preview" %}
+  <div class="owner-row">
+    <label class="label" for="_owner">Owner</label>
+    <select class="input select owner-select" id="_owner" name="_owner" {% if disabled %}disabled{% endif %}>
+      {% for u, name in owners %}<option value="{{ u }}" {% if u == owner %}selected{% endif %}>{{ name }}{% if name != u %} ({{ u }}){% endif %}</option>{% endfor %}
+      {% if owner and owner not in owners|map(attribute=0)|list %}<option value="{{ owner }}" selected>{{ owner }} (inactive)</option>{% endif %}
+    </select>
+    <span class="caption muted">The owner sees this {{ screen.record_label|lower }} under My records.</span>
+  </div>
+  {% endif %}
   <div class="form-tabs" role="tablist">
     {% for t in tabs %}
     <button type="button" class="form-tab {% if t.id in error_tabs %}tab-error{% endif %}" role="tab" data-tab="{{ loop.index0 }}">{{ loop.index }}. {{ t.name }}</button>

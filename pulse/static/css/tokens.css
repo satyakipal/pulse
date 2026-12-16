@@ -3,6 +3,13 @@
  * Change values here to re-theme the portal; components use only these variables.
  */
 @font-face {
+  font-family: "Outfit";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/outfit-latin-var.woff2") format("woff2");
+}
+@font-face {
   font-family: "Inter";
   font-style: normal;
   font-weight: 300 600;

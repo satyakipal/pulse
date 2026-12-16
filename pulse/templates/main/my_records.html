@@ -1,0 +1,54 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">Everything you own, across all menus.</p>{% endblock %}
+{% block actions %}{{ ui.export_button() }}{% endblock %}
+{% block strip %}
+<form class="filter-strip" method="get">
+  {% if screens|length > 1 %}
+  <select class="input select filter" name="type" aria-label="Type" onchange="this.form.submit()">
+    <option value="">All types</option>
+    {% for sc in screens %}<option value="{{ sc._id }}" {% if f_type == sc._id|string %}selected{% endif %}>{{ sc.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <select class="input select filter" name="status" aria-label="Status" onchange="this.form.submit()">
+    <option value="">All status</option>
+    {% for o in status_options %}<option value="{{ o.value }}" {% if f_status == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+  </select>
+  <label class="caption" for="cfrom">Created from</label>
+  <input class="input" type="date" id="cfrom" name="cfrom" value="{{ f_from }}">
+  <label class="caption" for="cto">to</label>
+  <input class="input" type="date" id="cto" name="cto" value="{{ f_to }}">
+  <button class="btn btn-secondary" type="submit">Apply</button>
+  {% if f_type or f_status or f_from or f_to %}<a class="btn btn-ghost" href="{{ url_for('main.my_records') }}">Clear</a>{% endif %}
+  <span class="count tnum">{{ total }} record{{ "" if total == 1 else "s" }}</span>
+</form>
+{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% if results %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Record No</th><th>Type</th><th>Title</th><th>Status</th><th>Created ({{ tz_label() }})</th><th>Last updated</th></tr></thead>
+    <tbody>
+    {% for r in results %}
+      {% set href = url_for('main.record', screen_slug=r.screen.slug, record_id=r.rec._id, mode='view') %}
+      <tr data-href="{{ href }}">
+        <td class="num"><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td>
+        <td>{{ r.screen.name }}</td>
+        <td class="wrap">{{ r.title|truncate(70) }}</td>
+        <td>{% if r.status %}<span class="chip {{ r.status[1] }}">{{ r.status[0] }}</span>{% endif %}</td>
+        <td class="tnum muted">{{ r.rec.created_at|gst('%d %b %y %H:%M', false) }}</td>
+        <td class="tnum muted">{{ r.rec.updated_at|gst('%d %b %y %H:%M', false) }} · {{ r.rec.updated_by }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "records") }}
+  {% else %}
+  <div class="empty-state"><h2>{% if f_type or f_status or f_from or f_to %}No matches{% else %}Nothing owned by you yet{% endif %}</h2>
+    <p class="muted">Records you create are yours by default. An editor can change the owner on the record form.</p></div>
+  {% endif %}
+</div>
+{{ ui.export_modal(url_for('main.export_my_records'), ranges, {"type": f_type, "status": f_status, "cfrom": f_from, "cto": f_to}, "Records you own") }}
+{% endblock %}
