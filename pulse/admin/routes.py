@@ -5,7 +5,8 @@ from ..db import get_db
 from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
 from ..records import RecordRepository
-from ..screens import CONTROLS, DATA_TYPES, WIDTHS, SchemaError, ScreenRepository, clean_options
+from ..screens import (CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
+                       ScreenRepository, clean_options)
 from . import bp
 
 
@@ -59,27 +60,37 @@ def menu_form(menu_id=None):
     parent_id = request.values.get("parent_id") or (str(menu["parent_id"]) if menu and menu.get("parent_id") else None)
     is_child = bool(parent_id)
     form = request.form
+    view, screen_id = _parse_target(form.get("target"), form)
     if request.method == "POST":
         try:
             if menu:
                 repo.update(menu, form.get("name"), form.get("emoji"), form.get("description"),
-                            active=form.get("active") == "1", view=form.get("view"),
-                            screen_id=form.get("screen_id") or None, user=current_user.username)
+                            active=form.get("active") == "1", view=view,
+                            screen_id=screen_id, user=current_user.username)
                 flash("Menu updated.", "success")
             else:
                 repo.create(form.get("name"), form.get("emoji"), form.get("description"),
-                            parent_id=parent_id, view=form.get("view") or "placeholder",
-                            screen_id=form.get("screen_id") or None, user=current_user.username)
+                            parent_id=parent_id, view=view,
+                            screen_id=screen_id, user=current_user.username)
                 flash("Menu created.", "success")
             return redirect(url_for("admin.menus"))
         except MenuError as exc:
             flash(str(exc), "error")
-    values = form.to_dict() if request.method == "POST" else (menu or {})
+    values = dict(form.to_dict(), view=view, screen_id=screen_id) if request.method == "POST" \
+        else (menu or {})
     parent = repo.get(parent_id) if parent_id else None
     return render_template("admin/menu_form.html", menu=menu, values=values, parent=parent,
                            is_child=is_child, emojis=EMOJI_CHOICES, view_labels=VIEW_LABELS,
                            screens=_screens().all(), admin_section="menus",
                            page_title=("Edit" if menu else "New") + (" sub menu" if is_child else " menu"))
+
+
+def _parse_target(target, form):
+    """The sub menu form sends one 'target' such as 'create:<screen_id>'."""
+    if target:
+        view, _, screen_id = target.partition(":")
+        return view, (screen_id or None)
+    return form.get("view") or "placeholder", form.get("screen_id") or None
 
 
 @bp.route("/menus/<menu_id>/move", methods=["POST"])
@@ -185,7 +196,8 @@ def field_form(screen_id, field_id=None):
         values = request.form.to_dict()
         values["options"] = clean_options(request.form.getlist("option_label"),
                                           request.form.getlist("option_value"),
-                                          request.form.getlist("option_active"))
+                                          request.form.getlist("option_active"),
+                                          request.form.getlist("option_color"))
         try:
             saved = _screens().save_field(screen, values, field_id, user=current_user.username)
             flash("Field %s saved." % saved["label"], "success")
@@ -199,7 +211,7 @@ def field_form(screen_id, field_id=None):
     return render_template("admin/field_form.html", screen=screen, field=field,
                            values=field_values, tabs=ScreenRepository.tabs(screen),
                            controls=CONTROLS, data_types=DATA_TYPES, widths=WIDTHS,
-                           admin_section="screens",
+                           colors=OPTION_COLORS, admin_section="screens",
                            page_title=("Edit field" if field else "Add field"))
 
 
@@ -239,3 +251,50 @@ def preview(screen_id):
                            record=None, values={}, errors={}, numbers=numbers, list_menu=None,
                            mode="preview", admin_section="screens",
                            page_title="Preview: %s" % screen["name"])
+
+
+# ---------------- Users ----------------
+
+@bp.route("/users", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def users():
+    from ..rbac import ROLE_LABELS
+    from ..users import UserError, UserRepository
+
+    repo = UserRepository(get_db())
+    if request.method == "POST":
+        try:
+            u = repo.admin_create(request.form.get("username"), request.form.get("display_name"),
+                                  request.form.get("role"), request.form.get("password"),
+                                  created_by=current_user.username)
+            flash("User %s created. They'll set their own password at first sign-in." % u.username,
+                  "success")
+            return redirect(url_for("admin.users"))
+        except UserError as exc:
+            flash(str(exc), "error")
+    return render_template("admin/users.html", users=repo.all(), role_labels=ROLE_LABELS,
+                           values=request.form, admin_section="users", page_title="Users & access")
+
+
+@bp.route("/users/<user_id>", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def user_edit(user_id):
+    from ..rbac import ROLE_LABELS
+    from ..users import UserError, UserRepository
+
+    repo = UserRepository(get_db())
+    user = repo.get(user_id) or abort(404)
+    if request.method == "POST":
+        try:
+            if request.form.get("action") == "reset_password":
+                repo.admin_reset_password(user, request.form.get("password"))
+                flash("Password reset. %s must change it at next sign-in." % user.username, "success")
+            else:
+                repo.admin_update(user, request.form.get("display_name"), request.form.get("role"),
+                                  request.form.get("active") == "1", acting=current_user)
+                flash("User %s updated." % user.username, "success")
+            return redirect(url_for("admin.users"))
+        except UserError as exc:
+            flash(str(exc), "error")
+    return render_template("admin/user_edit.html", user=user, role_labels=ROLE_LABELS,
+                           admin_section="users", page_title="Edit %s" % user.username)

@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block title %}Users &amp; access{% endblock %}
+{% block subtitle %}<p class="subtitle">Viewers read, Editors create and edit, Super Admins also manage the portal.</p>{% endblock %}
+{% block content %}
+<div class="split">
+  <div class="card table-card">
+    <div class="table-meta caption tnum">{{ users|length }} user{{ "" if users|length == 1 else "s" }}</div>
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
+      <tbody>
+      {% for u in users %}
+        <tr>
+          <td><div class="user-cell"><span class="avatar sm">{{ initials(u.display_name) }}</span><div><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}</div></div></div></td>
+          <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span></td>
+          <td>{% if not u.is_active %}<span class="chip">Disabled</span>{% elif u.must_change_password %}<span class="chip chip-in_progress">Must set password</span>{% else %}<span class="chip chip-resolved">Active</span>{% endif %}</td>
+          <td class="tnum muted">{{ u.doc.last_login_at.strftime('%d %b %Y %H:%M') if u.doc.last_login_at else "Never" }}</td>
+          <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.user_edit', user_id=u.id) }}">Edit</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <form class="card" method="post" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Add user</h2>
+    <div class="field"><label for="username">Username <span class="req">*</span></label><input class="input" id="username" name="username" value="{{ values.get('username', '') }}" required></div>
+    <div class="field"><label for="display_name">Display name</label><input class="input" id="display_name" name="display_name" value="{{ values.get('display_name', '') }}" placeholder="Satyaki Pal"></div>
+    <div class="field"><label for="role">Role <span class="req">*</span></label>
+      <select class="input select" id="role" name="role">
+        {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if values.get('role', 'viewer') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="password">Temporary password <span class="req">*</span></label><input class="input" id="password" name="password" type="text" required minlength="10" autocomplete="new-password">
+      <span class="caption">At least 10 characters with letters and numbers or symbols. They must change it at first sign-in.</span></div>
+    <button class="btn btn-primary" type="submit">Add user</button>
+  </form>
+</div>
+{% endblock %}

@@ -1,4 +1,7 @@
+import io
 import os
+import zipfile
+from datetime import timedelta
 
 from flask import (abort, current_app, flash, jsonify, redirect, render_template, request,
                    send_file, url_for)
@@ -6,10 +9,19 @@ from flask_login import current_user
 
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
-from ..rbac import VIEWER, can_edit, role_required
+from ..rbac import EDITOR, VIEWER, can_edit, role_required
 from ..records import RecordRepository
 from ..screens import OPTION_CONTROLS, ScreenRepository
+from ..util import utcnow
 from . import bp
+
+PERIODS = {  # list date filter: key -> (label, days back; 0 = no limit)
+    "all": ("All time", 0),
+    "7d": ("Last 7 days", 7),
+    "1m": ("Last 1 month", 31),
+    "3m": ("Last 3 months", 92),
+    "1y": ("Last 12 months", 366),
+}
 
 
 def _records() -> RecordRepository:
@@ -84,11 +96,22 @@ def _list_view(item, parent, screen):
     filters = {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
     q = request.args.get("q", "")
     page = max(request.args.get("page", 1, type=int), 1)
-    rows, total = _records().search(screen, q, filters, page)
+    period = request.args.get("period", "all")
+    if period not in PERIODS:
+        period = "all"
+    since = utcnow() - timedelta(days=PERIODS[period][1]) if PERIODS[period][1] else None
+    records = _records()
+    rows, total = records.search(screen, q, filters, page, since=since)
+    for r in rows:
+        r["_has_files"] = bool(records.files(screen, r))
+    hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
+                   if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file",)][:2]
+    search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
     create_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_CREATE)
     return render_template("main/list.html", screen=screen, menu=item, parent=parent,
                            active_menu=item, columns=columns, rows=rows, total=total,
                            q=q, filters=filters, filter_fields=filter_fields, page=page,
+                           period=period, periods=PERIODS, search_hint=search_hint,
                            page_size=25, create_menu=create_menu, page_title=item["name"])
 
 
@@ -119,25 +142,63 @@ def record(screen_slug, record_id):
     return render_template("main/form.html", screen=screen, menu=list_menu, parent=parent,
                            active_menu=list_menu, record=doc, values=values, errors=errors,
                            numbers={}, list_menu=list_menu,
-                           mode="edit" if can_edit(current_user) else "view",
+                           mode="edit" if can_edit(current_user) and request.args.get("mode") != "view" else "view",
                            page_title="%s %s" % (screen["record_label"], doc["number"]))
+
+
+def _record_or_404(screen_slug, record_id):
+    screen = ScreenRepository(get_db()).by_slug(screen_slug)
+    doc = _records().get(screen, record_id) if screen else None
+    if doc is None:
+        abort(404)
+    return screen, doc
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/file/<key>")
 @role_required(VIEWER)
 def download(screen_slug, record_id, key):
-    screen = ScreenRepository(get_db()).by_slug(screen_slug)
+    screen, doc = _record_or_404(screen_slug, record_id)
     records = _records()
-    doc = records.get(screen, record_id) if screen else None
-    meta = (doc or {}).get("data", {}).get(key)
-    if not isinstance(meta, dict) or "path" not in meta:
+    match = [(f, m) for f, m in records.files(screen, doc) if f["key"] == key]
+    path = records.file_path(match[0][1]) if match else None
+    if path is None:
         abort(404)
-    root = os.path.realpath(current_app.config["UPLOAD_PATH"])
-    path = os.path.realpath(os.path.join(root, meta["path"]))
-    if not path.startswith(root + os.sep) or not os.path.isfile(path):
-        abort(404)
+    meta = match[0][1]
     return send_file(path, as_attachment=True, download_name=meta["stored_name"],
                      mimetype=meta.get("content_type") or None)
+
+
+@bp.route("/s/<screen_slug>/r/<record_id>/files.zip")
+@role_required(VIEWER)
+def download_all(screen_slug, record_id):
+    """All attachments of a record in one zip (a single file is sent as is)."""
+    screen, doc = _record_or_404(screen_slug, record_id)
+    records = _records()
+    files = [(m, records.file_path(m)) for _, m in records.files(screen, doc)]
+    files = [(m, p) for m, p in files if p]
+    if not files:
+        abort(404)
+    if len(files) == 1:
+        meta, path = files[0]
+        return send_file(path, as_attachment=True, download_name=meta["stored_name"],
+                         mimetype=meta.get("content_type") or None)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for meta, path in files:
+            zf.write(path, meta["stored_name"])
+    buf.seek(0)
+    return send_file(buf, as_attachment=True, mimetype="application/zip",
+                     download_name="%s_files.zip" % doc["number"])
+
+
+@bp.route("/s/<screen_slug>/r/<record_id>/delete", methods=["POST"])
+@role_required(EDITOR)
+def delete_record(screen_slug, record_id):
+    screen, doc = _record_or_404(screen_slug, record_id)
+    _records().delete(doc, current_user)
+    flash("%s %s deleted." % (screen["record_label"], doc["number"]), "success")
+    list_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_LIST)
+    return redirect(url_for("main.menu", slug=list_menu["slug"]) if list_menu else url_for("main.home"))
 
 
 @bp.route("/healthz")

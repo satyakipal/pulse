@@ -86,6 +86,14 @@ def display_value(field: dict, value) -> str:
     return str(value)
 
 
+def chip_class(field: dict, value) -> str:
+    """CSS class for a dropdown value: the option's colour, else a class named after the value."""
+    for o in field.get("options", []):
+        if o["value"] == value and o.get("color"):
+            return "chip-c-%s" % o["color"]
+    return "chip-%s" % re.sub(r"[^a-z0-9_]", "", str(value).lower())
+
+
 class RecordRepository:
     def __init__(self, db, upload_root: str):
         self.db = db
@@ -102,7 +110,35 @@ class RecordRepository:
 
     def get(self, screen: dict, record_id) -> Optional[dict]:
         _id = oid(record_id)
-        return self.col.find_one({"_id": _id, "screen_id": screen["_id"]}) if _id else None
+        if not _id:
+            return None
+        return self.col.find_one({"_id": _id, "screen_id": screen["_id"], "deleted": {"$ne": True}})
+
+    def count(self, screen_id) -> int:
+        return self.col.count_documents({"screen_id": screen_id, "deleted": {"$ne": True}})
+
+    def delete(self, record: dict, user) -> None:
+        """Soft delete: hidden everywhere, kept in the database and on disk for audit."""
+        now = utcnow()
+        self.col.update_one({"_id": record["_id"]}, {
+            "$set": {"deleted": True, "deleted_at": now, "deleted_by": user.username},
+            "$push": {"history": {"at": now, "by": user.username, "action": "deleted"}}})
+
+    def files(self, screen: dict, record: dict) -> List[Tuple[dict, dict]]:
+        """(field, attachment meta) for each file field that has a file."""
+        out = []
+        for f in ScreenRepository.fields(screen, include_archived=True):
+            meta = record.get("data", {}).get(f["key"])
+            if f["control"] == "file" and isinstance(meta, dict) and meta.get("path"):
+                out.append((f, meta))
+        return out
+
+    def file_path(self, meta: dict) -> Optional[str]:
+        root = os.path.realpath(self.upload_root)
+        path = os.path.realpath(os.path.join(root, meta["path"]))
+        if not path.startswith(root + os.sep) or not os.path.isfile(path):
+            return None
+        return path
 
     def next_number(self, screen: dict, field: dict) -> str:
         period = utcnow().strftime("%Y%m")
@@ -223,8 +259,10 @@ class RecordRepository:
 
     # ---- search ----
     def search(self, screen: dict, q: str = "", filters: Optional[Dict[str, str]] = None,
-               page: int = 1) -> Tuple[List[dict], int]:
-        query: Dict = {"screen_id": screen["_id"]}
+               page: int = 1, since: Optional[datetime] = None) -> Tuple[List[dict], int]:
+        query: Dict = {"screen_id": screen["_id"], "deleted": {"$ne": True}}
+        if since is not None:
+            query["created_at"] = {"$gte": since}
         clauses = []
         q = (q or "").strip()
         if q:

@@ -4,13 +4,16 @@
 {% set active_parent = (active_menu.parent_id or active_menu._id) if active_menu is defined and active_menu else None %}
 <div class="shell">
   <aside class="sidebar" aria-label="Main navigation">
-    <a class="brand" href="{{ url_for('main.home') }}"><span class="brand-mark">P</span>{{ app_name }}</a>
+    <a class="brand" href="{{ url_for('main.home') }}">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg></span>
+      <span><span class="brand-name">{{ app_name }}</span><span class="brand-sub">Operations Portal</span></span>
+    </a>
     <nav class="nav">
       {% if nav_tree %}<div class="nav-label">Menus</div>{% endif %}
       {% for node in nav_tree %}
         {% set m = node.menu %}
         <details class="nav-group" {% if active_parent == m._id %}open{% endif %}>
-          <summary class="nav-link {% if active_id == m._id %}active{% endif %}">
+          <summary class="nav-link {% if active_id == m._id %}active{% elif active_parent == m._id %}has-active{% endif %}">
             <span class="nav-emoji">{{ m.emoji or "•" }}</span><span class="nav-text">{{ m.name }}</span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </summary>
@@ -20,6 +23,7 @@
                  href="{{ url_for('main.menu', slug=c.slug) }}" title="{{ c.description }}"
                  {% if active_id == c._id %}aria-current="page"{% endif %}>
                 <span class="nav-emoji">{{ c.emoji or "◦" }}</span><span class="nav-text">{{ c.name }}</span>
+                {% if nav_counts.get(c._id) is not none %}<span class="nav-badge tnum">{{ nav_counts[c._id] }}</span>{% endif %}
               </a>
             {% else %}
               <span class="nav-empty caption">No sub menus yet</span>
@@ -38,19 +42,23 @@
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'home' %}active{% endif %}" href="{{ url_for('admin.index') }}"><span class="nav-emoji">🏠</span><span class="nav-text">Overview</span></a>
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'menus' %}active{% endif %}" href="{{ url_for('admin.menus') }}"><span class="nav-emoji">🧭</span><span class="nav-text">Menus</span></a>
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'screens' %}active{% endif %}" href="{{ url_for('admin.screens') }}"><span class="nav-emoji">🧩</span><span class="nav-text">Screens &amp; fields</span></a>
+            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'users' %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">👥</span><span class="nav-text">Users &amp; access</span></a>
           </div>
         </details>
       {% endif %}
     </nav>
     <div class="session">
-      <div class="session-name">{{ current_user.display_name }}</div>
-      <div><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
+      <span class="avatar">{{ initials(current_user.display_name) }}</span>
+      <div class="session-who">
+        <div class="session-name">{{ current_user.display_name }}</div>
+        <div class="session-role">{{ current_user.role_label }}</div>
+      </div>
       <div class="session-actions">
-        <a class="btn btn-ghost btn-sm" href="{{ url_for('account.change_password') }}">Password</a>
         <form method="post" action="{{ url_for('auth.logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="btn btn-secondary btn-sm" type="submit">Sign out</button>
+          <button class="btn btn-nav" type="submit"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M15 17l5-5-5-5M20 12H9M12 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7"/></svg>Sign Out</button>
         </form>
+        <a class="session-link" href="{{ url_for('account.change_password') }}">Password</a>
       </div>
     </div>
   </aside>
@@ -68,6 +76,7 @@
       </div>
     </header>
     {% endblock %}
+    {% block strip %}{% endblock %}
     <section class="workspace-body">
       {% include "partials/flash.html" %}
       {% block content %}{% endblock %}

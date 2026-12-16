@@ -87,9 +87,21 @@ setting is ignored, so the bootstrap password in the file stops mattering.
    stored values; it can be restored. Retired dropdown options still display on
    old records.
 
+4. **Portal Management → Users & access**: add users with a role and a
+   temporary password (they must change it at first sign-in), change roles,
+   disable accounts and reset passwords. The last active Super Admin can't be
+   removed.
+
 To see a worked example, run `flask --app wsgi seed-example`. It creates
 🚨 Incident Management with Create Incident and List Incident, and an Incident
 screen with five tabs. Nothing is created unless you run it.
+
+To wipe test data, run `flask --app wsgi cleanup-data`. It deletes all menus,
+screens, records, attachments and uploaded files, keeps users, and asks for
+confirmation first (`--yes` skips the prompt). Use it only on test databases.
+
+Deleting a record from the list hides it everywhere but keeps it in the
+database and its files on disk, for audit.
 
 ## Roles
 

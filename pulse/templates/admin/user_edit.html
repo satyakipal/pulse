@@ -1,0 +1,26 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.users') }}">← Users &amp; access</a>{% endblock %}
+{% block content %}
+<div class="split">
+  <form class="card" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>Account</h2>
+    <div class="field"><label>Username</label><input class="input mono" value="{{ user.username }}" disabled></div>
+    <div class="field"><label for="display_name">Display name</label><input class="input" id="display_name" name="display_name" value="{{ user.display_name }}"></div>
+    <div class="field"><label for="role">Role</label>
+      <select class="input select" id="role" name="role">
+        {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if user.role == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <label class="check"><input type="checkbox" name="active" value="1" {% if user.is_active %}checked{% endif %}><span>Account enabled</span></label>
+    <p class="caption">Disabling an account or changing its role signs it out everywhere.</p>
+    <div class="form-buttons"><button class="btn btn-primary" type="submit">Save</button><a class="btn btn-outline" href="{{ url_for('admin.users') }}">Cancel</a></div>
+  </form>
+  <form class="card" method="post" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="reset_password">
+    <h2>Reset password</h2>
+    <p class="muted">Set a temporary password and share it with {{ user.display_name }}. They'll be asked to change it at next sign-in.</p>
+    <div class="field"><label for="password">Temporary password</label><input class="input" id="password" name="password" type="text" required minlength="10" autocomplete="new-password"></div>
+    <button class="btn btn-secondary" type="submit">Reset password</button>
+  </form>
+</div>
+{% endblock %}

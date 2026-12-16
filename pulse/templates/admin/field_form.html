@@ -48,15 +48,16 @@
 
   <div class="options-editor" data-show-for="dropdown radio">
     <label class="ff-label">Options</label>
-    <p class="caption">Rename freely: stored records keep the option's value. Untick Active to retire an option without breaking old records.</p>
+    <p class="caption">Rename freely: stored records keep the option's value. Colour sets the chip in the list. Untick Active to retire an option without breaking old records.</p>
     <table class="table options-table">
-      <thead><tr><th></th><th>Label</th><th>Value</th><th>Active</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Label</th><th>Value</th><th>Colour</th><th>Active</th><th></th></tr></thead>
       <tbody data-options>
         {% for o in values.options or [] %}
         <tr data-option-row>
           <td class="drag"><button type="button" class="icon-btn" data-opt-up aria-label="Move up">↑</button><button type="button" class="icon-btn" data-opt-down aria-label="Move down">↓</button></td>
           <td><input class="input input-sm" name="option_label" value="{{ o.label }}"></td>
           <td><input type="hidden" name="option_value" value="{{ o.value }}"><span class="mono caption">{{ o.value }}</span></td>
+          <td><select class="input input-sm select" name="option_color" aria-label="Colour"><option value="">Auto</option>{% for c in colors %}<option value="{{ c }}" {% if o.color == c %}selected{% endif %}>{{ c|capitalize }}</option>{% endfor %}</select></td>
           <td><input type="hidden" name="option_active" value="{{ '1' if o.active else '0' }}" data-opt-active><input type="checkbox" {% if o.active %}checked{% endif %} data-opt-toggle aria-label="Active"></td>
           <td></td>
         </tr>
@@ -68,6 +69,7 @@
         <td class="drag"><button type="button" class="icon-btn" data-opt-up aria-label="Move up">↑</button><button type="button" class="icon-btn" data-opt-down aria-label="Move down">↓</button></td>
         <td><input class="input input-sm" name="option_label" placeholder="Option label"></td>
         <td><input type="hidden" name="option_value" value=""><span class="caption">new</span></td>
+        <td><select class="input input-sm select" name="option_color" aria-label="Colour"><option value="">Auto</option>{% for c in colors %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}</select></td>
         <td><input type="hidden" name="option_active" value="1" data-opt-active><input type="checkbox" checked data-opt-toggle aria-label="Active"></td>
         <td><button type="button" class="icon-btn" data-opt-remove aria-label="Remove">×</button></td>
       </tr>

@@ -50,11 +50,11 @@ def test_create_with_upload_list_search_and_download(seeded, client, app):
     _create(client, title="DB failover slow", severity="p2")
 
     listing = client.get("/m/list-incident").get_data(as_text=True)
-    assert "2 incidents" in listing and "Card auth failing" in listing
-    assert "1 incident" in client.get("/m/list-incident?q=jira-42").get_data(as_text=True)
+    assert "Showing 2 Incidents" in listing and "Card auth failing" in listing
+    assert "Showing 1 Incident<" in client.get("/m/list-incident?q=jira-42").get_data(as_text=True)
     assert "DB failover slow" in client.get("/m/list-incident?severity=p2").get_data(as_text=True)
     assert "Card auth" not in client.get("/m/list-incident?severity=p2").get_data(as_text=True)
-    assert "1 incident" in client.get("/m/list-incident?q=P2").get_data(as_text=True)
+    assert "Showing 1 Incident<" in client.get("/m/list-incident?q=P2").get_data(as_text=True)
 
     url = "/s/incident/r/%s" % rec["_id"]
     page = client.get(url).get_data(as_text=True)
@@ -121,3 +121,68 @@ def test_retired_option_kept_on_old_records(seeded, client, app):
     assert ok.status_code == 302
     bad = _create(client, status="in_progress")
     assert "Choose one of the listed options" in bad.get_data(as_text=True)
+
+
+def test_list_actions_view_delete_and_zip(seeded, client, app):
+    login(client, *EDITOR)
+    _create(client, rca_document=(io.BytesIO(b"rca"), "rca.pdf"),
+            incident_report=(io.BytesIO(b"rep"), "rep.pdf"))
+    _create(client, title="No files here")
+    with app.app_context():
+        with_files = get_db().records.find_one({"data.title": "Card auth failing"})
+        plain = get_db().records.find_one({"data.title": "No files here"})
+    html = client.get("/m/list-incident").get_data(as_text=True)
+    base = "/s/incident/r/%s" % with_files["_id"]
+    for href in (base + "?mode=view", base + "/files.zip", base + "/delete"):
+        assert href in html
+    # Read-only view for an editor who clicks the eye icon.
+    view = client.get(base + "?mode=view").get_data(as_text=True)
+    assert "Save Incident" not in view
+    assert "Save Incident" in client.get(base).get_data(as_text=True)
+
+    import zipfile
+    z = zipfile.ZipFile(io.BytesIO(client.get(base + "/files.zip").data))
+    assert sorted(z.namelist()) == sorted(["%s_RCA.pdf" % with_files["number"],
+                                           "%s_Report.pdf" % with_files["number"]])
+    assert client.get("/s/incident/r/%s/files.zip" % plain["_id"]).status_code == 404
+
+    resp = post(client, base + "/delete", page="/m/list-incident")
+    assert resp.status_code == 302
+    listing = client.get("/m/list-incident").get_data(as_text=True)
+    assert "Showing 1 Incident<" in listing and "Card auth failing" not in listing
+    assert client.get(base).status_code == 404
+    with app.app_context():
+        assert get_db().records.find_one({"_id": with_files["_id"]})["deleted"] is True
+
+
+def test_viewer_cannot_delete(seeded, client, app):
+    login(client, *EDITOR)
+    _create(client)
+    with app.app_context():
+        rec = get_db().records.find_one()
+    viewer = app.test_client()
+    login(viewer, "viewer1", "Viewer#2026x")
+    url = "/s/incident/r/%s" % rec["_id"]
+    assert url + "/delete" not in viewer.get("/m/list-incident").get_data(as_text=True)
+    assert post(viewer, url + "/delete", page="/m/list-incident").status_code == 403
+
+
+def test_period_filter(seeded, client, app):
+    from datetime import datetime, timedelta, timezone
+
+    login(client, *EDITOR)
+    _create(client, title="Recent one")
+    _create(client, title="Old one")
+    with app.app_context():
+        get_db().records.update_one({"data.title": "Old one"}, {"$set": {
+            "created_at": datetime.now(timezone.utc) - timedelta(days=60)}})
+    month = client.get("/m/list-incident?period=1m").get_data(as_text=True)
+    assert "Recent one" in month and "Old one" not in month
+    assert "Old one" in client.get("/m/list-incident?period=all").get_data(as_text=True)
+
+
+def test_chip_colour_from_option(seeded, client):
+    login(client, *EDITOR)
+    _create(client)
+    html = client.get("/m/list-incident").get_data(as_text=True)
+    assert "chip-c-red" in html and "chip-c-indigo" in html

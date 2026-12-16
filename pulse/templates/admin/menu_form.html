@@ -24,19 +24,19 @@
     <input class="input" id="description" name="description" value="{{ values.description or '' }}" maxlength="200" placeholder="{{ 'Log a new P1 or P2 incident' if is_child else 'Track P1 and P2 incidents' }}">
   </div>
   {% if is_child %}
+  {% set current = (values.view or 'placeholder') ~ (':' ~ values.screen_id if values.screen_id and values.view != 'placeholder' else '') %}
   <div class="field">
-    <label for="view">Opens</label>
-    <select class="input select" id="view" name="view">
-      {% for k, label in view_labels.items() %}<option value="{{ k }}" {% if (values.view or 'placeholder') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    <label for="target">Opens <span class="req">*</span></label>
+    <select class="input select" id="target" name="target">
+      {% for s in screens %}
+      <optgroup label="Screen: {{ s.name }}">
+        <option value="create:{{ s._id }}" {% if current == 'create:' ~ s._id %}selected{% endif %}>{{ s.name }} · Create form</option>
+        <option value="list:{{ s._id }}" {% if current == 'list:' ~ s._id %}selected{% endif %}>{{ s.name }} · List &amp; search</option>
+      </optgroup>
+      {% endfor %}
+      <option value="placeholder" {% if current == 'placeholder' %}selected{% endif %}>Placeholder (build later)</option>
     </select>
-  </div>
-  <div class="field">
-    <label for="screen_id">Screen</label>
-    <select class="input select" id="screen_id" name="screen_id">
-      <option value="">None</option>
-      {% for s in screens %}<option value="{{ s._id }}" {% if values.screen_id|string == s._id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
-    </select>
-    <span class="caption">Needed for Create form and List &amp; search. {% if not screens %}<a href="{{ url_for('admin.screens') }}">Create a screen first.</a>{% endif %}</span>
+    <span class="caption">{% if screens %}Pick the screen and what this sub menu shows.{% else %}No screens yet. <a href="{{ url_for('admin.screens') }}">Create a screen first</a>, then come back.{% endif %}</span>
   </div>
   {% endif %}
   {% if menu %}

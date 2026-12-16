@@ -114,22 +114,27 @@ def _register_blueprints(app: Flask) -> None:
 def _register_template_helpers(app: Flask) -> None:
     @app.context_processor
     def inject():
-        nav_tree = []
+        nav_tree, nav_counts = [], {}
         if current_user.is_authenticated:
             editor = can_edit(current_user)
             for node in MenuRepository(get_db()).tree():
                 kids = [c for c in node["children"] if editor or c.get("view") != VIEW_CREATE]
                 nav_tree.append({"menu": node["menu"], "children": kids})
+                for c in kids:
+                    if c.get("view") == "list" and c.get("screen_id"):
+                        nav_counts[c["_id"]] = get_db().records.count_documents(
+                            {"screen_id": c["screen_id"], "deleted": {"$ne": True}})
         return {
             "app_name": app.config["PULSE"]["app"]["name"],
             "app_version": __version__,
             "nav_tree": nav_tree,
+            "nav_counts": nav_counts,
             "can_edit": can_edit(current_user),
             "is_super_admin": is_super_admin(current_user),
             "role_labels": ROLE_LABELS,
         }
 
-    from .records import display_value, file_suffix, form_value
+    from .records import chip_class, display_value, file_suffix, form_value
     from .screens import ScreenRepository
 
     def tabs_with_errors(screen, errors):
@@ -141,8 +146,10 @@ def _register_template_helpers(app: Flask) -> None:
         screen_fields=ScreenRepository.fields,
         field_value=form_value,
         display_value=display_value,
+        chip_class=chip_class,
         target_suffix=file_suffix,
         tabs_with_errors=tabs_with_errors,
+        initials=lambda name: "".join(w[0] for w in (name or "?").split()[:2]).upper(),
     )
 
 

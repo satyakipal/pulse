@@ -1,6 +1,7 @@
 """User accounts stored in the `users` collection."""
 import hashlib
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -14,6 +15,11 @@ from .rbac import ROLE_LABELS, ROLES, SUPER_ADMIN
 log = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 10
+USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$")
+
+
+class UserError(ValueError):
+    pass
 
 
 def utcnow() -> datetime:
@@ -142,6 +148,47 @@ class UserRepository:
         return self.col.count_documents({"role": SUPER_ADMIN, "active": True}, limit=1) > 0
 
 
+    # ---- administration (Portal Management > Users) ----
+    def all(self) -> list:
+        return [User(d) for d in self.col.find().sort("username_lower", 1)]
+
+    def admin_create(self, username: str, display_name: str, role: str, password: str,
+                     created_by: str) -> User:
+        username = (username or "").strip()
+        if not USERNAME_RE.match(username):
+            raise UserError("Username must be 2-40 characters: letters, digits, dot, dash or underscore.")
+        if role not in ROLES:
+            raise UserError("Choose a role.")
+        if self.find_by_username(username):
+            raise UserError("That username is already taken.")
+        error = validate_password(password)
+        if error:
+            raise UserError(error)
+        return self.create(username, password, role, display_name=(display_name or "").strip(),
+                           created_by=created_by, must_change_password=True)
+
+    def admin_update(self, user: User, display_name: str, role: str, active: bool,
+                     acting: User) -> None:
+        if role not in ROLES:
+            raise UserError("Choose a role.")
+        losing_admin = user.role == SUPER_ADMIN and (role != SUPER_ADMIN or not active)
+        if losing_admin and user.id == acting.id:
+            raise UserError("You can't remove your own Super Admin access or disable yourself.")
+        if losing_admin and self.col.count_documents({"role": SUPER_ADMIN, "active": True}) <= 1:
+            raise UserError("At least one active Super Admin is required.")
+        changes = {"display_name": (display_name or "").strip() or user.username, "role": role,
+                   "active": bool(active), "updated_at": utcnow(), "updated_by": acting.username}
+        if not active or role != user.role:
+            changes["session_stamp"] = str(ObjectId())  # sign the user out everywhere
+        self.col.update_one({"_id": user.doc["_id"]}, {"$set": changes})
+
+    def admin_reset_password(self, user: User, password: str) -> None:
+        error = validate_password(password)
+        if error:
+            raise UserError(error)
+        self.set_password(user, password, must_change=True)
+
+
 def seed_bootstrap_admin(db, cfg: dict) -> Optional[User]:
     """Create the bootstrap Super Admin when no active Super Admin exists."""
     repo = UserRepository(db)
@@ -167,3 +214,4 @@ def seed_bootstrap_admin(db, cfg: dict) -> Optional[User]:
     log.warning("Seeded bootstrap Super Admin %r; the password must be changed at first sign-in",
                 username)
     return user
+

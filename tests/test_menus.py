@@ -68,3 +68,28 @@ def test_viewer_does_not_see_create_menu(seeded, client):
     assert "List Incident" in html
     assert 'href="/m/create-incident"' not in html
     assert client.get("/m/create-incident").status_code == 403
+
+
+def test_sub_menu_opens_chosen_screen(app, client, seeded):
+    """Round 1 bug: picking a screen for a sub menu must make it open that screen."""
+    change_admin_password(client)
+    with app.app_context():
+        parent = MenuRepository(get_db()).create("p1", "🚨")
+    sid = str(seeded["_id"])
+    page = "/admin/menus/new?parent_id=%s" % parent["_id"]
+    form = client.get(page).get_data(as_text=True)
+    assert 'value="create:%s"' % sid in form and 'value="list:%s"' % sid in form
+    post(client, "/admin/menus/new", {"parent_id": str(parent["_id"]), "name": "c1",
+                                      "target": "create:%s" % sid}, page=page)
+    html = client.get("/m/c1").get_data(as_text=True)
+    assert "Save Incident" in html and "being built" not in html
+
+    # Editing an existing placeholder sub menu to attach a screen also works.
+    post(client, "/admin/menus/new", {"parent_id": str(parent["_id"]), "name": "c2",
+                                      "target": "placeholder"}, page=page)
+    with app.app_context():
+        c2 = MenuRepository(get_db()).by_slug("c2")
+    edit = "/admin/menus/%s/edit" % c2["_id"]
+    post(client, edit, {"name": "c2", "target": "list:%s" % sid, "active": "1"}, page=edit)
+    assert "Showing 0 Incidents" in client.get("/m/c2").get_data(as_text=True)
+    assert 'selected>Incident · List' in client.get(edit).get_data(as_text=True)

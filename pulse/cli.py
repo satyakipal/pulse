@@ -8,7 +8,13 @@ from .screens import ScreenRepository
 
 
 def _opts(*labels):
-    return [{"value": l.lower().replace(" ", "_"), "label": l, "active": True} for l in labels]
+    """Labels, optionally 'Label|colour'."""
+    out = []
+    for item in labels:
+        label, _, color = item.partition("|")
+        out.append({"value": label.lower().replace(" ", "_"), "label": label, "active": True,
+                    "color": color})
+    return out
 
 
 def seed_incident_example(db) -> bool:
@@ -34,9 +40,9 @@ def seed_incident_example(db) -> bool:
     add(general, "Reference Type", "dropdown", key="ref_type",
         options=_opts("Jira", "ServiceNow", "Email", "Other"), default="jira")
     add(general, "Severity", "dropdown", key="severity", required="1", show_in_list="1",
-        searchable="1", options=_opts("P1", "P2"), default="p1")
+        searchable="1", options=_opts("P1|red", "P2|blue"), default="p1")
     add(general, "Status", "dropdown", key="status", show_in_list="1", searchable="1",
-        options=_opts("Open", "In Progress", "Resolved", "Closed"), default="open")
+        options=_opts("Open|indigo", "In Progress|amber", "Resolved|green", "Closed|grey"), default="open")
     add(general, "Title", "text", key="title", required="1", width="full", show_in_list="1",
         searchable="1", max_char="200")
     add(cat, "Category", "dropdown", key="category",
@@ -69,3 +75,46 @@ def register(app: Flask) -> None:
             click.echo("Created Incident Management menu and Incident screen.")
         else:
             click.echo("An 'incident' screen already exists; nothing changed.")
+
+    register_cleanup(app)
+
+
+CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments")
+
+
+def cleanup_test_data(db, upload_root: str) -> dict:
+    """Delete menus, screens, records, counters, attachments and uploaded files. Keeps users."""
+    import os
+    import shutil
+
+    counts = {name: db[name].delete_many({}).deleted_count for name in CLEANUP_COLLECTIONS}
+    removed = 0
+    if os.path.isdir(upload_root):
+        for entry in os.listdir(upload_root):
+            path = os.path.join(upload_root, entry)
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+            removed += 1
+    counts["upload_entries"] = removed
+    return counts
+
+
+def register_cleanup(app: Flask) -> None:
+    @app.cli.command("cleanup-data")
+    @click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+    def cleanup_data(yes):
+        """Delete all menus, screens, records and uploaded files. Users are kept."""
+        cfg = app.config["PULSE"]
+        upload_root = app.config["UPLOAD_PATH"]
+        click.echo("Database: %s on %s" % (cfg["mongo"]["db_name"], cfg["mongo"]["uri"]))
+        click.echo("Uploads:  %s" % upload_root)
+        click.echo("This deletes ALL menus, screens, records and attachments. Users are kept.")
+        if not yes and not click.confirm("Continue?", default=False):
+            click.echo("Cancelled; nothing deleted.")
+            return
+        counts = cleanup_test_data(get_db(), upload_root)
+        for name, n in counts.items():
+            click.echo("  %-15s %d removed" % (name, n))
+        click.echo("Done.")

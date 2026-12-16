@@ -237,7 +237,11 @@ def _bool(v) -> bool:
     return str(v).lower() in ("1", "true", "on", "yes")
 
 
-def clean_options(labels: List[str], values: List[str], actives: List[str]) -> List[dict]:
+OPTION_COLORS = ("grey", "red", "amber", "green", "blue", "indigo", "pink")
+
+
+def clean_options(labels: List[str], values: List[str], actives: List[str],
+                  colors: Optional[List[str]] = None) -> List[dict]:
     """Build the option list from parallel form lists. Values are kept for existing options."""
     out, seen = [], set()
     for i, label in enumerate(labels):
@@ -250,7 +254,9 @@ def clean_options(labels: List[str], values: List[str], actives: List[str]) -> L
             value, n = "%s_%d" % (base, n), n + 1
         seen.add(value)
         active = (actives[i] if i < len(actives) else "1") == "1"
-        out.append({"value": value, "label": label[:MAX_LABEL], "active": active})
+        color = (colors[i] if colors and i < len(colors) else "") or ""
+        out.append({"value": value, "label": label[:MAX_LABEL], "active": active,
+                    "color": color if color in OPTION_COLORS else ""})
     return out
 
 

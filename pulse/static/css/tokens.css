@@ -101,3 +101,26 @@
   /* Brand gradient (used as a thin accent in product UI) */
   --gradient-brand: linear-gradient(90deg, #f5e9d4 0%, #ffb37a 25%, #c9b6ff 50%, #533afd 75%, #ea2261 100%);
 }
+
+/* Navy app shell and header band (test round 1 restyle) */
+:root {
+  --color-nav-bg: #161a47;
+  --color-nav-bg-2: #1c2157;
+  --color-nav-text: #c9cdf0;
+  --color-nav-mute: #8a90c2;
+  --color-nav-hover: rgba(255, 255, 255, 0.07);
+  --color-nav-line: rgba(255, 255, 255, 0.08);
+  --color-nav-role: #d6a8ff;
+  --gradient-header: linear-gradient(100deg, #fbe4d0 0%, #f9dcc9 22%, #dcd6f6 48%, #b9b6f8 70%, #f2b7c8 100%);
+  --gradient-mark: linear-gradient(135deg, #533afd 0%, #9b5cff 55%, #f96bee 100%);
+  --shadow-active: 0 6px 18px rgba(83, 58, 253, 0.45);
+
+  /* Chip palette, selectable per dropdown option */
+  --chip-grey-bg: #eef1f5;   --chip-grey-fg: #4a5a70;   --chip-grey-bd: #dde3ea;
+  --chip-red-bg: #fde8ef;    --chip-red-fg: #d1124f;    --chip-red-bd: #f8c3d3;
+  --chip-amber-bg: #fdf0df;  --chip-amber-fg: #a35a00;  --chip-amber-bd: #f6d6aa;
+  --chip-green-bg: #e3f6ee;  --chip-green-fg: #0b7a52;  --chip-green-bd: #b9e6d2;
+  --chip-blue-bg: #e6efff;   --chip-blue-fg: #1f53d6;   --chip-blue-bd: #c3d5fb;
+  --chip-indigo-bg: #eeedff; --chip-indigo-fg: #4434d4; --chip-indigo-bd: #cfcafd;
+  --chip-pink-bg: #fde9fb;   --chip-pink-fg: #b0129f;   --chip-pink-bd: #f5c2ef;
+}
