@@ -1,12 +1,241 @@
-from flask import render_template
+from flask import abort, flash, redirect, render_template, request, url_for
+from flask_login import current_user
 
-from ..modules import BY_SLUG
+from ..db import get_db
+from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
+from ..records import RecordRepository
+from ..screens import CONTROLS, DATA_TYPES, WIDTHS, SchemaError, ScreenRepository, clean_options
 from . import bp
+
+
+def _menus():
+    return MenuRepository(get_db())
+
+
+def _screens():
+    return ScreenRepository(get_db())
+
+
+def _screen_or_404(screen_id):
+    screen = _screens().get(screen_id)
+    if screen is None:
+        abort(404)
+    return screen
+
+
+def _direction():
+    return 1 if request.form.get("direction") == "down" else -1
 
 
 @bp.route("/")
 @role_required(SUPER_ADMIN)
 def index():
-    mod = BY_SLUG["portal-management"]
-    return render_template("admin/index.html", module=mod, page_title=mod.label)
+    db = get_db()
+    stats = {"menus": db.menus.count_documents({}), "screens": db.screens.count_documents({}),
+             "users": db.users.count_documents({})}
+    return render_template("admin/index.html", stats=stats, admin_section="home",
+                           page_title="Portal Management")
+
+
+# ---------------- Menus ----------------
+
+@bp.route("/menus")
+@role_required(SUPER_ADMIN)
+def menus():
+    return render_template("admin/menus.html", tree=_menus().tree(include_inactive=True),
+                           screens={s["_id"]: s for s in _screens().all()},
+                           view_labels=VIEW_LABELS, admin_section="menus", page_title="Menus")
+
+
+@bp.route("/menus/new", methods=["GET", "POST"])
+@bp.route("/menus/<menu_id>/edit", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def menu_form(menu_id=None):
+    repo = _menus()
+    menu = repo.get(menu_id) if menu_id else None
+    if menu_id and menu is None:
+        abort(404)
+    parent_id = request.values.get("parent_id") or (str(menu["parent_id"]) if menu and menu.get("parent_id") else None)
+    is_child = bool(parent_id)
+    form = request.form
+    if request.method == "POST":
+        try:
+            if menu:
+                repo.update(menu, form.get("name"), form.get("emoji"), form.get("description"),
+                            active=form.get("active") == "1", view=form.get("view"),
+                            screen_id=form.get("screen_id") or None, user=current_user.username)
+                flash("Menu updated.", "success")
+            else:
+                repo.create(form.get("name"), form.get("emoji"), form.get("description"),
+                            parent_id=parent_id, view=form.get("view") or "placeholder",
+                            screen_id=form.get("screen_id") or None, user=current_user.username)
+                flash("Menu created.", "success")
+            return redirect(url_for("admin.menus"))
+        except MenuError as exc:
+            flash(str(exc), "error")
+    values = form.to_dict() if request.method == "POST" else (menu or {})
+    parent = repo.get(parent_id) if parent_id else None
+    return render_template("admin/menu_form.html", menu=menu, values=values, parent=parent,
+                           is_child=is_child, emojis=EMOJI_CHOICES, view_labels=VIEW_LABELS,
+                           screens=_screens().all(), admin_section="menus",
+                           page_title=("Edit" if menu else "New") + (" sub menu" if is_child else " menu"))
+
+
+@bp.route("/menus/<menu_id>/move", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def menu_move(menu_id):
+    menu = _menus().get(menu_id) or abort(404)
+    _menus().move(menu, _direction())
+    return redirect(url_for("admin.menus"))
+
+
+@bp.route("/menus/<menu_id>/delete", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def menu_delete(menu_id):
+    menu = _menus().get(menu_id) or abort(404)
+    try:
+        _menus().delete(menu)
+        flash("Deleted %s." % menu["name"], "success")
+    except MenuError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.menus"))
+
+
+# ---------------- Screens ----------------
+
+@bp.route("/screens", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def screens():
+    if request.method == "POST":
+        try:
+            screen = _screens().create(request.form.get("name"), request.form.get("record_label"),
+                                       request.form.get("description"), user=current_user.username)
+            flash("Screen created. Add tabs and fields below.", "success")
+            return redirect(url_for("admin.builder", screen_id=str(screen["_id"])))
+        except SchemaError as exc:
+            flash(str(exc), "error")
+    db = get_db()
+    counts = {s["_id"]: db.records.count_documents({"screen_id": s["_id"]}) for s in _screens().all()}
+    return render_template("admin/screens.html", screens=_screens().all(), counts=counts,
+                           admin_section="screens", page_title="Screens")
+
+
+@bp.route("/screens/<screen_id>")
+@role_required(SUPER_ADMIN)
+def builder(screen_id):
+    screen = _screen_or_404(screen_id)
+    tabs = ScreenRepository.tabs(screen)
+    tab_id = request.args.get("tab") or tabs[0]["id"]
+    tab = ScreenRepository.tab(screen, tab_id) or tabs[0]
+    return render_template(
+        "admin/builder.html", screen=screen, tabs=tabs, tab=tab,
+        fields=ScreenRepository.fields(screen, tab["id"]),
+        archived=[f for f in ScreenRepository.fields(screen, include_archived=True)
+                  if not f.get("active", True)],
+        controls=CONTROLS, widths=WIDTHS, admin_section="screens",
+        page_title=screen["name"])
+
+
+@bp.route("/screens/<screen_id>/meta", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def screen_meta(screen_id):
+    screen = _screen_or_404(screen_id)
+    try:
+        _screens().update_meta(screen, request.form.get("name"), request.form.get("record_label"),
+                               request.form.get("description"), user=current_user.username)
+        flash("Screen details saved.", "success")
+    except SchemaError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+
+
+@bp.route("/screens/<screen_id>/tabs", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def tab_action(screen_id):
+    screen = _screen_or_404(screen_id)
+    repo, action, tab_id = _screens(), request.form.get("action"), request.form.get("tab_id")
+    user = current_user.username
+    try:
+        if action == "add":
+            tab_id = repo.add_tab(screen, request.form.get("name"), user)["id"]
+        elif action == "rename":
+            repo.rename_tab(screen, tab_id, request.form.get("name"), user)
+        elif action == "move":
+            repo.move_tab(screen, tab_id, _direction(), user)
+        elif action == "delete":
+            repo.delete_tab(screen, tab_id, user)
+            tab_id = None
+        else:
+            abort(400)
+    except SchemaError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.builder", screen_id=screen_id, tab=tab_id))
+
+
+@bp.route("/screens/<screen_id>/fields/new", methods=["GET", "POST"])
+@bp.route("/screens/<screen_id>/fields/<field_id>", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def field_form(screen_id, field_id=None):
+    screen = _screen_or_404(screen_id)
+    field = ScreenRepository.field(screen, field_id) if field_id else None
+    if field_id and field is None:
+        abort(404)
+    if request.method == "POST":
+        values = request.form.to_dict()
+        values["options"] = clean_options(request.form.getlist("option_label"),
+                                          request.form.getlist("option_value"),
+                                          request.form.getlist("option_active"))
+        try:
+            saved = _screens().save_field(screen, values, field_id, user=current_user.username)
+            flash("Field %s saved." % saved["label"], "success")
+            return redirect(url_for("admin.builder", screen_id=screen_id, tab=saved["tab_id"]))
+        except SchemaError as exc:
+            flash(str(exc), "error")
+        field_values = values
+    else:
+        field_values = field or {"tab_id": request.args.get("tab"), "control": "text",
+                                 "options": []}
+    return render_template("admin/field_form.html", screen=screen, field=field,
+                           values=field_values, tabs=ScreenRepository.tabs(screen),
+                           controls=CONTROLS, data_types=DATA_TYPES, widths=WIDTHS,
+                           admin_section="screens",
+                           page_title=("Edit field" if field else "Add field"))
+
+
+@bp.route("/screens/<screen_id>/fields/<field_id>/move", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def field_move(screen_id, field_id):
+    screen = _screen_or_404(screen_id)
+    try:
+        _screens().move_field(screen, field_id, _direction(), current_user.username)
+    except SchemaError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+
+
+@bp.route("/screens/<screen_id>/fields/<field_id>/flag", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def field_flag(screen_id, field_id):
+    screen = _screen_or_404(screen_id)
+    try:
+        _screens().set_field_flag(screen, field_id, request.form.get("flag"),
+                                  request.form.get("value") == "1", current_user.username)
+    except SchemaError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+
+
+@bp.route("/screens/<screen_id>/preview")
+@role_required(SUPER_ADMIN)
+def preview(screen_id):
+    from flask import current_app
+
+    screen = _screen_or_404(screen_id)
+    records = RecordRepository(get_db(), current_app.config["UPLOAD_PATH"])
+    numbers = {f["key"]: records.preview_number(screen, f)
+               for f in ScreenRepository.fields(screen) if f["control"] == "auto_number"}
+    return render_template("main/form.html", screen=screen, menu=None, parent=None,
+                           record=None, values={}, errors={}, numbers=numbers, list_menu=None,
+                           mode="preview", admin_section="screens",
+                           page_title="Preview: %s" % screen["name"])

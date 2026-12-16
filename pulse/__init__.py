@@ -11,8 +11,8 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 
 from .config import load_config
 from .db import get_db, init_db
-from .modules import MODULES
-from .rbac import ROLE_LABELS, can_edit, has_role, is_super_admin
+from .menus import VIEW_CREATE, MenuRepository
+from .rbac import ROLE_LABELS, can_edit, is_super_admin
 from .users import UserRepository, seed_bootstrap_admin
 
 __version__ = "0.1.0"
@@ -37,6 +37,10 @@ def create_app(config_path: Optional[str] = None,
     _register_blueprints(app)
     _register_template_helpers(app)
     _register_error_handlers(app)
+
+    from .cli import register as register_cli
+
+    register_cli(app)
 
     with app.app_context():
         seed_bootstrap_admin(get_db(), cfg["bootstrap_admin"])
@@ -110,15 +114,36 @@ def _register_blueprints(app: Flask) -> None:
 def _register_template_helpers(app: Flask) -> None:
     @app.context_processor
     def inject():
-        visible = [m for m in MODULES if has_role(current_user, m.min_role)]
+        nav_tree = []
+        if current_user.is_authenticated:
+            editor = can_edit(current_user)
+            for node in MenuRepository(get_db()).tree():
+                kids = [c for c in node["children"] if editor or c.get("view") != VIEW_CREATE]
+                nav_tree.append({"menu": node["menu"], "children": kids})
         return {
             "app_name": app.config["PULSE"]["app"]["name"],
             "app_version": __version__,
-            "nav_modules": visible,
+            "nav_tree": nav_tree,
             "can_edit": can_edit(current_user),
             "is_super_admin": is_super_admin(current_user),
             "role_labels": ROLE_LABELS,
         }
+
+    from .records import display_value, file_suffix, form_value
+    from .screens import ScreenRepository
+
+    def tabs_with_errors(screen, errors):
+        keys = set(errors or {})
+        return {f["tab_id"] for f in ScreenRepository.fields(screen) if f["key"] in keys}
+
+    app.jinja_env.globals.update(
+        screen_tabs=ScreenRepository.tabs,
+        screen_fields=ScreenRepository.fields,
+        field_value=form_value,
+        display_value=display_value,
+        target_suffix=file_suffix,
+        tabs_with_errors=tabs_with_errors,
+    )
 
 
 def _register_error_handlers(app: Flask) -> None:

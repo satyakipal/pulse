@@ -1,0 +1,50 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.menus') }}">← Menus</a>{% endblock %}
+{% block subtitle %}{% if parent %}<p class="subtitle">Under {{ parent.emoji }} {{ parent.name }}</p>{% endif %}{% endblock %}
+{% block content %}
+<form class="card narrow" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if parent %}<input type="hidden" name="parent_id" value="{{ parent._id }}">{% endif %}
+  <div class="field">
+    <label>Emoji</label>
+    <div class="emoji-picker" data-emoji-picker>
+      <input class="input emoji-input" name="emoji" value="{{ values.emoji or '' }}" maxlength="16" aria-label="Emoji" data-emoji-value>
+      <div class="emoji-grid">
+        {% for e in emojis %}<button type="button" class="emoji-opt {% if values.emoji == e %}selected{% endif %}" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}
+      </div>
+      <span class="caption">Pick one, or type or paste any emoji in the box.</span>
+    </div>
+  </div>
+  <div class="field">
+    <label for="name">Name <span class="req">*</span></label>
+    <input class="input" id="name" name="name" value="{{ values.name or '' }}" maxlength="60" required placeholder="{{ 'Create Incident' if is_child else 'Incident Management' }}">
+  </div>
+  <div class="field">
+    <label for="description">Short description</label>
+    <input class="input" id="description" name="description" value="{{ values.description or '' }}" maxlength="200" placeholder="{{ 'Log a new P1 or P2 incident' if is_child else 'Track P1 and P2 incidents' }}">
+  </div>
+  {% if is_child %}
+  <div class="field">
+    <label for="view">Opens</label>
+    <select class="input select" id="view" name="view">
+      {% for k, label in view_labels.items() %}<option value="{{ k }}" {% if (values.view or 'placeholder') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="screen_id">Screen</label>
+    <select class="input select" id="screen_id" name="screen_id">
+      <option value="">None</option>
+      {% for s in screens %}<option value="{{ s._id }}" {% if values.screen_id|string == s._id|string %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select>
+    <span class="caption">Needed for Create form and List &amp; search. {% if not screens %}<a href="{{ url_for('admin.screens') }}">Create a screen first.</a>{% endif %}</span>
+  </div>
+  {% endif %}
+  {% if menu %}
+  <label class="check"><input type="checkbox" name="active" value="1" {% if values.get('active', True) not in (False, None, '') %}checked{% endif %}><span>Visible in the sidebar</span></label>
+  {% endif %}
+  <div class="form-buttons">
+    <button class="btn btn-primary" type="submit">{{ "Save" if menu else "Create" }}</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.menus') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

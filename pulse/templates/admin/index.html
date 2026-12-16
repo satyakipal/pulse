@@ -1,21 +1,33 @@
 {% extends "layout.html" %}
-{% block subtitle %}<p class="subtitle">{{ module.description }}</p>{% endblock %}
+{% block subtitle %}<p class="subtitle">Build the portal: menus, screens, tabs, fields and dropdown options.</p>{% endblock %}
 {% block content %}
 <div class="grid">
+  <a class="card card-link" href="{{ url_for('admin.menus') }}">
+    <div class="card-emoji">🧭</div>
+    <h2>Menus</h2>
+    <p class="muted">Create parent menus and their sub menus, pick an emoji, name and short description, and choose what each sub menu opens.</p>
+    <span class="caption tnum">{{ stats.menus }} menu items</span>
+  </a>
+  <a class="card card-link" href="{{ url_for('admin.screens') }}">
+    <div class="card-emoji">🧩</div>
+    <h2>Screens &amp; fields</h2>
+    <p class="muted">Design record screens: add tabs, add fields to them, arrange them and mark them mandatory.</p>
+    <span class="caption tnum">{{ stats.screens }} screens</span>
+  </a>
   <div class="card">
+    <div class="card-emoji">👥</div>
     <h2>Users &amp; access</h2>
-    <p class="muted">Create accounts, assign Viewer, Editor or Super Admin roles, reset passwords and enable or disable access.</p>
-    <span class="pill-tag">Next up</span>
+    <p class="muted">Create accounts, assign roles, reset passwords and disable access.</p>
+    <span class="pill-tag">Coming next</span>
   </div>
-  <div class="card">
-    <h2>Screen &amp; field builder</h2>
-    <p class="muted">Add, change or remove fields on any module screen, with control type, data type, limits, defaults and required rules.</p>
-    <span class="pill-tag">Next up</span>
-  </div>
-  <div class="card">
-    <h2>Dropdown options</h2>
-    <p class="muted">Add, rename, reorder or retire the values offered in dropdown and radio fields.</p>
-    <span class="pill-tag">Next up</span>
-  </div>
+</div>
+<div class="card card-cream" style="margin-top: 24px">
+  <h2>How to build a module</h2>
+  <ol class="steps">
+    <li>In <b>Screens &amp; fields</b>, create a screen (e.g. <i>Incident</i>) and add its tabs and fields.</li>
+    <li>In <b>Menus</b>, create a parent menu (e.g. 🚨 Incident Management).</li>
+    <li>Add sub menus under it: one that opens the screen's <b>Create form</b>, one that opens its <b>List &amp; search</b>.</li>
+    <li>Tick <b>Show in list</b> and <b>Searchable</b> on fields to set the table columns and search.</li>
+  </ol>
 </div>
 {% endblock %}

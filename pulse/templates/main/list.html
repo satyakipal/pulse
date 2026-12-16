@@ -1,0 +1,65 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endblock %}
+{% block title %}<span class="title-emoji">{{ menu.emoji }}</span>{{ menu.name }}{% endblock %}
+{% block subtitle %}{% if menu.description %}<p class="subtitle">{{ menu.description }}</p>{% endif %}{% endblock %}
+{% block actions %}
+  {% if create_menu and can_edit %}<a class="btn btn-primary" href="{{ url_for('main.menu', slug=create_menu.slug) }}">+ {{ create_menu.name }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<form class="toolbar card" method="get">
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="Search {{ screen.record_label|lower }}s…" aria-label="Search">
+  </div>
+  {% for f in filter_fields %}
+  <select class="input select filter" name="{{ f.key }}" aria-label="{{ f.label }}" onchange="this.form.submit()">
+    <option value="">All {{ f.label|lower }}</option>
+    {% for o in f.options %}<option value="{{ o.value }}" {% if filters[f.key] == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+  </select>
+  {% endfor %}
+  <button class="btn btn-secondary" type="submit">Search</button>
+  {% if q or filters.values()|select|list %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
+</form>
+
+<div class="card table-card">
+  <div class="table-meta caption tnum">{{ total }} {{ screen.record_label|lower }}{{ "" if total == 1 else "s" }}</div>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr>
+      <th>{{ screen.record_label }} No</th>
+      {% for c in columns if c.control != "auto_number" %}<th>{{ c.label }}</th>{% endfor %}
+      <th>Created</th>
+    </tr></thead>
+    <tbody>
+      {% for r in rows %}
+      {% set href = url_for('main.record', screen_slug=screen.slug, record_id=r._id) %}
+      <tr data-href="{{ href }}">
+        <td><a class="mono" href="{{ href }}">{{ r.number }}</a></td>
+        {% for c in columns if c.control != "auto_number" %}
+          {% set v = display_value(c, r.data.get(c.key)) %}
+          <td>{% if c.control in ("dropdown", "radio") and v %}<span class="chip chip-{{ r.data.get(c.key)|lower }}">{{ v }}</span>{% else %}{{ v|truncate(60) }}{% endif %}</td>
+        {% endfor %}
+        <td class="tnum muted">{{ r.created_at.strftime('%d %b %Y %H:%M') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% set pages = ((total - 1) // page_size) + 1 %}
+  {% if pages > 1 %}
+  <div class="pager">
+    {% set args = dict(request.args) %}
+    {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.menu', slug=menu.slug, **args) }}">← Previous</a>{% endif %}
+    <span class="caption">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.menu', slug=menu.slug, **args) }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">
+    <h2>{% if q or filters.values()|select|list %}No matches{% else %}No {{ screen.record_label|lower }}s yet{% endif %}</h2>
+    <p class="muted">{% if q %}Try a different search.{% elif create_menu and can_edit %}Use {{ create_menu.name }} to add the first one.{% endif %}</p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

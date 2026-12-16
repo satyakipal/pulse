@@ -1,0 +1,89 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.builder', screen_id=screen._id, tab=values.tab_id) }}">← {{ screen.name }}</a>{% endblock %}
+{% block content %}
+{% set control = values.control or "text" %}
+<form class="card narrow wide" method="post" data-field-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-cols">
+    <div class="field"><label for="label">Label <span class="req">*</span></label>
+      <input class="input" id="label" name="label" value="{{ values.label or '' }}" required maxlength="80" placeholder="Incident Number (INC No)" data-label></div>
+    <div class="field"><label for="key">Field key</label>
+      {% if field %}<input class="input mono" id="key" value="{{ field.key }}" disabled><span class="caption">Keys can't change once created.</span>
+      {% else %}<input class="input mono" id="key" name="key" value="{{ values.key or '' }}" maxlength="40" placeholder="auto from label" data-key><span class="caption">Internal name, a-z, 0-9 and _. Can't change later.</span>{% endif %}</div>
+
+    <div class="field"><label for="control">Input control</label>
+      <select class="input select" id="control" name="control" data-control>
+        {% for k, c in controls.items() %}<option value="{{ k }}" data-types="{{ c[1]|join(',') }}" {% if control == k %}selected{% endif %}>{{ c[0] }}</option>{% endfor %}
+      </select></div>
+    <div class="field" data-show-for="text"><label for="data_type">Data type</label>
+      <select class="input select" id="data_type" name="data_type" data-type-select>
+        {% for k, label in data_types.items() %}<option value="{{ k }}" {% if values.data_type == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+
+    <div class="field"><label for="tab_id">Tab</label>
+      <select class="input select" id="tab_id" name="tab_id">
+        {% for t in tabs %}<option value="{{ t.id }}" {% if values.tab_id == t.id %}selected{% endif %}>{{ loop.index }}. {{ t.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="width">Width on the form</label>
+      <select class="input select" id="width" name="width">
+        <option value="">Default</option>
+        {% for k, label in widths.items() %}<option value="{{ k }}" {% if values.width == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+
+    <div class="field" data-show-for="text textarea markdown"><label for="max_char">Max characters</label>
+      <input class="input" id="max_char" name="max_char" value="{{ values.max_char or '' }}" inputmode="numeric" placeholder="255"></div>
+    <div class="field" data-hide-for="file auto_number"><label for="default">Default value</label>
+      <input class="input" id="default" name="default" value="{{ values.default if values.default is not none else '' }}" placeholder="Pre-filled on new records"><span class="caption" data-show-for="dropdown radio">Use the option's value, e.g. p1.</span></div>
+
+    <div class="field" data-hide-for="file checkbox auto_number"><label for="placeholder">Placeholder</label>
+      <input class="input" id="placeholder" name="placeholder" value="{{ values.placeholder or '' }}"></div>
+    <div class="field"><label for="help">Help text</label>
+      <input class="input" id="help" name="help" value="{{ values.help or '' }}" maxlength="200"></div>
+
+    <div class="field" data-show-for="auto_number"><label for="prefix">Number prefix</label>
+      <input class="input mono" id="prefix" name="prefix" value="{{ values.prefix or '' }}" maxlength="10" placeholder="INC"><span class="caption">Numbers look like PREFIX-YYYYMM-001 and reset monthly.</span></div>
+    <div class="field" data-show-for="file"><label for="accept">Allowed file types</label>
+      <input class="input mono" id="accept" name="accept" value="{{ values.accept or '' }}" placeholder=".pdf,.docx"><span class="caption">Leave empty to allow any type.</span></div>
+  </div>
+
+  <div class="options-editor" data-show-for="dropdown radio">
+    <label class="ff-label">Options</label>
+    <p class="caption">Rename freely: stored records keep the option's value. Untick Active to retire an option without breaking old records.</p>
+    <table class="table options-table">
+      <thead><tr><th></th><th>Label</th><th>Value</th><th>Active</th><th></th></tr></thead>
+      <tbody data-options>
+        {% for o in values.options or [] %}
+        <tr data-option-row>
+          <td class="drag"><button type="button" class="icon-btn" data-opt-up aria-label="Move up">↑</button><button type="button" class="icon-btn" data-opt-down aria-label="Move down">↓</button></td>
+          <td><input class="input input-sm" name="option_label" value="{{ o.label }}"></td>
+          <td><input type="hidden" name="option_value" value="{{ o.value }}"><span class="mono caption">{{ o.value }}</span></td>
+          <td><input type="hidden" name="option_active" value="{{ '1' if o.active else '0' }}" data-opt-active><input type="checkbox" {% if o.active %}checked{% endif %} data-opt-toggle aria-label="Active"></td>
+          <td></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <template data-option-template>
+      <tr data-option-row>
+        <td class="drag"><button type="button" class="icon-btn" data-opt-up aria-label="Move up">↑</button><button type="button" class="icon-btn" data-opt-down aria-label="Move down">↓</button></td>
+        <td><input class="input input-sm" name="option_label" placeholder="Option label"></td>
+        <td><input type="hidden" name="option_value" value=""><span class="caption">new</span></td>
+        <td><input type="hidden" name="option_active" value="1" data-opt-active><input type="checkbox" checked data-opt-toggle aria-label="Active"></td>
+        <td><button type="button" class="icon-btn" data-opt-remove aria-label="Remove">×</button></td>
+      </tr>
+    </template>
+    <button type="button" class="btn btn-outline btn-sm" data-opt-add>+ Add option</button>
+  </div>
+
+  <div class="flag-row">
+    <label class="check" data-hide-for="auto_number checkbox"><input type="checkbox" name="required" value="1" {% if values.required in (True, '1') %}checked{% endif %}><span>Mandatory</span></label>
+    <label class="check"><input type="checkbox" name="show_in_list" value="1" {% if values.show_in_list in (True, '1') %}checked{% endif %}><span>Show as a column in the list</span></label>
+    <label class="check" data-hide-for="file"><input type="checkbox" name="searchable" value="1" {% if values.searchable in (True, '1') %}checked{% endif %}><span>Searchable (dropdowns become list filters)</span></label>
+  </div>
+
+  <div class="form-buttons">
+    <button class="btn btn-primary" type="submit">Save field</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.builder', screen_id=screen._id, tab=values.tab_id) }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

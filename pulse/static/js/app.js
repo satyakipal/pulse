@@ -1,0 +1,179 @@
+/* Pulse UI behaviour: tabbed forms, file pickers, Markdown preview, builder helpers. */
+(function () {
+  "use strict";
+
+  // ---------- Tabbed record form ----------
+  document.querySelectorAll("[data-tabbed-form]").forEach(function (form) {
+    var tabs = Array.prototype.slice.call(form.querySelectorAll("[data-tab]"));
+    var panels = Array.prototype.slice.call(form.querySelectorAll("[data-panel]"));
+    var counter = form.querySelector("[data-tab-count]");
+    var prev = form.querySelector("[data-prev]");
+    var next = form.querySelector("[data-next]");
+    var current = 0;
+
+    function show(i) {
+      current = Math.max(0, Math.min(i, panels.length - 1));
+      panels.forEach(function (p, n) { p.hidden = n !== current; });
+      tabs.forEach(function (t, n) {
+        t.classList.toggle("active", n === current);
+        t.setAttribute("aria-selected", n === current ? "true" : "false");
+      });
+      if (counter) counter.textContent = "Tab " + (current + 1) + " of " + panels.length;
+      if (prev) prev.disabled = current === 0;
+      if (next) next.disabled = current === panels.length - 1;
+    }
+    tabs.forEach(function (t, n) { t.addEventListener("click", function () { show(n); }); });
+    if (prev) prev.addEventListener("click", function () { show(current - 1); });
+    if (next) next.addEventListener("click", function () { show(current + 1); });
+
+    var firstError = panels.findIndex(function (p) { return p.hasAttribute("data-has-error"); });
+    show(firstError >= 0 ? firstError : 0);
+
+    // Before submit, jump to the first empty mandatory text field so it can be seen.
+    form.addEventListener("submit", function (e) {
+      var missing = form.querySelector("[data-required]:not(:disabled)");
+      var empty = Array.prototype.find.call(form.querySelectorAll("[data-required]"), function (el) {
+        return !el.value.trim();
+      });
+      if (missing && empty) {
+        var panel = empty.closest("[data-panel]");
+        if (panel) show(panels.indexOf(panel));
+      }
+    });
+  });
+
+  // ---------- File inputs ----------
+  document.querySelectorAll("[data-file-input]").forEach(function (input) {
+    input.addEventListener("change", function () {
+      var label = input.closest(".file-pick").querySelector("[data-file-name]");
+      if (label) label.textContent = input.files.length ? input.files[0].name : "No file chosen";
+    });
+  });
+
+  // ---------- Markdown preview (escapes HTML, supports a small safe subset) ----------
+  function esc(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function inline(s) {
+    return s
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  }
+  function renderMarkdown(src) {
+    var out = [], list = null;
+    esc(src).split(/\r?\n/).forEach(function (line) {
+      var m;
+      if ((m = line.match(/^\s*[-*]\s+(.*)/))) {
+        if (list !== "ul") { if (list) out.push("</" + list + ">"); out.push("<ul>"); list = "ul"; }
+        out.push("<li>" + inline(m[1]) + "</li>"); return;
+      }
+      if ((m = line.match(/^\s*\d+\.\s+(.*)/))) {
+        if (list !== "ol") { if (list) out.push("</" + list + ">"); out.push("<ol>"); list = "ol"; }
+        out.push("<li>" + inline(m[1]) + "</li>"); return;
+      }
+      if (list) { out.push("</" + list + ">"); list = null; }
+      if ((m = line.match(/^(#{1,3})\s+(.*)/))) { out.push("<h" + (m[1].length + 2) + ">" + inline(m[2]) + "</h" + (m[1].length + 2) + ">"); return; }
+      if (line.trim()) out.push("<p>" + inline(line) + "</p>");
+    });
+    if (list) out.push("</" + list + ">");
+    return out.join("") || '<p class="muted">Nothing to preview.</p>';
+  }
+  document.querySelectorAll("[data-md]").forEach(function (box) {
+    var area = box.querySelector("textarea"), preview = box.querySelector(".md-preview");
+    var write = box.querySelector("[data-md-write]"), prev = box.querySelector("[data-md-preview]");
+    write.addEventListener("click", function () {
+      area.hidden = false; preview.hidden = true; write.classList.add("active"); prev.classList.remove("active");
+    });
+    prev.addEventListener("click", function () {
+      preview.innerHTML = renderMarkdown(area.value);
+      area.hidden = true; preview.hidden = false; prev.classList.add("active"); write.classList.remove("active");
+    });
+  });
+  document.querySelectorAll("[data-markdown-render]").forEach(function (el) {
+    el.innerHTML = renderMarkdown(el.textContent);
+  });
+
+  // ---------- Clickable table rows ----------
+  document.querySelectorAll("tr[data-href]").forEach(function (row) {
+    row.addEventListener("click", function (e) {
+      if (e.target.closest("a, button, input")) return;
+      window.location = row.getAttribute("data-href");
+    });
+  });
+
+  // ---------- Confirm before destructive actions ----------
+  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      if (!window.confirm(form.getAttribute("data-confirm"))) e.preventDefault();
+    });
+  });
+
+  // ---------- Emoji picker ----------
+  document.querySelectorAll("[data-emoji-picker]").forEach(function (picker) {
+    var input = picker.querySelector("[data-emoji-value]");
+    picker.querySelectorAll("[data-emoji]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        input.value = btn.getAttribute("data-emoji");
+        picker.querySelectorAll(".emoji-opt").forEach(function (b) { b.classList.toggle("selected", b === btn); });
+      });
+    });
+  });
+
+  // ---------- Field editor ----------
+  document.querySelectorAll("[data-field-form]").forEach(function (form) {
+    var control = form.querySelector("[data-control]");
+    var typeSelect = form.querySelector("[data-type-select]");
+    var label = form.querySelector("[data-label]");
+    var key = form.querySelector("[data-key]");
+
+    function sync() {
+      var c = control.value;
+      form.querySelectorAll("[data-show-for]").forEach(function (el) {
+        el.hidden = el.getAttribute("data-show-for").split(" ").indexOf(c) < 0;
+      });
+      form.querySelectorAll("[data-hide-for]").forEach(function (el) {
+        el.hidden = el.getAttribute("data-hide-for").split(" ").indexOf(c) >= 0;
+      });
+      var allowed = control.options[control.selectedIndex].getAttribute("data-types").split(",");
+      Array.prototype.forEach.call(typeSelect.options, function (o) {
+        o.hidden = o.disabled = allowed.indexOf(o.value) < 0;
+      });
+      if (allowed.indexOf(typeSelect.value) < 0) typeSelect.value = allowed[0];
+    }
+    control.addEventListener("change", sync);
+    sync();
+
+    if (key && label) {
+      var touched = !!key.value;
+      key.addEventListener("input", function () { touched = true; });
+      label.addEventListener("input", function () {
+        if (touched) return;
+        key.value = label.value.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "").replace(/^[^a-z]+/, "").slice(0, 40);
+      });
+    }
+
+    var body = form.querySelector("[data-options]");
+    var tpl = form.querySelector("[data-option-template]");
+    var add = form.querySelector("[data-opt-add]");
+    if (add) add.addEventListener("click", function () {
+      body.appendChild(tpl.content.cloneNode(true));
+      body.lastElementChild.querySelector("input[name=option_label]").focus();
+    });
+    if (body) body.addEventListener("click", function (e) {
+      var row = e.target.closest("[data-option-row]");
+      if (!row) return;
+      if (e.target.matches("[data-opt-up]") && row.previousElementSibling) body.insertBefore(row, row.previousElementSibling);
+      if (e.target.matches("[data-opt-down]") && row.nextElementSibling) body.insertBefore(row.nextElementSibling, row);
+      if (e.target.matches("[data-opt-remove]")) row.remove();
+    });
+    if (body) body.addEventListener("change", function (e) {
+      if (e.target.matches("[data-opt-toggle]")) {
+        e.target.closest("tr").querySelector("[data-opt-active]").value = e.target.checked ? "1" : "0";
+      }
+    });
+    if (body && !body.children.length && add) add.click();
+  });
+})();

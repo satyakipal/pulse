@@ -1,0 +1,66 @@
+{#- Renders one configured field. Needs: field, value (form string), stored (raw stored value),
+    error, disabled, number (record number or preview), download_url -#}
+{%- macro render(f, value, stored, error, disabled, number, download_url) -%}
+{%- set fid = "f_" ~ f.key -%}
+<div class="ff ff-{{ f.width or 'third' }} {% if error %}has-error{% endif %} ff-{{ f.control }}">
+{%- if f.control == "file" -%}
+  <div class="file-card">
+    <div class="file-card-head">
+      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+      {% if stored and download_url %}<a class="link-sm" href="{{ download_url }}">↓ Download Current File</a>{% endif %}
+    </div>
+    <div class="file-pick">
+      <label class="btn btn-primary btn-sm {% if disabled %}is-disabled{% endif %}">
+        Choose file
+        <input type="file" id="{{ fid }}" name="{{ f.key }}" {% if f.accept %}accept="{{ f.accept }}"{% endif %} {% if disabled %}disabled{% endif %} hidden data-file-input>
+      </label>
+      <span class="file-name" data-file-name>{{ stored.original_name if stored else "No file chosen" }}</span>
+    </div>
+    <div class="file-target mono">Target: {{ (number or "RECORD") }}_{{ target_suffix(f) }}{{ (f.accept or ".pdf").split(",")[0] }}</div>
+    {% if f.help %}<div class="caption">{{ f.help }}</div>{% endif %}
+    {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
+  </div>
+{%- else -%}
+  <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+  {%- if f.control == "auto_number" -%}
+    <input class="input mono" id="{{ fid }}" value="{{ value or number or '' }}" readonly tabindex="-1">
+  {%- elif f.control == "text" -%}
+    <input class="input" id="{{ fid }}" name="{{ f.key }}" value="{{ value }}"
+      {% if f.data_type in ("integer", "decimal") %}type="number" {% if f.data_type == "decimal" %}step="any"{% endif %}{% else %}type="text"{% endif %}
+      {% if f.max_char %}maxlength="{{ f.max_char }}"{% endif %} placeholder="{{ f.placeholder }}"
+      {% if f.required %}data-required{% endif %} {% if disabled %}disabled{% endif %}>
+  {%- elif f.control == "textarea" -%}
+    <textarea class="input textarea" id="{{ fid }}" name="{{ f.key }}" rows="4" placeholder="{{ f.placeholder }}"
+      {% if f.max_char %}maxlength="{{ f.max_char }}"{% endif %} {% if disabled %}disabled{% endif %}>{{ value }}</textarea>
+  {%- elif f.control == "markdown" -%}
+    <div class="md" data-md>
+      <div class="md-bar"><button type="button" class="md-tab active" data-md-write>Write</button><button type="button" class="md-tab" data-md-preview>Preview</button></div>
+      <textarea class="input textarea" id="{{ fid }}" name="{{ f.key }}" rows="6" placeholder="{{ f.placeholder or 'Markdown supported: **bold**, *italic*, - lists, `code`' }}"
+        {% if f.max_char %}maxlength="{{ f.max_char }}"{% endif %} {% if disabled %}disabled{% endif %}>{{ value }}</textarea>
+      <div class="md-preview" hidden></div>
+    </div>
+  {%- elif f.control == "dropdown" -%}
+    <select class="input select" id="{{ fid }}" name="{{ f.key }}" {% if disabled %}disabled{% endif %}>
+      <option value="">{{ f.placeholder or "Select…" }}</option>
+      {% for o in f.options if o.active or o.value == value %}
+      <option value="{{ o.value }}" {% if o.value == value %}selected{% endif %}>{{ o.label }}{% if not o.active %} (retired){% endif %}</option>
+      {% endfor %}
+    </select>
+  {%- elif f.control == "radio" -%}
+    <div class="radio-group" role="radiogroup">
+      {% for o in f.options if o.active or o.value == value %}
+      <label class="radio"><input type="radio" name="{{ f.key }}" value="{{ o.value }}" {% if o.value == value %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ o.label }}</span></label>
+      {% endfor %}
+    </div>
+  {%- elif f.control == "checkbox" -%}
+    <label class="check"><input type="checkbox" id="{{ fid }}" name="{{ f.key }}" value="1" {% if value in ("1", "True", "true", "on") %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ f.placeholder or "Yes" }}</span></label>
+  {%- elif f.control == "date" -%}
+    <input class="input" type="date" id="{{ fid }}" name="{{ f.key }}" value="{{ value }}" {% if disabled %}disabled{% endif %}>
+  {%- elif f.control == "datetime" -%}
+    <input class="input" type="datetime-local" id="{{ fid }}" name="{{ f.key }}" value="{{ value }}" {% if disabled %}disabled{% endif %}>
+  {%- endif -%}
+  {% if f.help %}<div class="caption">{{ f.help }}</div>{% endif %}
+  {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
+{%- endif -%}
+</div>
+{%- endmacro -%}

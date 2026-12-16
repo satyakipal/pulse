@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Parent menus appear in the sidebar; their sub menus open as a dropdown.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('admin.menu_form') }}">+ New parent menu</a>{% endblock %}
+{% block content %}
+{% macro row_actions(m, first, last) %}
+  <div class="row-actions">
+    <form method="post" action="{{ url_for('admin.menu_move', menu_id=m._id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="up"><button class="icon-btn" {% if first %}disabled{% endif %} title="Move up" aria-label="Move up">↑</button></form>
+    <form method="post" action="{{ url_for('admin.menu_move', menu_id=m._id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="direction" value="down"><button class="icon-btn" {% if last %}disabled{% endif %} title="Move down" aria-label="Move down">↓</button></form>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('admin.menu_form', menu_id=m._id) }}">Edit</a>
+    <form method="post" action="{{ url_for('admin.menu_delete', menu_id=m._id) }}" data-confirm="Delete {{ m.name }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost btn-sm danger">Delete</button></form>
+  </div>
+{% endmacro %}
+
+{% for node in tree %}
+{% set p = node.menu %}
+<div class="card menu-card {% if not p.active %}is-inactive{% endif %}">
+  <div class="menu-row parent">
+    <div class="menu-ident">
+      <span class="menu-emoji">{{ p.emoji or "📁" }}</span>
+      <div><div class="menu-name">{{ p.name }} {% if not p.active %}<span class="pill-tag role-viewer">Hidden</span>{% endif %}</div>
+        <div class="caption">{{ p.description }}</div></div>
+    </div>
+    {{ row_actions(p, loop.first, loop.last) }}
+  </div>
+  <div class="menu-children">
+    {% for c in node.children %}
+    <div class="menu-row {% if not c.active %}is-inactive{% endif %}">
+      <div class="menu-ident">
+        <span class="menu-emoji sm">{{ c.emoji or "📄" }}</span>
+        <div><div class="menu-name">{{ c.name }} {% if not c.active %}<span class="pill-tag role-viewer">Hidden</span>{% endif %}</div>
+          <div class="caption">{{ view_labels[c.view] }}{% if c.screen_id and screens.get(c.screen_id) %} · {{ screens[c.screen_id].name }}{% endif %}{% if c.description %} · {{ c.description }}{% endif %}</div></div>
+      </div>
+      {{ row_actions(c, loop.first, loop.last) }}
+    </div>
+    {% endfor %}
+    <a class="add-row" href="{{ url_for('admin.menu_form', parent_id=p._id) }}">+ Add sub menu</a>
+  </div>
+</div>
+{% else %}
+<div class="card empty-state">
+  <div class="card-emoji">🧭</div>
+  <h2>No menus yet</h2>
+  <p class="muted">Start with a parent menu, such as 🚨 Incident Management.</p>
+  <a class="btn btn-primary" href="{{ url_for('admin.menu_form') }}">+ New parent menu</a>
+</div>
+{% endfor %}
+{% endblock %}

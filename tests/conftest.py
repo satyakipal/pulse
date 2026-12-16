@@ -43,3 +43,29 @@ def login(client, username, password):
     token = csrf_from(page.get_data(as_text=True))
     return client.post("/login", data={"username": username, "password": password,
                                        "csrf_token": token})
+
+
+def change_admin_password(client):
+    """Sign in as the bootstrap admin and clear the forced password change."""
+    login(client, "admin", ADMIN_PW)
+    page = client.get("/account/password").get_data(as_text=True)
+    client.post("/account/password", data={
+        "csrf_token": csrf_from(page), "current_password": ADMIN_PW,
+        "new_password": "NewAdmin#2026", "confirm_password": "NewAdmin#2026"})
+
+
+def post(client, url, data=None, page="/", **kw):
+    """POST with a CSRF token taken from `page`."""
+    token = csrf_from(client.get(page).get_data(as_text=True))
+    payload = dict(data or {}, csrf_token=token)
+    return client.post(url, data=payload, **kw)
+
+
+@pytest.fixture
+def seeded(app):
+    from pulse.cli import seed_incident_example
+
+    with app.app_context():
+        seed_incident_example(get_db())
+        from pulse.screens import ScreenRepository
+        return ScreenRepository(get_db()).by_slug("incident")

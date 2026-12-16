@@ -1,0 +1,21 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">A screen defines the tabs and fields of one kind of record, such as an Incident.</p>{% endblock %}
+{% block content %}
+<div class="grid">
+  {% for s in screens %}
+  <a class="card card-link" href="{{ url_for('admin.builder', screen_id=s._id) }}">
+    <h2>{{ s.name }}</h2>
+    <p class="muted">{{ s.description or ("Records called " ~ s.record_label) }}</p>
+    <span class="caption tnum">{{ s.tabs|length }} tabs · {{ s.fields|selectattr('active')|list|length }} fields · {{ counts[s._id] }} records</span>
+  </a>
+  {% endfor %}
+  <form class="card" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>New screen</h2>
+    <div class="field"><label for="name">Screen name <span class="req">*</span></label><input class="input" id="name" name="name" required placeholder="Incident"></div>
+    <div class="field"><label for="record_label">Record label <span class="req">*</span></label><input class="input" id="record_label" name="record_label" required placeholder="Incident"><span class="caption">Used in buttons, e.g. "Save Incident".</span></div>
+    <div class="field"><label for="description">Description</label><input class="input" id="description" name="description" placeholder="P1 and P2 incidents"></div>
+    <button class="btn btn-primary" type="submit">Create screen</button>
+  </form>
+</div>
+{% endblock %}

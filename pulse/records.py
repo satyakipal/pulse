@@ -1,0 +1,265 @@
+"""Records entered through configured screens, with validation built from field definitions."""
+import hashlib
+import os
+import re
+from datetime import datetime
+from typing import Dict, List, Optional, Tuple
+
+from pymongo import ASCENDING, DESCENDING, ReturnDocument
+from werkzeug.utils import secure_filename
+
+from .screens import OPTION_CONTROLS, ScreenRepository
+from .util import oid, utcnow
+
+PAGE_SIZE = 25
+
+
+def coerce_value(field: dict, raw: str) -> Tuple[object, Optional[str]]:
+    """Convert a submitted string to the field's data type. Returns (value, error)."""
+    raw = (raw or "").strip() if field["control"] not in ("textarea", "markdown") else (raw or "")
+    dt, control = field["data_type"], field["control"]
+    if raw == "" or (raw.strip() == "" and control in ("textarea", "markdown")):
+        return None, None
+    if control in OPTION_CONTROLS:
+        valid = {o["value"] for o in field.get("options", [])}
+        if raw not in valid:
+            return None, "Choose one of the listed options."
+        return raw, None
+    if dt == "string":
+        if field.get("max_char") and len(raw) > field["max_char"]:
+            return None, "Use %d characters or fewer." % field["max_char"]
+        return raw, None
+    if dt == "integer":
+        if not re.match(r"^-?\d+$", raw):
+            return None, "Enter a whole number."
+        return int(raw), None
+    if dt == "decimal":
+        try:
+            return float(raw), None
+        except ValueError:
+            return None, "Enter a number."
+    if dt == "boolean":
+        return raw.lower() in ("1", "true", "on", "yes"), None
+    if dt == "date":
+        try:
+            return datetime.strptime(raw, "%Y-%m-%d"), None
+        except ValueError:
+            return None, "Enter a date as YYYY-MM-DD."
+    if dt == "datetime":
+        for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S"):
+            try:
+                return datetime.strptime(raw, fmt), None
+            except ValueError:
+                pass
+        return None, "Enter a date and time."
+    return raw, None
+
+
+def form_value(field: dict, value) -> str:
+    """Format a stored value for an HTML input."""
+    if value is None:
+        return ""
+    if field["data_type"] == "date" and isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    if field["data_type"] == "datetime" and isinstance(value, datetime):
+        return value.strftime("%Y-%m-%dT%H:%M")
+    return str(value)
+
+
+def display_value(field: dict, value) -> str:
+    """Format a stored value for tables and read-only views."""
+    if value is None or value == "":
+        return ""
+    if field["control"] in OPTION_CONTROLS:
+        for o in field.get("options", []):
+            if o["value"] == value:
+                return o["label"] + ("" if o["active"] else " (retired)")
+        return str(value)
+    if field["data_type"] == "boolean":
+        return "Yes" if value else "No"
+    if field["data_type"] == "date" and isinstance(value, datetime):
+        return value.strftime("%d %b %Y")
+    if field["data_type"] == "datetime" and isinstance(value, datetime):
+        return value.strftime("%d %b %Y %H:%M")
+    if field["data_type"] == "file" and isinstance(value, dict):
+        return value.get("original_name", "")
+    return str(value)
+
+
+class RecordRepository:
+    def __init__(self, db, upload_root: str):
+        self.db = db
+        self.col = db.records
+        self.upload_root = upload_root
+
+    @staticmethod
+    def ensure_indexes(db) -> None:
+        db.records.create_index([("screen_id", ASCENDING), ("created_at", DESCENDING)],
+                                name="screen_created")
+        db.records.create_index([("screen_id", ASCENDING), ("number", ASCENDING)], name="screen_number")
+        db.counters.create_index([("screen_id", ASCENDING), ("field", ASCENDING),
+                                  ("period", ASCENDING)], unique=True, name="uniq_counter")
+
+    def get(self, screen: dict, record_id) -> Optional[dict]:
+        _id = oid(record_id)
+        return self.col.find_one({"_id": _id, "screen_id": screen["_id"]}) if _id else None
+
+    def next_number(self, screen: dict, field: dict) -> str:
+        period = utcnow().strftime("%Y%m")
+        doc = self.db.counters.find_one_and_update(
+            {"screen_id": screen["_id"], "field": field["key"], "period": period},
+            {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+        return "%s-%s-%03d" % (field["prefix"], period, doc["seq"])
+
+    def preview_number(self, screen: dict, field: dict) -> str:
+        period = utcnow().strftime("%Y%m")
+        doc = self.db.counters.find_one({"screen_id": screen["_id"], "field": field["key"],
+                                         "period": period})
+        return "%s-%s-%03d" % (field["prefix"], period, (doc["seq"] if doc else 0) + 1)
+
+    # ---- validation ----
+    def validate(self, screen: dict, form, files, record: Optional[dict] = None
+                 ) -> Tuple[Dict, Dict[str, str], Dict[str, object]]:
+        """Return (data, errors, uploads) for a submitted form."""
+        data, errors, uploads = {}, {}, {}
+        current = (record or {}).get("data", {})
+        for field in ScreenRepository.fields(screen):
+            key, control = field["key"], field["control"]
+            if control == "auto_number":
+                continue
+            if control == "file":
+                upload = files.get(key) if files else None
+                if upload and upload.filename:
+                    ext = os.path.splitext(upload.filename)[1].lower()
+                    if field.get("accept") and ext not in field["accept"].split(","):
+                        errors[key] = "Allowed file types: %s" % field["accept"]
+                    else:
+                        uploads[key] = upload
+                elif field.get("required") and not current.get(key):
+                    errors[key] = "Attach a file."
+                continue
+            if control == "checkbox":
+                data[key] = form.get(key) in ("1", "on", "true")
+                continue
+            raw = form.get(key, "")
+            if control in OPTION_CONTROLS and raw and raw == current.get(key):
+                data[key] = raw  # keep a value whose option was retired later
+                continue
+            if control in OPTION_CONTROLS and raw:
+                active = {o["value"] for o in field["options"] if o["active"]}
+                if raw not in active:
+                    errors[key] = "Choose one of the listed options."
+                    continue
+            value, error = coerce_value(field, raw)
+            if error:
+                errors[key] = error
+            elif value is None and field.get("required"):
+                errors[key] = "This field is required."
+            else:
+                data[key] = value
+        return data, errors, uploads
+
+    # ---- writes ----
+    def create(self, screen: dict, data: Dict, uploads: Dict, user) -> dict:
+        now = utcnow()
+        number = None
+        for field in ScreenRepository.fields(screen):
+            if field["control"] == "auto_number":
+                data[field["key"]] = self.next_number(screen, field)
+                number = number or data[field["key"]]
+        doc = {"screen_id": screen["_id"], "screen_version": screen.get("version", 1),
+               "number": number, "data": data, "created_at": now, "updated_at": now,
+               "created_by": user.username, "updated_by": user.username,
+               "history": [{"at": now, "by": user.username, "action": "created"}]}
+        doc["_id"] = self.col.insert_one(doc).inserted_id
+        if not number:
+            doc["number"] = str(doc["_id"])[-8:].upper()
+        self._store_files(screen, doc, uploads, user)
+        self.col.update_one({"_id": doc["_id"]}, {"$set": {"number": doc["number"],
+                                                           "data": doc["data"]}})
+        return doc
+
+    def update(self, screen: dict, record: dict, data: Dict, uploads: Dict, user) -> None:
+        now = utcnow()
+        before = record.get("data", {})
+        merged = dict(before)
+        merged.update(data)
+        record["data"] = merged
+        self._store_files(screen, record, uploads, user)
+        changes = {k: [before.get(k), v] for k, v in record["data"].items() if before.get(k) != v}
+        changed_keys = sorted(changes)
+        self.col.update_one({"_id": record["_id"]}, {
+            "$set": {"data": record["data"], "updated_at": now, "updated_by": user.username,
+                     "screen_version": screen.get("version", 1)},
+            "$push": {"history": {"at": now, "by": user.username, "action": "updated",
+                                  "fields": changed_keys}}})
+
+    def _store_files(self, screen: dict, record: dict, uploads: Dict, user) -> None:
+        if not uploads:
+            return
+        folder = os.path.join(self.upload_root, screen["slug"], str(record["_id"]))
+        os.makedirs(folder, exist_ok=True)
+        for key, upload in uploads.items():
+            field = next(f for f in screen["fields"] if f["key"] == key)
+            stored = target_filename(record.get("number"), field, upload.filename)
+            stamp = utcnow().strftime("%Y%m%dT%H%M%S")
+            disk_name = "%s__%s" % (stamp, stored)
+            path = os.path.join(folder, disk_name)
+            sha = hashlib.sha256()
+            upload.stream.seek(0)
+            with open(path, "wb") as out:
+                for chunk in iter(lambda: upload.stream.read(65536), b""):
+                    sha.update(chunk)
+                    out.write(chunk)
+            meta = {"original_name": secure_filename(upload.filename) or "file",
+                    "stored_name": stored,
+                    "path": os.path.relpath(path, self.upload_root),
+                    "size": os.path.getsize(path), "sha256": sha.hexdigest(),
+                    "content_type": upload.mimetype, "uploaded_by": user.username,
+                    "uploaded_at": utcnow()}
+            self.db.attachments.insert_one(dict(meta, record_id=record["_id"],
+                                                screen_id=screen["_id"], field=key))
+            record["data"][key] = meta
+
+    # ---- search ----
+    def search(self, screen: dict, q: str = "", filters: Optional[Dict[str, str]] = None,
+               page: int = 1) -> Tuple[List[dict], int]:
+        query: Dict = {"screen_id": screen["_id"]}
+        clauses = []
+        q = (q or "").strip()
+        if q:
+            pattern = {"$regex": re.escape(q), "$options": "i"}
+            ors = [{"number": pattern}]
+            for f in ScreenRepository.fields(screen):
+                if f.get("searchable") and f["data_type"] == "string" \
+                        and f["control"] not in OPTION_CONTROLS:
+                    ors.append({"data.%s" % f["key"]: pattern})
+                if f.get("searchable") and f["control"] in OPTION_CONTROLS:
+                    hits = [o["value"] for o in f["options"] if q.lower() in o["label"].lower()]
+                    if hits:
+                        ors.append({"data.%s" % f["key"]: {"$in": hits}})
+            clauses.append({"$or": ors})
+        for key, value in (filters or {}).items():
+            if value:
+                clauses.append({"data.%s" % key: value})
+        if clauses:
+            query["$and"] = clauses
+        total = self.col.count_documents(query)
+        cursor = (self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
+                  .skip((max(page, 1) - 1) * PAGE_SIZE).limit(PAGE_SIZE))
+        return list(cursor), total
+
+
+def file_suffix(field: dict) -> str:
+    """Short name used in stored file names: "RCA Document" -> RCA, "Incident Report" -> Report."""
+    words = re.sub(r"[^A-Za-z0-9 ]+", " ", field["label"]).split()
+    if not words:
+        return field["key"]
+    if words[0].isupper() and len(words[0]) > 1:
+        return words[0]
+    return words[-1].title() if len(words) > 1 else words[0].title()
+
+
+def target_filename(number: Optional[str], field: dict, original: str) -> str:
+    ext = os.path.splitext(original or "")[1].lower()[:11]
+    return secure_filename("%s_%s%s" % (number or "record", file_suffix(field), ext))

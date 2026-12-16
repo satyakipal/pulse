@@ -3,9 +3,9 @@
 Operations and activity tracking portal: a metadata-driven Flask + MongoDB app
 where a Super Admin configures each module's screens and fields from the UI.
 
-**Status:** foundation only. Sign-in, roles, config, the split-pane shell and the
-theme are in place. All modules are placeholders until the Portal Management
-builder is designed.
+**Status:** Phase 1. Sign-in, roles, config, the split-pane shell, the theme,
+and Portal Management's menu builder and screen builder are in place. There are
+no preset menus: a Super Admin builds every menu and screen from the UI.
 
 ## Stack
 
@@ -23,7 +23,10 @@ pulse/
   db.py            MongoDB client and indexes
   rbac.py          roles (viewer < editor < super_admin) and @role_required
   users.py         user accounts, password hashing, bootstrap admin seeding
-  modules.py       left-nav module registry
+  menus.py         parent menus and sub menus (emoji, name, description, view)
+  screens.py       screen definitions: tabs, fields, options
+  records.py       records: validation, auto numbers, search, file storage
+  cli.py           flask seed-example command
   auth/ account/ main/ admin/   blueprints
   templates/       Jinja2 templates (layout.html is the 15/85 shell)
   static/css/      tokens.css (theme tokens) and app.css
@@ -69,12 +72,28 @@ configured account is created (or restored if it was disabled or demoted) and
 must change its password at first sign-in. Once any Super Admin exists the
 setting is ignored, so the bootstrap password in the file stops mattering.
 
+## Building the portal (Super Admin)
+
+1. **Portal Management → Screens & fields**: create a screen (e.g. *Incident*),
+   add tabs, add fields to each tab, reorder them with the arrows, and toggle
+   *Mandatory*, *Show in list* and *Searchable*. *Preview form* shows the result.
+2. **Portal Management → Menus**: create a parent menu with an emoji, name and
+   short description, then add sub menus. Each sub menu opens a screen's
+   *Create form* or *List & search*, or a placeholder.
+3. Field keys never change after creation. *Remove* hides a field but keeps its
+   stored values; it can be restored. Retired dropdown options still display on
+   old records.
+
+To see a worked example, run `flask --app wsgi seed-example`. It creates
+🚨 Incident Management with Create Incident and List Incident, and an Incident
+screen with five tabs. Nothing is created unless you run it.
+
 ## Roles
 
 | Role | Access |
 |---|---|
-| Viewer | Read-only on Dashboard and all operational modules |
-| Editor | Viewer plus create, edit and upload (enforced once modules have forms) |
+| Viewer | Read-only: lists and records; Create sub menus are hidden |
+| Editor | Viewer plus create, edit and upload |
 | Super Admin | Editor plus Portal Management |
 
 Use `@role_required(EDITOR)` on any write route. Templates get `can_edit` and

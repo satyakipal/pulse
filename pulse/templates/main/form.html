@@ -1,0 +1,64 @@
+{% extends "layout.html" %}
+{% from "partials/field.html" import render %}
+{% block header %}{% endblock %}
+{% block content %}
+{% set tabs = screen_tabs(screen) %}
+{% set number = record.number if record else (numbers.values()|list|first if numbers else None) %}
+{% set disabled = mode == "view" %}
+{% set error_tabs = tabs_with_errors(screen, errors) %}
+<form class="card form-card" method="post" enctype="multipart/form-data" novalidate data-tabbed-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-head">
+    <div class="form-title">
+      {% if mode == "create" or mode == "preview" %}
+        <span class="badge-pill">New {{ screen.record_label }}</span>
+      {% else %}
+        <span class="badge-pill mono">{{ record.number }}</span>
+      {% endif %}
+      <h1>{% if mode == "preview" %}Preview · {{ screen.name }}{% elif mode == "create" %}{{ menu.name }}{% else %}{{ screen.record_label }} Record{% endif %}</h1>
+    </div>
+    <div class="form-actions">
+      {% if mode == "preview" %}
+        <a class="btn btn-outline" href="{{ url_for('admin.builder', screen_id=screen._id) }}">← Back to builder</a>
+        <button class="btn btn-primary" type="button" disabled title="Preview only">Save {{ screen.record_label }}</button>
+      {% else %}
+        {% if list_menu %}<a class="btn btn-outline" href="{{ url_for('main.menu', slug=list_menu.slug) }}">← Back to {{ list_menu.name }}</a>{% endif %}
+        {% if mode != "view" %}<button class="btn btn-primary" type="submit">Save {{ screen.record_label }}</button>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="form-tabs" role="tablist">
+    {% for t in tabs %}
+    <button type="button" class="form-tab {% if t.id in error_tabs %}tab-error{% endif %}" role="tab" data-tab="{{ loop.index0 }}">{{ loop.index }}. {{ t.name }}</button>
+    {% endfor %}
+  </div>
+
+  {% for t in tabs %}
+  <div class="form-panel" role="tabpanel" data-panel="{{ loop.index0 }}" {% if not loop.first %}hidden{% endif %}
+       {% if t.id in error_tabs %}data-has-error{% endif %}>
+    <div class="form-grid">
+      {% for f in screen_fields(screen, t.id) %}
+        {% set stored = record.data.get(f.key) if record else None %}
+        {% set value = values.get(f.key, '') if values else (field_value(f, stored) if record else field_value(f, f.default)) %}
+        {% set dl = url_for('main.download', screen_slug=screen.slug, record_id=record._id, key=f.key) if record and stored else None %}
+        {{ render(f, value, stored, errors.get(f.key), disabled, number, dl) }}
+      {% else %}
+        <p class="muted ff-full">No fields on this tab yet.</p>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="form-foot">
+    <button type="button" class="btn btn-outline" data-prev>← Previous Tab</button>
+    <span class="muted" data-tab-count>Tab 1 of {{ tabs|length }}</span>
+    <button type="button" class="btn btn-outline" data-next>Next Tab →</button>
+  </div>
+
+  {% if record %}
+  <p class="caption audit">Created by {{ record.created_by }} on {{ record.created_at.strftime('%d %b %Y %H:%M') }} UTC
+    · last updated by {{ record.updated_by }} on {{ record.updated_at.strftime('%d %b %Y %H:%M') }} UTC</p>
+  {% endif %}
+</form>
+{% endblock %}
