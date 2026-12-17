@@ -32,7 +32,7 @@ def test_numbers_run_per_acronym(seeded, client, app):
     with app.app_context():
         numbers = sorted(r["number"] for r in get_db().records.find())
     month = timefmt.now_local().strftime("%m-%y")
-    assert numbers == ["%s-IM-0001" % month, "%s-IM-0002" % month]
+    assert numbers == ["%s-IM-001" % month, "%s-IM-002" % month]
 
 
 def test_comment_on_create_and_later(seeded, client, app):

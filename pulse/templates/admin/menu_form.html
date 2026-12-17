@@ -27,7 +27,7 @@
   <div class="field">
     <label for="acronym">Acronym for record numbers</label>
     <input class="input mono" id="acronym" name="acronym" value="{{ values.acronym or '' }}" maxlength="3" placeholder="auto, e.g. IM" style="width: 120px; text-transform: uppercase">
-    <span class="caption">2-3 letters. Records created under this menu are numbered MM-YY-<b>ACRONYM</b>-0001.</span>
+    <span class="caption">2-3 letters. Records created under this menu are numbered MM-YY-<b>ACRONYM</b>-001; the counter restarts at 001 each month.</span>
   </div>
   {% endif %}
   {% if is_child %}

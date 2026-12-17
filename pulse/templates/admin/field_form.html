@@ -41,7 +41,7 @@
       <input class="input" id="help" name="help" value="{{ values.help or '' }}" maxlength="200"></div>
 
     <div class="field" data-show-for="auto_number"><label>Number format</label>
-      <input class="input mono" value="MM-YY-ACRONYM-0001" disabled><span class="caption">Shows the record's number. The acronym comes from the parent menu (set it under Menus).</span></div>
+      <input class="input mono" value="MM-YY-ACRONYM-001" disabled><span class="caption">Shows the record's number. The acronym comes from the parent menu (set it under Menus). The counter restarts at 001 each month.</span></div>
     <div class="field calc-config" data-show-for="calculated">
       <label>Calculation</label>
       {% set c = values.calc or {} %}

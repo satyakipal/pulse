@@ -88,7 +88,7 @@ def test_reset_for_golive(seeded, client, app):
         assert next(f for f in db.screens.find_one()["fields"] if f["key"] == "severity")["options"]
     _create(client, ref_no="JIRA-2")
     with app.app_context():
-        assert get_db().records.find_one()["number"].endswith("-0001")
+        assert get_db().records.find_one()["number"].endswith("-001")
         counts = reset_for_golive(get_db(), app.config["UPLOAD_PATH"], clear_options=True)
         sev = next(f for f in get_db().screens.find_one()["fields"] if f["key"] == "severity")
     assert counts["option_lists_cleared"] >= 4 and sev["options"] == []

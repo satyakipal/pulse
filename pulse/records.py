@@ -311,27 +311,33 @@ class RecordRepository:
             return None
         return path
 
-    # Record numbers: <MM>-<YY>-<ACRONYM>-<running number>, e.g. 12-26-IM-0001.
-    # MM and YY are the creation month and year in the portal time zone (GST). The running
-    # number is per acronym and never resets, so numbers stay unique across months.
-    def _number(self, acronym: str, seq: int) -> str:
+    # Record numbers: <MM>-<YY>-<ACRONYM>-<NNN>, e.g. 12-26-IM-001. The running number is
+    # kept per acronym and per month (GST), so it starts again at 001 every new month.
+    @staticmethod
+    def _period():
         from .timefmt import now_local
 
         local = now_local()
-        return "%s-%s-%s-%04d" % (local.strftime("%m"), local.strftime("%y"), acronym, seq)
+        return local, local.strftime("%Y-%m")
+
+    @staticmethod
+    def _number(local, acronym: str, seq: int) -> str:
+        return "%s-%s-%s-%03d" % (local.strftime("%m"), local.strftime("%y"), acronym, seq)
 
     def next_number(self, acronym: str) -> str:
         acronym = (acronym or "REC").upper()
+        local, period = self._period()
         doc = self.db.counters.find_one_and_update(
-            {"screen_id": None, "field": "record_no:" + acronym, "period": "all"},
+            {"screen_id": None, "field": "record_no:" + acronym, "period": period},
             {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
-        return self._number(acronym, doc["seq"])
+        return self._number(local, acronym, doc["seq"])
 
     def preview_number(self, acronym: str) -> str:
         acronym = (acronym or "REC").upper()
+        local, period = self._period()
         doc = self.db.counters.find_one({"screen_id": None, "field": "record_no:" + acronym,
-                                         "period": "all"})
-        return self._number(acronym, (doc["seq"] if doc else 0) + 1)
+                                         "period": period})
+        return self._number(local, acronym, (doc["seq"] if doc else 0) + 1)
 
     # ---- validation ----
     def validate(self, screen: dict, form, files, record: Optional[dict] = None

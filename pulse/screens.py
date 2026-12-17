@@ -32,7 +32,7 @@ CONTROLS = {
     "date": ("Date", ("date",)),
     "datetime": ("Date and time", ("datetime",)),
     "file": ("File upload", ("file",)),
-    "auto_number": ("Record number (MM-YY-ACRONYM-0001)", ("string",)),
+    "auto_number": ("Record number (MM-YY-ACRONYM-001, monthly)", ("string",)),
     "table": ("Table (rows and columns)", ("table",)),
     "calculated": ("Calculated (from two fields)", ("decimal",)),
 }

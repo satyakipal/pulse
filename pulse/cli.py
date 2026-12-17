@@ -129,7 +129,7 @@ RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notificatio
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "") -> dict:
     """Remove test data before go-live. Keeps users, menus, screens, tabs and fields.
 
-    Deletes records, record-number counters (numbering restarts at 0001), attachments,
+    Deletes records, record-number counters (numbering restarts at 001), attachments,
     audit trail, notifications and uploaded files. With clear_options, also empties the
     option list of every dropdown, radio and multi-select field (table columns keep theirs),
     ready to be filled again with "Paste values". With backup_dir, everything removed is
@@ -205,4 +205,4 @@ def register_reset(app: Flask) -> None:
         counts = reset_for_golive(db, upload_root, clear_options, backup_dir)
         for name, n in counts.items():
             click.echo("  %-22s %d" % (name, n))
-        click.echo("Done. Record numbers restart at 0001.")
+        click.echo("Done. Record numbers restart at 001.")
