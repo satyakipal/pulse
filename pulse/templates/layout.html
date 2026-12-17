@@ -10,6 +10,19 @@
       <span class="brand-note">Maintained by DV OPS team</span>
     </a>
     <nav class="nav">
+      {% set dash_on = dash if dash is defined else "" %}
+      <details class="nav-group nav-dash" {% if dash_on %}open{% endif %}>
+        <summary class="nav-link {% if dash_on %}has-active{% endif %}">
+          <span class="nav-emoji">📊</span><span class="nav-text">Dashboard</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <div class="nav-children">
+          {% for key, label, emoji, ep in [("overview", "Overview", "🏠", "main.home"), ("sp", "SP Onboarding", "🚀", "main.dashboard_sp"), ("entities", "Entity tickets", "🏢", "main.dashboard_entities")] %}
+          <a class="nav-link nav-child {% if dash_on == key %}active{% endif %}" href="{{ url_for(ep) }}" {% if dash_on == key %}aria-current="page"{% endif %}>
+            <span class="nav-emoji">{{ emoji }}</span><span class="nav-text">{{ label }}</span></a>
+          {% endfor %}
+        </div>
+      </details>
       {% if nav_tree %}<div class="nav-label">Menus</div>{% endif %}
       {% for node in nav_tree %}
         {% set m = node.menu %}

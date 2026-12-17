@@ -1,0 +1,104 @@
+{#- Building blocks for the dashboards. Charts are plain HTML/SVG; every mark has a hover title. -#}
+
+{% macro period_filter(per, extra) -%}
+{#- extra: [(name, label, [(value, text)], current)] dropdown filters kept with the period. -#}
+<form class="filter-strip dash-filters" method="get" data-dash-filters>
+  <div class="seg" role="group" aria-label="Time frame">
+    {% for k, lab in [("day", "Daily"), ("week", "Weekly"), ("month", "Monthly"), ("custom", "Custom")] %}
+    <label class="seg-opt {% if per.kind == k %}on{% endif %}"><input type="radio" name="p" value="{{ k }}" {% if per.kind == k %}checked{% endif %}>{{ lab }}</label>
+    {% endfor %}
+  </div>
+  <span class="dash-custom" {% if per.kind != "custom" %}hidden{% endif %}>
+    <input class="input" type="date" name="from" value="{{ per.from }}" aria-label="From">
+    <span class="caption">to</span>
+    <input class="input" type="date" name="to" value="{{ per.to }}" aria-label="To">
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+  </span>
+  <span class="dash-range tnum" title="Selected period">{{ per.label }}</span>
+  {% for name, label, opts, current in extra %}
+  <select class="input select filter" name="{{ name }}" aria-label="{{ label }}" onchange="this.form.submit()">
+    {% for v, t in opts %}<option value="{{ v }}" {% if current == v %}selected{% endif %}>{{ t }}</option>{% endfor %}
+  </select>
+  {% endfor %}
+</form>
+{%- endmacro %}
+
+{% macro delta(dd, vs, good_when_up=true, base=true) -%}
+{%- set cls = "" if dd.diff == 0 else (("up" if (dd.diff > 0) == good_when_up else "dn")) -%}
+<span class="dash-delta {{ cls }}">{{ dd.arrow }} {{ dd.text }}</span> <span class="dash-vs">vs {{ vs }}{% if base %} ({{ dd.before }}){% endif %}</span>
+{%- endmacro %}
+
+{% macro kpi(label, value, note, hint="") -%}
+<div class="card kpi-tile" {% if hint %}title="{{ hint }}"{% endif %}>
+  <div class="kpi-label">{{ label }}</div>
+  <div class="kpi-value tnum">{{ value }}</div>
+  <div class="kpi-note">{{ note }}</div>
+</div>
+{%- endmacro %}
+
+{% macro legend(items) -%}
+<div class="dash-legend">{% for label, color in items %}<span><i style="background:{{ color }}"></i>{{ label }}</span>{% endfor %}</div>
+{%- endmacro %}
+
+{% macro stacked_rows(rows, groups, vmax, href=None) -%}
+{#- rows: [{name, counts[4], total}] -> one horizontal stacked bar per row, status groups in order. -#}
+<div class="stack-rows">
+  {% for r in rows %}
+  <div class="stack-row">
+    <span class="stack-name" title="{{ r.name }}">{{ r.name }}</span>
+    <div class="stack-track"><div class="stack-bar" style="flex:0 1 calc({{ (100.0 * r.total / vmax)|round(2) }}% - 36px)">
+      {% for g in groups %}{% set n = r.counts[loop.index0] %}{% if n %}
+      <span class="stack-seg" style="flex:{{ n }} 1 0;background:{{ g[2] }}" title="{{ r.name }} · {{ g[1] }}: {{ n }}">{% if 100.0 * n / vmax >= 6 %}{{ n }}{% endif %}</span>
+      {% endif %}{% endfor %}</div>
+      <b class="stack-total tnum">{{ r.total }}</b>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+<div class="dash-legend">{% for g in groups %}<span><i style="background:{{ g[2] }}"></i>{{ g[1] }}</span>{% endfor %}</div>
+{%- endmacro %}
+
+{% macro trend_chart(t) -%}
+{%- set W, H, L, R, T, B = 640, 220, 34, 64, 12, 28 -%}
+{%- set pw, ph = W - L - R, H - T - B -%}
+{%- set n = t.labels|length -%}
+{%- set step = pw / ((n - 1) if n > 1 else 1) -%}
+{%- set every = ((n / 8)|round(0, 'ceil'))|int or 1 -%}
+<svg class="trend" viewBox="0 0 {{ W }} {{ H }}" width="100%" role="img" aria-label="Created vs closed">
+  {% for v in [0, (t.max / 2)|round(0, 'ceil')|int, t.max] %}
+  {% set y = T + ph - v / t.max * ph %}
+  <line x1="{{ L }}" x2="{{ W - R }}" y1="{{ y }}" y2="{{ y }}" class="grid-l"/>
+  <text x="{{ L - 6 }}" y="{{ y + 3 }}" text-anchor="end" class="ax">{{ v }}</text>
+  {% endfor %}
+  {% for lab in t.labels %}{% if loop.index0 % every == 0 or loop.last %}
+  <text x="{{ L + loop.index0 * step }}" y="{{ H - 8 }}" text-anchor="middle" class="ax">{{ lab }}</text>
+  {% endif %}{% endfor %}
+  {% for key, color, name in [("created", "#257de0", "Created"), ("closed", "#00b894", "Closed")] %}
+  {% set vals = t[key] %}
+  <polyline fill="none" stroke="{{ color }}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"
+    points="{% for v in vals %}{{ L + loop.index0 * step }},{{ T + ph - v / t.max * ph }} {% endfor %}"/>
+  {% for v in vals %}
+  <circle cx="{{ L + loop.index0 * step }}" cy="{{ T + ph - v / t.max * ph }}" r="4" fill="{{ color }}" stroke="var(--card-bg, #fff)" stroke-width="2"><title>{{ t.labels[loop.index0] }} · {{ name }}: {{ v }}</title></circle>
+  {% endfor %}
+  {% if vals %}<text x="{{ L + (n - 1) * step + 9 }}" y="{{ T + ph - vals[-1] / t.max * ph + (-3 if key == 'created' else 13) }}" class="lbl">{{ name }}</text>{% endif %}
+  {% endfor %}
+</svg>
+<div class="dash-legend"><span><i style="background:#257de0"></i>Created</span><span><i style="background:#00b894"></i>Closed (status moved to a closed value)</span></div>
+{%- endmacro %}
+
+{% macro agenda(items, today) -%}
+{% for u in items %}
+{% set href = url_for('main.record', screen_slug=u.screen.slug, record_id=u.rec._id, mode='view') %}
+<a class="ag-row" href="{{ href }}">
+  <span class="ag-date"><b>{{ u.when.strftime('%d') }}</b>{{ u.when.strftime('%b')|upper }}</span>
+  <span class="ag-body">
+    <span class="ag-title"><i style="background:{{ u.track.color if u.track else '#8a94a8' }}"></i>{{ u.rec.number }} · {{ dash_title(u.screen, u.rec)|truncate(60) }}</span>
+    <span class="ag-sub">{{ u.track.name if u.track else "" }} · <em>{{ u.field }}</em>{% if u.when.hour or u.when.minute %} · {{ u.when.strftime('%H:%M') }}{% endif %} · {{ owner_name(u.rec.owner) }}</span>
+  </span>
+  {% set days = (u.when.date() - today.date()).days %}
+  <span class="pill">{{ "Today" if days == 0 else ("Tomorrow" if days == 1 else u.when.strftime('%a')) }}</span>
+</a>
+{% else %}
+<div class="empty-note">Nothing scheduled in the next 7 days.</div>
+{% endfor %}
+{%- endmacro %}

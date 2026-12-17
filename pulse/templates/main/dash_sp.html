@@ -1,0 +1,75 @@
+{% extends "layout.html" %}
+{% import "partials/dash.html" as dv with context %}
+{% block title %}SP Onboarding{% endblock %}
+{% block subtitle %}<p class="subtitle">Service providers live, in onboarding and going live soon · {{ d.per.label }}.</p>{% endblock %}
+{% block strip %}
+{% set extra = [] %}
+{% for f in d.filter_fields or [] %}{% set _ = extra.append(("f_" ~ f.key, f.label, f.opts, d.filters.get(f.key, ""))) %}{% endfor %}
+{{ dv.period_filter(d.per, extra) }}
+{% endblock %}
+{% block content %}
+{% if not d.screen %}
+<div class="card empty-state"><h2>No onboarding screen found</h2><p class="muted">This dashboard reads the screen that has a "Go Live Date" field. Add one in Portal Management, or ask a Super Admin for access.</p></div>
+{% else %}
+{% set k = d.kpi %}
+<div class="kpi-row">
+  {{ dv.kpi("Live in production", k.live, ("+" ~ k.went_live ~ " went live this period · " ~ k.live_d.before ~ " in " ~ d.per.prev_label), "Status says Live. Change = providers that went live in this period vs the previous one") }}
+  {{ dv.kpi("In onboarding", k.onboarding, "no live, UAT or on-hold status yet") }}
+  {{ dv.kpi("UAT complete", k.uat, "ready to go live") }}
+  {{ dv.kpi("Upcoming go-lives", k.upcoming, "next 30 days · " ~ k.upcoming_month ~ " this month", "Go Live Date in the next 30 days and not live yet") }}
+  {{ dv.kpi("On hold", k.hold, "pending or on-hold status") }}
+</div>
+<div class="dash-grid g-10-12">
+  <div class="card dash-card">
+    <h3>Onboarding pipeline <small>providers by {{ d.sf.label|lower if d.sf else "status" }}</small></h3>
+    {% for p in d.pipeline %}
+    <div class="pipe-row" title="{{ p.label }}: {{ p.count }}"><span>{{ p.label }}</span>
+      <div class="pipe-track"><span style="width:{{ (100.0 * p.count / d.pmax)|round(1) }}%;background:{{ p.color }}"></span></div><b class="tnum">{{ p.count }}</b></div>
+    {% else %}<div class="empty-note">No providers yet.</div>{% endfor %}
+  </div>
+  <div class="card dash-card">
+    <h3>Go-lives by month <small>{{ d.golive.label }} · actual and planned</small></h3>
+    <div class="months">
+      {% for m in d.months %}
+      <div class="month {% if m.current %}cur{% endif %}" title="{{ m.label }}: {{ m.live }} went live, {{ m.planned }} planned">
+        <span class="mv tnum">{{ (m.live + m.planned) or "" }}</span>
+        {% if m.planned %}<span class="mb plan" style="height:{{ (130 * m.planned / d.mmax)|round }}px"></span>{% endif %}
+        {% if m.live %}<span class="mb live" style="height:{{ (130 * m.live / d.mmax)|round }}px"></span>{% endif %}
+        <span class="ml">{{ m.label }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="dash-legend"><span><i style="background:#00b894"></i>Live</span><span><i class="hatch"></i>Planned (not live yet)</span></div>
+  </div>
+</div>
+<div class="dash-grid g-22-10">
+  <div class="card dash-card">
+    <h3>Providers not live yet <small>sorted by {{ d.golive.label|lower }}</small></h3>
+    {% if d.rows %}
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>No</th><th>Service provider</th>{% for h in d.row_heads %}<th>{{ h }}</th>{% endfor %}<th>{{ d.golive.label }}</th><th>Status</th><th>Owner</th><th>Days to go-live</th></tr></thead>
+      <tbody>{% for r in d.rows %}
+        {% set href = url_for('main.record', screen_slug=d.screen.slug, record_id=r.rec._id, mode='view') %}
+        <tr data-href="{{ href }}"><td><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td><td><b>{{ r.name }}</b></td>
+        {% for c in r.cells %}<td>{{ c }}</td>{% endfor %}
+        <td class="tnum">{{ r.golive.strftime('%d %b %Y') if r.golive else "—" }}</td>
+        <td>{% if r.rec.status_label %}<span class="tag tag-{{ r.rec.group }}">{{ r.rec.status_label }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ owner_name(r.rec.owner) }}</td>
+        <td class="tnum">{% if r.days is none %}—{% elif r.days < 0 %}<span class="warn-text">{{ -r.days }} days late</span>{% else %}{{ r.days }} day{{ "" if r.days == 1 else "s" }}{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% else %}<div class="empty-note">Every provider is live.</div>{% endif %}
+  </div>
+  <div class="card dash-card">
+    <h3>Mix <small>all providers</small></h3>
+    {% for m in d.mix %}
+    <div class="mix">
+      <div class="caption">{{ m.label }}</div>
+      <div class="mix-bar">{% for p in m.parts if p.count %}<span style="flex:{{ p.count }};background:{{ p.color }}" title="{{ m.label }} · {{ p.label }}: {{ p.count }}"></span>{% else %}<span class="empty"></span>{% endfor %}</div>
+      <div class="dash-legend">{% for p in m.parts %}<span><i style="background:{{ p.color }}"></i>{{ p.label }} <b class="tnum">{{ p.count }}</b></span>{% endfor %}</div>
+    </div>
+    {% else %}<div class="empty-note">No dropdown fields to break down.</div>{% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -514,3 +514,19 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
   window.addEventListener("focus", poll);
 })();
+
+/* Dashboard time frame: Daily/Weekly/Monthly apply at once; Custom shows the date range. */
+(function () {
+  "use strict";
+  document.querySelectorAll("[data-dash-filters]").forEach(function (form) {
+    var custom = form.querySelector(".dash-custom");
+    form.querySelectorAll('input[name="p"]').forEach(function (r) {
+      r.addEventListener("change", function () {
+        form.querySelectorAll(".seg-opt").forEach(function (l) { l.classList.toggle("on", l.contains(r) ? r.checked : false); });
+        if (r.value === "custom") { if (custom) { custom.hidden = false; custom.querySelector("input").focus(); } return; }
+        if (custom) custom.querySelectorAll("input").forEach(function (i) { i.disabled = true; });
+        form.submit();
+      });
+    });
+  });
+})();

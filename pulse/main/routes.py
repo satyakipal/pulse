@@ -79,13 +79,37 @@ def _menu_or_404(slug):
 @bp.route("/")
 @role_required(VIEWER)
 def home():
-    tree = []
-    for node in MenuRepository(get_db()).tree():
-        level = menu_level(current_user, node["menu"]["_id"])
-        if level != NONE:
-            tree.append({"menu": node["menu"], "children": [
-                c for c in node["children"] if level == EDIT or c.get("view") != VIEW_CREATE]})
-    return render_template("main/home.html", tree=tree, page_title="Home")
+    """Landing page: the Overview dashboard."""
+    from .. import dashboard
+
+    ctx = dashboard.overview(get_db(), current_user, request.args)
+    if ctx["per"]["error"]:
+        flash(ctx["per"]["error"], "error")
+    return render_template("main/dash_overview.html", d=ctx, dash="overview",
+                           page_title="Dashboard · Overview")
+
+
+@bp.route("/dashboard/sp-onboarding")
+@role_required(VIEWER)
+def dashboard_sp():
+    from .. import dashboard
+
+    ctx = dashboard.sp_onboarding(get_db(), current_user, request.args)
+    if ctx["per"]["error"]:
+        flash(ctx["per"]["error"], "error")
+    return render_template("main/dash_sp.html", d=ctx, dash="sp", page_title="Dashboard · SP Onboarding")
+
+
+@bp.route("/dashboard/entity-tickets")
+@role_required(VIEWER)
+def dashboard_entities():
+    from .. import dashboard
+
+    ctx = dashboard.entity_tickets(get_db(), current_user, request.args)
+    if ctx["per"]["error"]:
+        flash(ctx["per"]["error"], "error")
+    return render_template("main/dash_entities.html", d=ctx, dash="entities",
+                           page_title="Dashboard · Entity tickets")
 
 
 @bp.route("/m/<slug>", methods=["GET", "POST"])

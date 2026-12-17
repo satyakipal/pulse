@@ -162,6 +162,12 @@ def _register_template_helpers(app: Flask) -> None:
         return {f["tab_id"] for f in ScreenRepository.fields(screen) if f["key"] in keys}
 
     from . import timefmt
+    from .records import user_directory
+
+    def _dash_title(screen, rec):
+        from .audit import record_title
+
+        return record_title(screen, rec) or ""
 
     app.jinja_env.filters["gst"] = timefmt.fmt
     app.jinja_env.globals["tz_label"] = timefmt.label
@@ -180,6 +186,8 @@ def _register_template_helpers(app: Flask) -> None:
         target_suffix=file_suffix,
         tabs_with_errors=tabs_with_errors,
         initials=lambda name: "".join(w[0] for w in (name or "?").split()[:2]).upper(),
+        owner_name=lambda u: (user_directory().get(u) or {}).get("name", u or ""),
+        dash_title=_dash_title,
     )
 
 
