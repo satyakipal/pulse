@@ -485,3 +485,20 @@ html[data-sidebar="hidden"] .sidebar-toggle [data-chev] { transform: rotate(180d
 .file-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; }
 .remove-file { font-size: 12px; color: var(--chip-red-fg); }
 .grid-table-t .ms-dd-panel { position: static; box-shadow: none; }
+
+/* ---- Round 8: no text overflows in any table ---- */
+.table th, .table td { overflow-wrap: break-word; word-break: normal; }
+/* Short values stay on one line; long text, fitted cells and nested tables wrap inside their cell. */
+.table td { white-space: nowrap; }
+.table td.wrap, .table td.fit, .table td.changes, .grid-table td, .mini-table td { white-space: normal; }
+.table td .chip { display: inline-block; margin: 1px 0; }
+.mini-table th, .mini-table td { white-space: normal; overflow-wrap: break-word; min-width: 80px; }
+.grid-table th { white-space: normal; overflow-wrap: break-word; }
+.grid-table td .input, .grid-table td .ms-dd { width: 100%; min-width: 120px; }
+.grid-table-t th.grid-t-label { white-space: normal; width: 22%; min-width: 150px; max-width: 280px;
+  text-align: left; line-height: 1.35; overflow-wrap: break-word; }
+.grid-table-t td, .grid-table-t th.grid-t-entry { min-width: 200px; }
+.btn-danger-outline { background: transparent; color: var(--chip-red-fg); border: 1px solid var(--chip-red-bd, #f3b9c8); }
+.btn-danger-outline:hover { background: var(--chip-red-bg); }
+.plain-list .row-actions { display: inline-flex; gap: 8px; align-items: center; }
+.plain-list .row-actions form { margin: 0; }

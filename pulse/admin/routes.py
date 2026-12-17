@@ -1,4 +1,4 @@
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from ..db import get_db
@@ -240,6 +240,40 @@ def field_move(screen_id, field_id):
         _screens().move_field(screen, field_id, _direction(), current_user.username)
     except SchemaError as exc:
         flash(str(exc), "error")
+    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+
+
+@bp.route("/screens/<screen_id>/fields/<field_id>/purge", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def field_purge(screen_id, field_id):
+    """Delete a removed field permanently, with its stored values and uploaded files."""
+    import os
+
+    screen = _screen_or_404(screen_id)
+    field = ScreenRepository.field(screen, field_id)
+    paths = []
+    if field and field["control"] == "file" and not field.get("active", True):
+        from ..records import file_metas
+
+        records = RecordRepository(get_db(), current_app.config["UPLOAD_PATH"])
+        for rec in get_db().records.find({"screen_id": screen["_id"]}, {"data." + field["key"]: 1}):
+            for meta in file_metas(rec.get("data", {}).get(field["key"])):
+                path = records.file_path(meta)
+                if path:
+                    paths.append(path)
+    try:
+        gone = _screens().purge_field(screen, field_id, current_user.username)
+    except SchemaError as exc:
+        flash(str(exc), "error")
+    else:
+        for path in paths:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        if field and field["control"] == "file":
+            get_db().attachments.delete_many({"screen_id": screen["_id"], "field": field["key"]})
+        flash("Field %s deleted permanently." % gone["label"], "success")
     return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
 
 

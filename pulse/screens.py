@@ -220,6 +220,19 @@ class ScreenRepository:
         self._save(screen, {"fields": fields}, user)
         return field
 
+    def purge_field(self, screen: dict, field_id: str, user: str = "") -> dict:
+        """Delete a removed (archived) field for good, with its values in every record.
+        Returns the deleted field. Active fields must be removed first."""
+        field = self.field(screen, field_id)
+        if not field:
+            raise SchemaError("Field not found.")
+        if field.get("active", True):
+            raise SchemaError("Remove the field first; only removed fields can be deleted permanently.")
+        self._save(screen, {"fields": [f for f in screen["fields"] if f["id"] != field_id]}, user)
+        self.db.records.update_many({"screen_id": screen["_id"]},
+                                    {"$unset": {"data.%s" % field["key"]: ""}})
+        return field
+
     def move_field(self, screen: dict, field_id: str, direction: int, user: str = "") -> None:
         field = self.field(screen, field_id)
         if not field:

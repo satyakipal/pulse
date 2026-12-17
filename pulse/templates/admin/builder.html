@@ -91,11 +91,17 @@
 {% if archived %}
 <div class="card">
   <h2>Removed fields</h2>
-  <p class="muted">These fields are hidden from the form. Their stored values are kept, so you can restore them.</p>
+  <p class="muted">These fields are hidden from the form. Their stored values are kept, so you can restore them. <b>Delete permanently</b> removes the field and its saved values from every record; it can't be undone.</p>
   <ul class="plain-list">
     {% for f in archived %}
     <li><span>{{ f.label }} <span class="caption mono">{{ f.key }}</span></span>
-      {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": "active", "value": "1"}, "Restore", cls="btn btn-outline btn-sm") }}</li>
+      <span class="row-actions">
+      {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": "active", "value": "1"}, "Restore", cls="btn btn-outline btn-sm") }}
+      <form method="post" action="{{ url_for('admin.field_purge', screen_id=screen._id, field_id=f.id) }}"
+            data-confirm="Delete {{ f.label }} permanently? Its saved values are removed from every record and this can't be undone.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tab" value="{{ tab.id }}">
+        <button class="btn btn-danger-outline btn-sm" type="submit">Delete permanently</button>
+      </form></span></li>
     {% endfor %}
   </ul>
 </div>
