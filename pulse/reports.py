@@ -55,6 +55,15 @@ def _value(field: dict, value) -> str:
         return "\n".join(parts)
     if field["control"] == "markdown":
         return _plain(value) or u"—"
+    if field["control"] == "table":
+        from .records import table_rows
+
+        cols = field.get("columns", [])
+        lines = []
+        for n, row in enumerate(table_rows(field, value), start=1):
+            parts = ["%s: %s" % (c["label"], v) for c, v in zip(cols, row) if v]
+            lines.append("%d. %s" % (n, " · ".join(parts)))
+        return "\n".join(lines) or u"—"
     if field["data_type"] == "boolean":
         return "Yes" if value else "No"
     shown = display_value(field, value)

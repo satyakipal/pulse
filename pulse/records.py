@@ -55,10 +55,82 @@ def coerce_value(field: dict, raw: str) -> Tuple[object, Optional[str]]:
     return raw, None
 
 
+def coerce_multi(field: dict, raws: List[str], keep: Optional[list] = None
+                 ) -> Tuple[Optional[list], Optional[str]]:
+    """Validate a multi-select submission. Retired values already stored are kept."""
+    active = {o["value"] for o in field.get("options", []) if o.get("active", True)}
+    keep = set(keep or [])
+    out = []
+    for raw in raws:
+        raw = (raw or "").strip()
+        if not raw or raw in out:
+            continue
+        if raw not in active and raw not in keep:
+            return None, "Choose from the listed options."
+        out.append(raw)
+    order = [o["value"] for o in field.get("options", [])]
+    out.sort(key=lambda v: order.index(v) if v in order else len(order))
+    return (out or None), None
+
+
+def parse_table(field: dict, form) -> Tuple[List[dict], List[dict], Optional[str]]:
+    """Rows of a table field from the form: (clean rows, raw rows for re-display, error).
+
+    Inputs are named <key>__<row>__<column>; each row also sends <key>__<row>__row so
+    rows whose cells are all unticked checkboxes still count. Empty rows are dropped.
+    """
+    key = field["key"]
+    marker = re.compile(r"^%s__(\d+)__row$" % re.escape(key))
+    indices = sorted({int(m.group(1)) for k in form.keys() for m in [marker.match(k)] if m})
+    rows, raw_rows, error = [], [], None
+    for idx in indices:
+        row, raw_row, filled = {}, {}, False
+        for col in field.get("columns", []):
+            name = "%s__%d__%s" % (key, idx, col["key"])
+            if col["control"] == "multiselect":
+                raws = form.getlist(name) if hasattr(form, "getlist") else [form.get(name)]
+                raw_row[col["key"]] = [r for r in raws if r]
+                value, err = coerce_multi(col, raws)
+            elif col["control"] == "checkbox":
+                value, err = form.get(name) in ("1", "on", "true"), None
+                raw_row[col["key"]] = "1" if value else ""
+                filled = filled or value
+                row[col["key"]] = value
+                continue
+            else:
+                raw = form.get(name, "")
+                raw_row[col["key"]] = raw
+                value, err = coerce_value(col, raw)
+            if err and not error:
+                error = "Row %d, %s: %s" % (len(raw_rows) + 1, col["label"], err)
+            if value not in (None, "", []):
+                filled = True
+            row[col["key"]] = value
+        if not filled:
+            continue
+        raw_rows.append(raw_row)
+        for col in field.get("columns", []):
+            if col.get("required") and row.get(col["key"]) in (None, "", []) and not error:
+                error = "Row %d: %s is required." % (len(raw_rows), col["label"])
+        rows.append(row)
+    return rows, raw_rows, error
+
+
+def table_rows(field: dict, value) -> List[List[str]]:
+    """Display strings for each row of a stored table value."""
+    out = []
+    for row in value or []:
+        if isinstance(row, dict):
+            out.append([display_value(c, row.get(c["key"])) for c in field.get("columns", [])])
+    return out
+
+
 def form_value(field: dict, value) -> str:
     """Format a stored value for an HTML input."""
     if value is None:
         return ""
+    if field["control"] in ("multiselect", "table"):
+        return value  # lists are rendered by the template
     if field["data_type"] == "date" and isinstance(value, datetime):
         return value.strftime("%Y-%m-%d")
     if field["data_type"] == "datetime" and isinstance(value, datetime):
@@ -68,8 +140,14 @@ def form_value(field: dict, value) -> str:
 
 def display_value(field: dict, value) -> str:
     """Format a stored value for tables and read-only views."""
-    if value is None or value == "":
+    if value is None or value == "" or value == []:
         return ""
+    if field["control"] == "multiselect" or isinstance(value, list) and field["control"] in OPTION_CONTROLS:
+        return ", ".join(display_value(dict(field, control="dropdown"), v)
+                         for v in (value if isinstance(value, list) else [value]))
+    if field["control"] == "table":
+        rows = table_rows(field, value)
+        return "; ".join(" · ".join(v for v in r if v) for r in rows)
     if field["control"] in OPTION_CONTROLS:
         for o in field.get("options", []):
             if o["value"] == value:
@@ -185,6 +263,27 @@ class RecordRepository:
                 continue
             if control == "checkbox":
                 data[key] = form.get(key) in ("1", "on", "true")
+                continue
+            if control == "multiselect":
+                raws = form.getlist(key) if hasattr(form, "getlist") else [form.get(key)]
+                value, error = coerce_multi(field, raws, keep=current.get(key))
+                if error:
+                    errors[key] = error
+                    data[key] = [r for r in raws if r]
+                elif value is None and field.get("required"):
+                    errors[key] = "Choose at least one."
+                else:
+                    data[key] = value
+                continue
+            if control == "table":
+                rows, raw_rows, error = parse_table(field, form)
+                if error:
+                    errors[key] = error
+                    data[key] = raw_rows
+                elif not rows and field.get("required"):
+                    errors[key] = "Add at least one row."
+                else:
+                    data[key] = rows
                 continue
             raw = form.get(key, "")
             if control in OPTION_CONTROLS and raw and raw == current.get(key):
@@ -337,6 +436,10 @@ class RecordRepository:
                         ors.append({"screen_id": screen["_id"], "data.%s" % f["key"]: {"$in": hits}})
                 elif f["control"] == "file":
                     ors.append({"data.%s.stored_name" % f["key"]: pattern})
+                elif f["control"] == "table":
+                    for c in f.get("columns", []):
+                        if c["data_type"] == "string" and c["control"] not in OPTION_CONTROLS:
+                            ors.append({"data.%s.%s" % (f["key"], c["key"]): pattern})
                 elif f["data_type"] == "string" or f["control"] == "auto_number":
                     keys.add(f["key"])
         ors.extend({"data.%s" % k: pattern} for k in sorted(keys))
@@ -409,6 +512,10 @@ class RecordRepository:
                 if f.get("searchable") and f["data_type"] == "string" \
                         and f["control"] not in OPTION_CONTROLS:
                     ors.append({"data.%s" % f["key"]: pattern})
+                if f.get("searchable") and f["control"] == "table":
+                    for c in f.get("columns", []):
+                        if c["data_type"] == "string" and c["control"] not in OPTION_CONTROLS:
+                            ors.append({"data.%s.%s" % (f["key"], c["key"]): pattern})
                 if f.get("searchable") and f["control"] in OPTION_CONTROLS:
                     hits = [o["value"] for o in f["options"] if q.lower() in o["label"].lower()]
                     if hits:

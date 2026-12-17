@@ -5,8 +5,8 @@ from ..db import get_db
 from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
 from ..records import RecordRepository
-from ..screens import (CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
-                       ScreenRepository, clean_options)
+from ..screens import (COLUMN_TYPES, CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
+                       ScreenRepository, clean_columns, clean_options)
 from . import bp
 
 
@@ -210,19 +210,25 @@ def field_form(screen_id, field_id=None):
                                           request.form.getlist("option_active"),
                                           request.form.getlist("option_color"))
         try:
+            values["columns"] = clean_columns(request.form.getlist("col_label"),
+                                              request.form.getlist("col_key"),
+                                              request.form.getlist("col_type"),
+                                              request.form.getlist("col_options"),
+                                              request.form.getlist("col_required"))
             saved = _screens().save_field(screen, values, field_id, user=current_user.username)
             flash("Field %s saved." % saved["label"], "success")
             return redirect(url_for("admin.builder", screen_id=screen_id, tab=saved["tab_id"]))
         except SchemaError as exc:
             flash(str(exc), "error")
         field_values = values
+        field_values.setdefault("columns", [])
     else:
         field_values = field or {"tab_id": request.args.get("tab"), "control": "text",
                                  "options": []}
     return render_template("admin/field_form.html", screen=screen, field=field,
                            values=field_values, tabs=ScreenRepository.tabs(screen),
                            controls=CONTROLS, data_types=DATA_TYPES, widths=WIDTHS,
-                           colors=OPTION_COLORS, admin_section="screens",
+                           colors=OPTION_COLORS, column_types=COLUMN_TYPES, admin_section="screens",
                            page_title=("Edit field" if field else "Add field"))
 
 

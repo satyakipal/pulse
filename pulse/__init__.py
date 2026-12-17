@@ -148,7 +148,8 @@ def _register_template_helpers(app: Flask) -> None:
             "role_labels": ROLE_LABELS,
         }
 
-    from .records import chip_class, display_value, file_suffix, form_value
+    from .records import chip_class, display_value, file_suffix, form_value, table_rows
+    from .screens import COLUMN_TYPES, column_type
     from .screens import ScreenRepository
 
     def tabs_with_errors(screen, errors):
@@ -163,6 +164,10 @@ def _register_template_helpers(app: Flask) -> None:
         screen_tabs=ScreenRepository.tabs,
         screen_fields=ScreenRepository.fields,
         field_value=form_value,
+        cell_value=lambda col, v: v if isinstance(v, (str, list)) else form_value(col, v),
+        table_rows=table_rows,
+        column_types=COLUMN_TYPES,
+        column_type=column_type,
         display_value=display_value,
         chip_class=chip_class,
         target_suffix=file_suffix,

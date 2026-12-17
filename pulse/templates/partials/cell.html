@@ -1,0 +1,22 @@
+{#- One list-table cell for a configured field. "Fit data in table space" shows the whole value. -#}
+{%- macro cell(c, raw) -%}
+{%- set fit = c.fit -%}
+{%- if c.control == "table" -%}
+  {%- set rows = table_rows(c, raw) -%}
+  <td class="{{ 'fit' if fit else '' }}">
+  {%- if rows and fit -%}
+    <div class="fit-box fit-box-wide"><table class="mini-table"><thead><tr>{% for col in c.columns %}<th>{{ col.label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for r in rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  {%- elif rows -%}<span class="muted">{{ rows|length }} row{{ "" if rows|length == 1 else "s" }}</span>
+  {%- endif -%}
+  </td>
+{%- elif c.control in ("dropdown", "radio", "multiselect") -%}
+  {%- set values = raw if raw is iterable and raw is not string else ([raw] if raw else []) -%}
+  <td class="{{ 'fit' if fit else '' }}">{% for v in values %}<span class="chip {{ chip_class(c, v) }}">{{ display_value(dict(c, control='dropdown'), v) }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
+{%- else -%}
+  {%- set v = display_value(c, raw) -%}
+  {%- if fit -%}<td class="fit">{% if v %}<div class="fit-box">{{ v }}</div>{% endif %}</td>
+  {%- else -%}<td {% if c.control in ("text", "textarea", "markdown") and c.data_type == "string" %}class="wrap"{% endif %}>{{ v|truncate(60) }}</td>
+  {%- endif -%}
+{%- endif -%}
+{%- endmacro -%}

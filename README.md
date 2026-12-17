@@ -128,6 +128,14 @@ their creator.
 number and by every field, owner and comment. An exact record number opens
 the record directly.
 
+**Multi-select and table fields**: *Multi-select (checkboxes)* stores several
+options; list filters match any of them. *Table (rows and columns)* uses the
+field label as the table name; define columns with any field type except file
+upload and record number. Forms start with one empty row; users add, edit and
+delete rows, and empty rows are dropped on save. Any field can enable *Fit data
+in table space*, so the list shows its full value (tables as a mini table) and
+rows grow to fit.
+
 ## Notifications and Audit Trail
 
 Every create, edit and delete of a record is written to the `audit` collection

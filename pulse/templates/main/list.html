@@ -1,5 +1,6 @@
 {% extends "layout.html" %}
 {% import "partials/modals.html" as ui with context %}
+{% from "partials/cell.html" import cell %}
 {% macro icon(name) -%}
 <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 {%- if name == "view" %}<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
@@ -38,7 +39,7 @@
   <table class="table">
     <thead><tr>
       <th>{{ screen.record_label }} No</th>
-      {% for c in columns if c.control != "auto_number" %}<th>{{ c.label }}</th>{% endfor %}
+      {% for c in columns if c.control != "auto_number" %}<th {% if c.fit %}class="fit"{% endif %}>{{ c.label }}</th>{% endfor %}
       <th>Created ({{ tz_label() }})</th>
       <th class="right sticky">Actions</th>
     </tr></thead>
@@ -47,11 +48,7 @@
       {% set href = url_for('main.record', screen_slug=screen.slug, record_id=r._id) %}
       <tr data-href="{{ href }}?mode=view">
         <td class="num"><a class="mono" href="{{ href }}?mode=view">{{ r.number }}</a></td>
-        {% for c in columns if c.control != "auto_number" %}
-          {% set raw = r.data.get(c.key) %}
-          {% set v = display_value(c, raw) %}
-          <td {% if c.control in ("text", "textarea", "markdown") and c.data_type == "string" %}class="wrap"{% endif %}>{% if c.control in ("dropdown", "radio") and v %}<span class="chip {{ chip_class(c, raw) }}">{{ v }}</span>{% else %}{{ v|truncate(60) }}{% endif %}</td>
-        {% endfor %}
+        {% for c in columns if c.control != "auto_number" %}{{ cell(c, r.data.get(c.key)) }}{% endfor %}
         <td class="tnum muted">{{ r.created_at|gst('%d %b %y %H:%M', false) }}</td>
         <td class="right sticky">
           <div class="actions">

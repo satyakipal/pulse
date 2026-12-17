@@ -181,6 +181,31 @@
       }
     });
     if (body && !body.children.length && add) add.click();
+
+    // Table columns editor
+    var cols = form.querySelector("[data-columns]");
+    var colTpl = form.querySelector("[data-col-template]");
+    var colAdd = form.querySelector("[data-col-add]");
+    if (colAdd) colAdd.addEventListener("click", function () {
+      cols.appendChild(colTpl.content.cloneNode(true));
+      cols.lastElementChild.querySelector("input[name=col_label]").focus();
+    });
+    if (cols) cols.addEventListener("click", function (e) {
+      var row = e.target.closest("[data-col-row]");
+      if (!row) return;
+      if (e.target.matches("[data-col-up]") && row.previousElementSibling) cols.insertBefore(row, row.previousElementSibling);
+      if (e.target.matches("[data-col-down]") && row.nextElementSibling) cols.insertBefore(row.nextElementSibling, row);
+      if (e.target.matches("[data-col-remove]")) {
+        if (row.querySelector("input[name=col_key]").value && !window.confirm("Delete this column? Values already saved in it stay in the database but are no longer shown.")) return;
+        row.remove();
+      }
+    });
+    if (cols) cols.addEventListener("change", function (e) {
+      if (e.target.matches("[data-col-req-toggle]")) {
+        e.target.closest("tr").querySelector("[data-col-req]").value = e.target.checked ? "1" : "0";
+      }
+    });
+    if (cols && !cols.children.length && colAdd) colAdd.click();
   });
 })();
 
@@ -270,4 +295,63 @@
       window.location = url.toString();
     });
   });
+})();
+
+/* Table fields: add and delete rows; numbers stay in order. */
+(function () {
+  "use strict";
+  document.querySelectorAll("[data-grid]").forEach(function (grid) {
+    var body = grid.querySelector("[data-grid-body]");
+    var tpl = grid.querySelector("[data-grid-template]");
+    var next = parseInt(grid.getAttribute("data-next") || "0", 10);
+    function renumber() {
+      body.querySelectorAll("[data-grid-num]").forEach(function (el, i) { el.textContent = i + 1; });
+    }
+    var add = grid.querySelector("[data-grid-add]");
+    if (add && tpl) add.addEventListener("click", function () {
+      var html = tpl.innerHTML.replace(/__IDX__/g, String(next++));
+      var holder = document.createElement("tbody");
+      holder.innerHTML = html;
+      var row = holder.firstElementChild;
+      body.appendChild(row);
+      renumber();
+      var first = row.querySelector("input:not([type=hidden]), select, textarea");
+      if (first) first.focus();
+    });
+    body.addEventListener("click", function (e) {
+      var del = e.target.closest("[data-grid-del]");
+      if (!del) return;
+      var row = del.closest("[data-grid-row]");
+      var filled = Array.prototype.some.call(row.querySelectorAll("input:not([type=hidden]), select, textarea"), function (el) {
+        return el.type === "checkbox" ? el.checked : el.value.trim() !== "";
+      });
+      if (filled && !window.confirm("Delete this row?")) return;
+      row.remove();
+      renumber();
+    });
+    renumber();
+  });
+})();
+
+/* Side bar: hide or show on click; remembered in this browser. */
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  function sync() {
+    var hidden = root.getAttribute("data-sidebar") === "hidden";
+    document.querySelectorAll("[data-sidebar-toggle]").forEach(function (b) {
+      var text = hidden ? "Show side bar" : "Hide side bar";
+      b.setAttribute("aria-label", text); b.setAttribute("title", text);
+      b.setAttribute("aria-expanded", hidden ? "false" : "true");
+    });
+  }
+  document.querySelectorAll("[data-sidebar-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var hide = root.getAttribute("data-sidebar") !== "hidden";
+      if (hide) root.setAttribute("data-sidebar", "hidden"); else root.removeAttribute("data-sidebar");
+      try { localStorage.setItem("pulse-sidebar", hide ? "hidden" : "shown"); } catch (e) {}
+      sync();
+    });
+  });
+  sync();
 })();

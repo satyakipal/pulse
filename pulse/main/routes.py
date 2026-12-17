@@ -48,6 +48,15 @@ def _user_name(username):
     return (doc or {}).get("display_name") or username
 
 
+def _redisplay(screen, data):
+    """Form values to show again after a failed save (lists come from the parsed data)."""
+    values = request.form.to_dict()
+    for f in ScreenRepository.fields(screen):
+        if f["control"] in ("multiselect", "table"):
+            values[f["key"]] = data.get(f["key"]) or []
+    return values
+
+
 def _menu_or_404(slug):
     menu = MenuRepository(get_db()).by_slug(slug)
     if menu is None or not menu.get("active", True):
@@ -103,7 +112,7 @@ def _create_view(item, parent, screen):
             flash("%s %s saved." % (screen["record_label"], record["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen["slug"],
                                     record_id=str(record["_id"])))
-        values = request.form.to_dict()
+        values = _redisplay(screen, data)
         flash("Fix the highlighted fields and save again.", "error")
     list_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_LIST)
     return render_template("main/form.html", screen=screen, menu=item, parent=parent,
@@ -217,7 +226,7 @@ def record(screen_slug, record_id):
                 AuditRepository(get_db()).log(screen, doc, current_user, "updated", changes)
             flash("%s %s updated." % (screen["record_label"], doc["number"]), "success")
             return redirect(url_for("main.record", screen_slug=screen_slug, record_id=record_id))
-        values = request.form.to_dict()
+        values = _redisplay(screen, data)
         flash("Fix the highlighted fields and save again.", "error")
     return render_template("main/form.html", screen=screen, menu=list_menu, parent=parent,
                            active_menu=list_menu, record=doc, values=values, errors=errors,

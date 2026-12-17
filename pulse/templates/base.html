@@ -12,7 +12,8 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
   <script>
     /* Apply night mode before the page paints, to avoid a flash of the light theme. */
-    try { if (localStorage.getItem("pulse-mode") === "dark") document.documentElement.setAttribute("data-mode", "dark"); } catch (e) {}
+    try { if (localStorage.getItem("pulse-mode") === "dark") document.documentElement.setAttribute("data-mode", "dark");
+          if (localStorage.getItem("pulse-sidebar") === "hidden") document.documentElement.setAttribute("data-sidebar", "hidden"); } catch (e) {}
   </script>
   {% block head %}{% endblock %}
 </head>

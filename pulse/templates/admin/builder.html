@@ -73,7 +73,7 @@
           {% endfor %}
         </div>
         <div class="field-card-foot">
-          <span class="caption">{{ widths[f.width or 'third'] }}{% if f.options %} · {{ f.options|selectattr('active')|list|length }} options{% endif %}{% if f.max_char %} · max {{ f.max_char }}{% endif %}</span>
+          <span class="caption">{{ widths[f.width or 'third'] }}{% if f.options %} · {{ f.options|selectattr('active')|list|length }} options{% endif %}{% if f.columns %} · {{ f.columns|length }} columns{% endif %}{% if f.fit %} · fits in list{% endif %}{% if f.max_char %} · max {{ f.max_char }}{% endif %}</span>
           <div class="row-actions">
             <a class="btn btn-outline btn-sm" href="{{ url_for('admin.field_form', screen_id=screen._id, field_id=f.id) }}">Edit</a>
             {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": "active", "value": "0"}, "Remove", cls="btn btn-ghost btn-sm danger", title="Remove from the form (stored values are kept)") }}

@@ -25,19 +25,39 @@ CONTROLS = {
     "markdown": ("Rich text (Markdown)", ("string",)),
     "dropdown": ("Single-select dropdown", ("string",)),
     "radio": ("Radio buttons", ("string",)),
+    "multiselect": ("Multi-select (checkboxes)", ("list",)),
     "checkbox": ("Checkbox (yes / no)", ("boolean",)),
     "date": ("Date", ("date",)),
     "datetime": ("Date and time", ("datetime",)),
     "file": ("File upload", ("file",)),
     "auto_number": ("Record number (MM-YY-ACRONYM-0001)", ("string",)),
+    "table": ("Table (rows and columns)", ("table",)),
 }
 DATA_TYPES = {
     "string": "String", "integer": "Integer", "decimal": "Decimal", "boolean": "Boolean",
     "date": "Date", "datetime": "Date / timestamp", "file": "File",
+    "list": "List of options", "table": "Table rows",
 }
-OPTION_CONTROLS = ("dropdown", "radio")
+OPTION_CONTROLS = ("dropdown", "radio", "multiselect")
+# Column types for table fields: key -> (label, control, data_type). Every single-field
+# type except file upload and record number, which don't fit inside a table row.
+COLUMN_TYPES = {
+    "text": ("Text", "text", "string"),
+    "integer": ("Whole number", "text", "integer"),
+    "decimal": ("Decimal number", "text", "decimal"),
+    "textarea": ("Multi-line text", "textarea", "string"),
+    "markdown": ("Rich text (Markdown)", "markdown", "string"),
+    "dropdown": ("Single-select dropdown", "dropdown", "string"),
+    "radio": ("Radio buttons", "radio", "string"),
+    "multiselect": ("Multi-select (checkboxes)", "multiselect", "list"),
+    "checkbox": ("Checkbox (yes / no)", "checkbox", "boolean"),
+    "date": ("Date", "date", "date"),
+    "datetime": ("Date and time", "datetime", "datetime"),
+}
+MAX_COLUMNS = 20
 WIDTHS = {"third": "One third", "half": "Half", "two_thirds": "Two thirds", "full": "Full row"}
-DEFAULT_WIDTH = {"textarea": "full", "markdown": "full", "file": "half"}
+DEFAULT_WIDTH = {"textarea": "full", "markdown": "full", "file": "half", "table": "full",
+                 "multiselect": "half"}
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 RESERVED_KEYS = {"_id", "id", "number", "created_at", "updated_at", "created_by", "updated_by"}
@@ -210,7 +230,7 @@ class ScreenRepository:
 
     def set_field_flag(self, screen: dict, field_id: str, flag: str, value: bool,
                        user: str = "") -> None:
-        if flag not in ("active", "required", "show_in_list", "searchable"):
+        if flag not in ("active", "required", "show_in_list", "searchable", "fit"):
             raise SchemaError("Unknown setting.")
         fields = screen["fields"]
         for f in fields:
@@ -258,6 +278,46 @@ def clean_options(labels: List[str], values: List[str], actives: List[str],
         out.append({"value": value, "label": label[:MAX_LABEL], "active": active,
                     "color": color if color in OPTION_COLORS else ""})
     return out
+
+
+def column_type(col: dict) -> str:
+    """The COLUMN_TYPES key of a stored column."""
+    for k, (_, control, data_type) in COLUMN_TYPES.items():
+        if col["control"] == control and col["data_type"] == data_type:
+            return k
+    return "text"
+
+
+def clean_columns(labels: List[str], keys: List[str], types: List[str], options: List[str],
+                  required: List[str]) -> List[dict]:
+    """Build a table field's columns from parallel form lists. Keys are kept for existing
+    columns so stored rows keep their meaning."""
+    out, seen = [], set()
+    for i, label in enumerate(labels):
+        label = (label or "").strip()
+        if not label:
+            continue
+        key = (keys[i] if i < len(keys) else "").strip() or slugify(label, "_", 30)
+        if not re.match(r"^[a-z]", key):
+            key = "c_" + key
+        base, n = key, 2
+        while key in seen:
+            key, n = "%s_%d" % (base, n), n + 1
+        seen.add(key)
+        ctype = types[i] if i < len(types) and types[i] in COLUMN_TYPES else "text"
+        _, control, data_type = COLUMN_TYPES[ctype]
+        col = {"key": key, "label": label[:MAX_LABEL], "control": control, "data_type": data_type,
+               "required": (required[i] if i < len(required) else "0") == "1" and control != "checkbox",
+               "max_char": default_max_char(control) if data_type == "string" else None,
+               "options": []}
+        if control in OPTION_CONTROLS:
+            raw = options[i] if i < len(options) else ""
+            labels_ = [o.strip() for o in raw.split(",") if o.strip()]
+            col["options"] = clean_options(labels_, [], [])
+            if not col["options"]:
+                raise SchemaError("Column %s needs options, separated by commas." % label)
+        out.append(col)
+    return out[:MAX_COLUMNS]
 
 
 def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
@@ -315,8 +375,13 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         "width": width,
         "show_in_list": _bool(values.get("show_in_list")),
         "searchable": _bool(values.get("searchable")) and control != "file",
-        "options": [], "prefix": None, "accept": None, "default": None,
+        "fit": _bool(values.get("fit")),
+        "options": [], "prefix": None, "accept": None, "default": None, "columns": [],
     }
+    if control == "table":
+        field["columns"] = values.get("columns") or []
+        if not field["columns"]:
+            raise SchemaError("Add at least one column to the table.")
 
     if control in OPTION_CONTROLS:
         field["options"] = values.get("options") or []
@@ -331,7 +396,8 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         field["accept"] = ",".join(exts) or None
 
     raw_default = values.get("default")
-    if raw_default not in (None, "") and control not in ("file", "auto_number"):
+    if raw_default not in (None, "") and control not in ("file", "auto_number", "table",
+                                                         "multiselect"):
         from .records import coerce_value  # local import avoids a cycle
 
         value, error = coerce_value(field, str(raw_default))
