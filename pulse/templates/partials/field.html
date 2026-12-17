@@ -1,5 +1,14 @@
 {#- Renders one configured field. Needs: field, value (form string), stored (raw stored value),
     error, disabled, number (record number or preview), download_url -#}
+{%- macro user_select(name, value, disabled, fid, label, placeholder="") -%}
+  {%- set people = user_choices() -%}
+  <select class="input select {{ 'input-sm' if not fid else '' }}" {% if fid %}id="{{ fid }}"{% endif %} name="{{ name }}" aria-label="{{ label }}" {% if disabled %}disabled{% endif %}>
+    <option value="">{{ placeholder or "Select a user…" }}</option>
+    {% for u, n in people %}<option value="{{ u }}" {% if u == value %}selected{% endif %}>{{ n }}{% if n != u %} ({{ u }}){% endif %}</option>{% endfor %}
+    {% if value and value not in people|map(attribute=0)|list %}<option value="{{ value }}" selected>{{ value }} (disabled)</option>{% endif %}
+  </select>
+{%- endmacro -%}
+
 {%- macro cell_input(col, name, value, disabled) -%}
   {%- if col.control == "text" -%}
     <input class="input input-sm" name="{{ name }}" value="{{ value }}" aria-label="{{ col.label }}"
@@ -12,6 +21,8 @@
       <option value="">Select…</option>
       {% for o in col.options if o.active or o.value == value %}<option value="{{ o.value }}" {% if o.value == value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
     </select>
+  {%- elif col.control == "user" -%}
+    {{ user_select(name, value, disabled, "", col.label) }}
   {%- elif col.control == "multiselect" -%}
     {% set picked = value if value is iterable and value is not string else [] %}
     <div class="multi-cell">
@@ -107,6 +118,8 @@
       <label class="radio"><input type="radio" name="{{ f.key }}" value="{{ o.value }}" {% if o.value == value %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ o.label }}</span></label>
       {% endfor %}
     </div>
+  {%- elif f.control == "user" -%}
+    {{ user_select(f.key, value, disabled, fid, f.label, f.placeholder) }}
   {%- elif f.control == "multiselect" -%}
     {% set picked = value if value is iterable and value is not string else [] %}
     <div class="multi-group" role="group" aria-label="{{ f.label }}">

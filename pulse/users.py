@@ -182,6 +182,12 @@ class UserRepository:
             changes["session_stamp"] = str(ObjectId())  # sign the user out everywhere
         self.col.update_one({"_id": user.doc["_id"]}, {"$set": changes})
 
+    def set_menu_access(self, user: User, access: dict, acting: User) -> None:
+        """Per-parent-menu access: {"<menu id>": "none" | "view" | "edit"}; missing = by role."""
+        self.col.update_one({"_id": user.doc["_id"]}, {"$set": {
+            "menu_access": access, "updated_at": utcnow(), "updated_by": acting.username}})
+        user.doc["menu_access"] = access
+
     def admin_reset_password(self, user: User, password: str) -> None:
         error = validate_password(password)
         if error:

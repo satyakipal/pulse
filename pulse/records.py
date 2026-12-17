@@ -14,12 +14,41 @@ from .util import new_id, oid, utcnow
 PAGE_SIZE = 25
 
 
+def user_directory() -> Dict[str, dict]:
+    """username -> {name, active} for every portal user, cached for the request."""
+    try:
+        from flask import g
+
+        from .db import get_db
+
+        if "pulse_users" not in g:
+            g.pulse_users = {u["username"]: {"name": u.get("display_name") or u["username"],
+                                             "active": u.get("active", True)}
+                             for u in get_db().users.find({}, {"username": 1, "display_name": 1,
+                                                                "active": 1})}
+        return g.pulse_users
+    except RuntimeError:  # outside a Flask app or request
+        return {}
+
+
+def user_choices() -> List[Tuple[str, str]]:
+    """Active users as (username, display name), sorted by name."""
+    users = user_directory()
+    return sorted(((u, d["name"]) for u, d in users.items() if d["active"]),
+                  key=lambda x: x[1].lower())
+
+
 def coerce_value(field: dict, raw: str) -> Tuple[object, Optional[str]]:
     """Convert a submitted string to the field's data type. Returns (value, error)."""
     raw = (raw or "").strip() if field["control"] not in ("textarea", "markdown") else (raw or "")
     dt, control = field["data_type"], field["control"]
     if raw == "" or (raw.strip() == "" and control in ("textarea", "markdown")):
         return None, None
+    if control == "user":
+        user = user_directory().get(raw)
+        if not user or not user["active"]:
+            return None, "Choose a user from the list."
+        return raw, None
     if control in OPTION_CONTROLS:
         valid = {o["value"] for o in field.get("options", [])}
         if raw not in valid:
@@ -145,6 +174,9 @@ def display_value(field: dict, value) -> str:
     if field["control"] == "multiselect" or isinstance(value, list) and field["control"] in OPTION_CONTROLS:
         return ", ".join(display_value(dict(field, control="dropdown"), v)
                          for v in (value if isinstance(value, list) else [value]))
+    if field["control"] == "user":
+        user = user_directory().get(value)
+        return (user["name"] + ("" if user["active"] else " (disabled)")) if user else str(value)
     if field["control"] == "table":
         rows = table_rows(field, value)
         return "; ".join(" · ".join(v for v in r if v) for r in rows)
@@ -286,6 +318,9 @@ class RecordRepository:
                     data[key] = rows
                 continue
             raw = form.get(key, "")
+            if control == "user" and raw and raw == current.get(key):
+                data[key] = raw  # keep a user who was disabled later
+                continue
             if control in OPTION_CONTROLS and raw and raw == current.get(key):
                 data[key] = raw  # keep a value whose option was retired later
                 continue
@@ -391,8 +426,8 @@ class RecordRepository:
 
     def owned(self, username: str, since: Optional[datetime] = None,
               until: Optional[datetime] = None, statuses: Optional[List[Dict]] = None,
-              screen_id=None, page: int = 1, page_size: Optional[int] = PAGE_SIZE
-              ) -> Tuple[List[dict], int]:
+              screen_id=None, page: int = 1, page_size: Optional[int] = PAGE_SIZE,
+              screen_ids: Optional[List] = None) -> Tuple[List[dict], int]:
         """Records owned by a user, across screens, newest first.
 
         statuses: [{"data.<key>": value}, ...] alternatives (status keys differ by screen).
@@ -409,6 +444,8 @@ class RecordRepository:
             clauses.append({"$or": statuses})
         if screen_id is not None:
             clauses.append({"screen_id": screen_id})
+        if screen_ids is not None:
+            clauses.append({"screen_id": {"$in": list(screen_ids)}})
         query = {"$and": clauses}
         total = self.col.count_documents(query)
         cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
@@ -436,6 +473,11 @@ class RecordRepository:
                         ors.append({"screen_id": screen["_id"], "data.%s" % f["key"]: {"$in": hits}})
                 elif f["control"] == "file":
                     ors.append({"data.%s.stored_name" % f["key"]: pattern})
+                elif f["control"] == "user":
+                    hits = [u for u, d in user_directory().items()
+                            if q.lower() in u.lower() or q.lower() in d["name"].lower()]
+                    if hits:
+                        ors.append({"data.%s" % f["key"]: {"$in": hits}})
                 elif f["control"] == "table":
                     for c in f.get("columns", []):
                         if c["data_type"] == "string" and c["control"] not in OPTION_CONTROLS:
@@ -443,7 +485,8 @@ class RecordRepository:
                 elif f["data_type"] == "string" or f["control"] == "auto_number":
                     keys.add(f["key"])
         ors.extend({"data.%s" % k: pattern} for k in sorted(keys))
-        query = {"deleted": {"$ne": True}, "$or": ors}
+        query = {"deleted": {"$ne": True}, "$or": ors,
+                 "screen_id": {"$in": [sc["_id"] for sc in screens]}}
         total = self.col.count_documents(query)
         cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
         if page_size:
@@ -512,6 +555,11 @@ class RecordRepository:
                 if f.get("searchable") and f["data_type"] == "string" \
                         and f["control"] not in OPTION_CONTROLS:
                     ors.append({"data.%s" % f["key"]: pattern})
+                if f.get("searchable") and f["control"] == "user":
+                    hits = [u for u, d in user_directory().items()
+                            if q.lower() in u.lower() or q.lower() in d["name"].lower()]
+                    if hits:
+                        ors.append({"data.%s" % f["key"]: {"$in": hits}})
                 if f.get("searchable") and f["control"] == "table":
                     for c in f.get("columns", []):
                         if c["data_type"] == "string" and c["control"] not in OPTION_CONTROLS:

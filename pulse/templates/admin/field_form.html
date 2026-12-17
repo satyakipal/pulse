@@ -32,7 +32,7 @@
 
     <div class="field" data-show-for="text textarea markdown"><label for="max_char">Max characters</label>
       <input class="input" id="max_char" name="max_char" value="{{ values.max_char or '' }}" inputmode="numeric" placeholder="255"></div>
-    <div class="field" data-hide-for="file auto_number table multiselect"><label for="default">Default value</label>
+    <div class="field" data-hide-for="file auto_number table multiselect user"><label for="default">Default value</label>
       <input class="input" id="default" name="default" value="{{ values.default if values.default is not none else '' }}" placeholder="Pre-filled on new records"><span class="caption" data-show-for="dropdown radio">Use the option's value, e.g. p1.</span></div>
 
     <div class="field" data-hide-for="file checkbox auto_number table multiselect radio"><label for="placeholder">Placeholder</label>

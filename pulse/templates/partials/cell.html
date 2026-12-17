@@ -15,8 +15,10 @@
   <td class="{{ 'fit' if fit else '' }}">{% for v in values %}<span class="chip {{ chip_class(c, v) }}">{{ display_value(dict(c, control='dropdown'), v) }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
 {%- else -%}
   {%- set v = display_value(c, raw) -%}
-  {%- if fit -%}<td class="fit">{% if v %}<div class="fit-box">{{ v }}</div>{% endif %}</td>
-  {%- else -%}<td {% if c.control in ("text", "textarea", "markdown") and c.data_type == "string" %}class="wrap"{% endif %}>{{ v|truncate(60) }}</td>
+  {#- Short values keep the column as narrow as its content; only long text wraps, at a common width. -#}
+  {%- set long = v|length > 40 -%}
+  {%- if fit -%}<td class="fit">{% if v %}<div class="{{ 'fit-box' if long else 'fit-short' }}">{{ v }}</div>{% endif %}</td>
+  {%- else -%}<td {% if long %}class="wrap"{% endif %}>{{ v|truncate(60) }}</td>
   {%- endif -%}
 {%- endif -%}
 {%- endmacro -%}

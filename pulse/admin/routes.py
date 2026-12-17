@@ -311,6 +311,14 @@ def user_edit(user_id):
             if request.form.get("action") == "reset_password":
                 repo.admin_reset_password(user, request.form.get("password"))
                 flash("Password reset. %s must change it at next sign-in." % user.username, "success")
+            elif request.form.get("action") == "menu_access":
+                from ..perms import clean_access
+
+                parents = MenuRepository(get_db()).parents()
+                repo.set_menu_access(user, clean_access(request.form, [m["_id"] for m in parents]),
+                                     current_user)
+                flash("Menu access for %s saved." % user.username, "success")
+                return redirect(url_for("admin.user_edit", user_id=user_id))
             else:
                 repo.admin_update(user, request.form.get("display_name"), request.form.get("role"),
                                   request.form.get("active") == "1", acting=current_user)
@@ -318,5 +326,33 @@ def user_edit(user_id):
             return redirect(url_for("admin.users"))
         except UserError as exc:
             flash(str(exc), "error")
+    from ..perms import LEVEL_LABELS
+
     return render_template("admin/user_edit.html", user=user, role_labels=ROLE_LABELS,
+                           parents=MenuRepository(get_db()).parents(), level_labels=LEVEL_LABELS,
                            admin_section="users", page_title="Edit %s" % user.username)
+
+
+@bp.route("/access", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def menu_access():
+    """Matrix of users x parent menus: No access / View only / View and edit / By role."""
+    from ..perms import LEVEL_LABELS, clean_access
+    from ..rbac import ROLE_LABELS, SUPER_ADMIN as SA
+    from ..users import User, UserRepository
+
+    repo = UserRepository(get_db())
+    parents = MenuRepository(get_db()).parents()
+    users = [u for u in repo.all() if u.role != SA]
+    if request.method == "POST":
+        for u in users:
+            prefixed = {k[len(u.id) + 1:]: v for k, v in request.form.items()
+                        if k.startswith(u.id + ":")}
+            access = clean_access(prefixed, [m["_id"] for m in parents])
+            if access != (u.doc.get("menu_access") or {}):
+                repo.set_menu_access(u, access, current_user)
+        flash("Menu access saved.", "success")
+        return redirect(url_for("admin.menu_access"))
+    return render_template("admin/access.html", users=users, parents=parents,
+                           level_labels=LEVEL_LABELS, role_labels=ROLE_LABELS,
+                           admin_section="access", page_title="Menu access")

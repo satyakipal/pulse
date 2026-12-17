@@ -439,3 +439,16 @@ html[data-sidebar="hidden"] .sidebar-toggle [data-chev] { transform: rotate(180d
 .table th.sticky { z-index: 2; }
 [data-mode="dark"] .table td.sticky { background: #1a1d35; }
 .mini-table th { white-space: nowrap; }
+/* Even column spacing: columns size to their content; long text wraps at a common width. */
+.table td.wrap { min-width: 0; max-width: 340px; }
+.table th, .table th.fit { white-space: normal; max-width: 140px; }
+.table td.fit .fit-box { min-width: 200px; max-width: 340px; }
+.table td.fit { min-width: 0; }
+.table td.wrap { min-width: 200px; max-width: 320px; }
+.table td.fit .fit-box { min-width: 220px; max-width: 340px; }
+.table td.fit .fit-short { white-space: nowrap; }
+.table td.fit .fit-box-wide { min-width: 360px; max-width: 520px; }
+.access-table select { min-width: 150px; }
+.access-table select.access-none { color: var(--chip-red-fg); background-color: var(--chip-red-bg); }
+.access-table select.access-view { color: var(--chip-indigo-fg); background-color: var(--chip-indigo-bg); }
+.access-table select.access-edit { color: var(--chip-green-fg); background-color: var(--chip-green-bg); }

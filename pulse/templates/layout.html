@@ -44,6 +44,7 @@
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'menus' %}active{% endif %}" href="{{ url_for('admin.menus') }}"><span class="nav-emoji">🧭</span><span class="nav-text">Menus</span></a>
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'screens' %}active{% endif %}" href="{{ url_for('admin.screens') }}"><span class="nav-emoji">🧩</span><span class="nav-text">Screens &amp; fields</span></a>
             <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'users' %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">👥</span><span class="nav-text">Users &amp; access</span></a>
+            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'access' %}active{% endif %}" href="{{ url_for('admin.menu_access') }}"><span class="nav-emoji">🔐</span><span class="nav-text">Menu access</span></a>
           </div>
         </details>
       {% endif %}

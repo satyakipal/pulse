@@ -136,6 +136,16 @@ delete rows, and empty rows are dropped on save. Any field can enable *Fit data
 in table space*, so the list shows its full value (tables as a mini table) and
 rows grow to fit.
 
+**User fields**: the *User (people in the portal)* input is a dropdown of
+active users (also available as a table column). Searchable user fields become
+list filters, and search matches the person's name or username.
+
+**Menu access**: *Portal Management → Menu access* sets, for each user and
+parent menu, No access, View only, View and edit, or By role (the default:
+Viewers view, Editors edit). It covers the menu's sub menus, their records,
+search, My records, the Audit Trail and notifications. Super Admins always have
+full access. The same settings are on each user's edit page.
+
 ## Notifications and Audit Trail
 
 Every create, edit and delete of a record is written to the `audit` collection

@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Who can see and change each menu. Access to a parent menu covers its sub menus and the records in them. Super Admins always have full access.</p>{% endblock %}
+{% block content %}
+<form class="card table-card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if parents and users %}
+  <div class="table-wrap">
+  <table class="table access-table">
+    <thead><tr><th>User</th><th>Role</th>{% for m in parents %}<th>{{ m.emoji }} {{ m.name }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}</div></td>
+        <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span></td>
+        {% for m in parents %}
+        {% set cur = (u.doc.menu_access or {}).get(m._id|string, "") %}
+        <td><select class="input select input-sm access-{{ cur or 'role' }}" name="{{ u.id }}:access_{{ m._id }}" aria-label="{{ u.username }} access to {{ m.name }}">
+          {% for k, label in level_labels.items() %}<option value="{{ k }}" {% if cur == k %}selected{% endif %}>{% if k == "" %}By role ({{ "edit" if u.role == "editor" else "view" }}){% else %}{{ label }}{% endif %}</option>{% endfor %}
+        </select></td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="pager"><span class="caption muted">Changes apply at each user's next page load.</span><button class="btn btn-primary" type="submit">Save menu access</button></div>
+  {% else %}
+  <div class="empty-state"><h2>Nothing to set yet</h2><p class="muted">Add parent menus and non-admin users first.</p></div>
+  {% endif %}
+</form>
+{% endblock %}

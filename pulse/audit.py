@@ -60,6 +60,19 @@ def describe_changes(screen: dict, before: Dict, after: Dict) -> List[dict]:
     return out
 
 
+def _can_see(user_doc: dict, db, record: dict) -> bool:
+    """Notify only users who can view the record under menu access rules."""
+    if not user_doc.get("menu_access"):
+        return True  # by role: every active user can view
+    try:
+        from .perms import NONE, record_level
+        from .users import User
+
+        return record_level(User(user_doc), db, record) != NONE
+    except RuntimeError:  # outside a request: fall back to notifying
+        return True
+
+
 class AuditRepository:
     def __init__(self, db):
         self.db = db
@@ -86,8 +99,8 @@ class AuditRepository:
             "changes": changes or [],
         }
         entry["_id"] = self.db.audit.insert_one(entry).inserted_id
-        recipients = self.db.users.find({"active": True, "username": {"$ne": user.username}},
-                                        {"_id": 1})
+        recipients = list(self.db.users.find({"active": True, "username": {"$ne": user.username}}))
+        recipients = [u for u in recipients if _can_see(u, self.db, record)]
         docs = [{"user_id": u["_id"], "audit_id": entry["_id"], "record_id": record["_id"],
                  "number": entry["number"], "at": now, "read": False} for u in recipients]
         if docs:
@@ -98,7 +111,8 @@ class AuditRepository:
     def search(self, date_from: Optional[datetime] = None, date_to: Optional[datetime] = None,
                q: str = "", username: str = "", action: str = "", page: int = 1,
                page_size: Optional[int] = PAGE_SIZE, since: Optional[datetime] = None,
-               until: Optional[datetime] = None) -> Tuple[List[dict], int]:
+               until: Optional[datetime] = None, exclude_screens: Optional[List] = None
+               ) -> Tuple[List[dict], int]:
         """Audit entries, newest first. date_from/date_to are GST calendar days; since/until
         are exact UTC instants (exports). page_size=None returns every match."""
         query: Dict = {}
@@ -116,6 +130,8 @@ class AuditRepository:
                 query["at"]["$gte"] = local_day_start_utc(date_from)
             if date_to:
                 query["at"]["$lt"] = local_day_start_utc(date_to + timedelta(days=1))
+        if exclude_screens:
+            query["screen_id"] = {"$nin": list(exclude_screens)}
         if username:
             query["username"] = username
         if action in ACTION_LABELS:

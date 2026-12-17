@@ -26,6 +26,7 @@ CONTROLS = {
     "dropdown": ("Single-select dropdown", ("string",)),
     "radio": ("Radio buttons", ("string",)),
     "multiselect": ("Multi-select (checkboxes)", ("list",)),
+    "user": ("User (people in the portal)", ("user",)),
     "checkbox": ("Checkbox (yes / no)", ("boolean",)),
     "date": ("Date", ("date",)),
     "datetime": ("Date and time", ("datetime",)),
@@ -36,7 +37,7 @@ CONTROLS = {
 DATA_TYPES = {
     "string": "String", "integer": "Integer", "decimal": "Decimal", "boolean": "Boolean",
     "date": "Date", "datetime": "Date / timestamp", "file": "File",
-    "list": "List of options", "table": "Table rows",
+    "list": "List of options", "table": "Table rows", "user": "User",
 }
 OPTION_CONTROLS = ("dropdown", "radio", "multiselect")
 # Column types for table fields: key -> (label, control, data_type). Every single-field
@@ -50,6 +51,7 @@ COLUMN_TYPES = {
     "dropdown": ("Single-select dropdown", "dropdown", "string"),
     "radio": ("Radio buttons", "radio", "string"),
     "multiselect": ("Multi-select (checkboxes)", "multiselect", "list"),
+    "user": ("User", "user", "user"),
     "checkbox": ("Checkbox (yes / no)", "checkbox", "boolean"),
     "date": ("Date", "date", "date"),
     "datetime": ("Date and time", "datetime", "datetime"),
@@ -397,7 +399,7 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
 
     raw_default = values.get("default")
     if raw_default not in (None, "") and control not in ("file", "auto_number", "table",
-                                                         "multiselect"):
+                                                         "multiselect", "user"):
         from .records import coerce_value  # local import avoids a cycle
 
         value, error = coerce_value(field, str(raw_default))

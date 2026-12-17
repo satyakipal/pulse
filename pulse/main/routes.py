@@ -12,7 +12,8 @@ from .. import timefmt
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
 from ..paging import RANGES, page_args, paginate, parse_range
-from ..rbac import EDITOR, VIEWER, can_edit, role_required
+from ..perms import EDIT, NONE, VIEW, hidden_screens, menu_level, record_level
+from ..rbac import VIEWER, role_required
 from ..records import RecordRepository
 from ..screens import OPTION_CONTROLS, ScreenRepository
 from ..util import utcnow
@@ -29,6 +30,17 @@ PERIODS = {  # list date filter: key -> (label, days back; 0 = no limit)
 
 def _records() -> RecordRepository:
     return RecordRepository(get_db(), current_app.config["UPLOAD_PATH"])
+
+
+def _visible_screens():
+    screens = ScreenRepository(get_db()).all()
+    hidden = hidden_screens(current_user, get_db(), [sc["_id"] for sc in screens])
+    return [sc for sc in screens if sc["_id"] not in hidden]
+
+
+def _hidden_screen_ids():
+    return list(hidden_screens(current_user, get_db(),
+                               [sc["_id"] for sc in ScreenRepository(get_db()).all()]))
 
 
 def _owner_choices():
@@ -67,7 +79,12 @@ def _menu_or_404(slug):
 @bp.route("/")
 @role_required(VIEWER)
 def home():
-    tree = MenuRepository(get_db()).tree()
+    tree = []
+    for node in MenuRepository(get_db()).tree():
+        level = menu_level(current_user, node["menu"]["_id"])
+        if level != NONE:
+            tree.append({"menu": node["menu"], "children": [
+                c for c in node["children"] if level == EDIT or c.get("view") != VIEW_CREATE]})
     return render_template("main/home.html", tree=tree, page_title="Home")
 
 
@@ -77,12 +94,18 @@ def menu(slug):
     menus = MenuRepository(get_db())
     item = _menu_or_404(slug)
     if item.get("parent_id") is None:
-        children = [c for c in menus.children(item["_id"]) if c.get("active", True)]
+        level = menu_level(current_user, item["_id"])
+        if level == NONE:
+            abort(403)
+        children = [c for c in menus.children(item["_id"]) if c.get("active", True)
+                    and (level == EDIT or c.get("view") != VIEW_CREATE)]
         return render_template("main/parent.html", menu=item, children=children,
                                active_menu=item, page_title=item["name"])
     parent = menus.get(item["parent_id"])
     if parent is None or not parent.get("active", True):
         abort(404)
+    if menu_level(current_user, parent["_id"]) == NONE:
+        abort(403)
     screen = ScreenRepository(get_db()).get(item.get("screen_id")) if item.get("screen_id") else None
     if item["view"] == VIEW_CREATE and screen:
         return _create_view(item, parent, screen)
@@ -93,7 +116,7 @@ def menu(slug):
 
 
 def _create_view(item, parent, screen):
-    if not can_edit(current_user):
+    if menu_level(current_user, parent["_id"]) < EDIT:
         abort(403)
     records = _records()
     values, errors = {}, {}
@@ -125,8 +148,7 @@ def _create_view(item, parent, screen):
 
 def _list_view(item, parent, screen):
     columns = ScreenRepository(get_db()).list_columns(screen)
-    filter_fields = [f for f in ScreenRepository.fields(screen)
-                     if f.get("searchable") and f["control"] in OPTION_CONTROLS]
+    filter_fields = _filter_fields(screen)
     filters = {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
     q = request.args.get("q", "")
     page, per_page = page_args()
@@ -137,7 +159,7 @@ def _list_view(item, parent, screen):
     records = _records()
     rows, total = records.search(screen, q, filters, page, since=since, page_size=per_page)
     hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
-                   if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file",)][:2]
+                   if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file", "user", "table")][:2]
     search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
     create_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_CREATE)
     return render_template("main/list.html", screen=screen, menu=item, parent=parent,
@@ -145,12 +167,28 @@ def _list_view(item, parent, screen):
                            q=q, filters=filters, filter_fields=filter_fields, page=page,
                            period=period, periods=PERIODS, search_hint=search_hint,
                            page_size=per_page, create_menu=create_menu, ranges=RANGES,
+                           can_edit=menu_level(current_user, parent["_id"]) >= EDIT,
                            pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
 
 
+def _filter_fields(screen):
+    """Searchable dropdown-like fields shown as list filters; user fields list the users."""
+    from ..records import user_choices
+
+    out = []
+    for f in ScreenRepository.fields(screen):
+        if not f.get("searchable"):
+            continue
+        if f["control"] in OPTION_CONTROLS:
+            out.append(f)
+        elif f["control"] == "user":
+            out.append(dict(f, options=[{"value": u, "label": n, "active": True}
+                                        for u, n in user_choices()]))
+    return out
+
+
 def _list_filters(screen):
-    filter_fields = [f for f in ScreenRepository.fields(screen)
-                     if f.get("searchable") and f["control"] in OPTION_CONTROLS]
+    filter_fields = _filter_fields(screen)
     return {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
 
 
@@ -164,6 +202,8 @@ def export_list(slug):
     screen = ScreenRepository(get_db()).get(item.get("screen_id")) if item.get("screen_id") else None
     if item.get("parent_id") is None or item.get("view") != VIEW_LIST or screen is None:
         abort(404)
+    if menu_level(current_user, item["parent_id"]) == NONE:
+        abort(403)
     try:
         since, until, label = parse_range(request.args)
     except ValueError as exc:
@@ -207,11 +247,14 @@ def record(screen_slug, record_id):
     menus = MenuRepository(get_db())
     list_menu = menus.for_screen(screen["_id"], VIEW_LIST)
     parent = menus.get(list_menu["parent_id"]) if list_menu else None
+    level = record_level(current_user, get_db(), doc)
+    if level == NONE:
+        abort(403)
     values, errors = {}, {}
     if request.method == "GET":
         AuditRepository(get_db()).mark_record_read(current_user.doc["_id"], doc["_id"])
     if request.method == "POST":
-        if not can_edit(current_user):
+        if level < EDIT:
             abort(403)
         data, errors, uploads = records.validate(screen, request.form, request.files, doc)
         if not errors:
@@ -235,15 +278,18 @@ def record(screen_slug, record_id):
                            record_files=bool(records.files(screen, doc)),
                            pdf_tabs=ScreenRepository.tabs(screen),
                            activity=AuditRepository(get_db()).for_record(doc["_id"])[:20],
-                           mode="edit" if can_edit(current_user) and request.args.get("mode") != "view" else "view",
+                           can_edit=level >= EDIT,
+                           mode="edit" if level >= EDIT and request.args.get("mode") != "view" else "view",
                            page_title="%s %s" % (screen["record_label"], doc["number"]))
 
 
-def _record_or_404(screen_slug, record_id):
+def _record_or_404(screen_slug, record_id, need=VIEW):
     screen = ScreenRepository(get_db()).by_slug(screen_slug)
     doc = _records().get(screen, record_id) if screen else None
     if doc is None:
         abort(404)
+    if record_level(current_user, get_db(), doc) < need:
+        abort(403)
     return screen, doc
 
 
@@ -307,9 +353,9 @@ def report_pdf(screen_slug, record_id):
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/delete", methods=["POST"])
-@role_required(EDITOR)
+@role_required(VIEWER)
 def delete_record(screen_slug, record_id):
-    screen, doc = _record_or_404(screen_slug, record_id)
+    screen, doc = _record_or_404(screen_slug, record_id, need=EDIT)
     _records().delete(doc, current_user)
     AuditRepository(get_db()).log(screen, doc, current_user, "deleted")
     flash("%s %s deleted." % (screen["record_label"], doc["number"]), "success")
@@ -318,9 +364,9 @@ def delete_record(screen_slug, record_id):
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/comment", methods=["POST"])
-@role_required(EDITOR)
+@role_required(VIEWER)
 def add_comment(screen_slug, record_id):
-    screen, doc = _record_or_404(screen_slug, record_id)
+    screen, doc = _record_or_404(screen_slug, record_id, need=EDIT)
     if _add_comment(screen, doc, _records()):
         flash("Comment added to %s." % doc["number"], "success")
     else:
@@ -408,7 +454,8 @@ def audit_trail():
     action = request.args.get("action", "")
     page, per_page = page_args()
     rows, total = AuditRepository(get_db()).search(date_from, date_to, q, username, action, page,
-                                                   page_size=per_page)
+                                                   page_size=per_page,
+                                                   exclude_screens=_hidden_screen_ids())
     users = sorted(get_db().audit.distinct("username"))
     return render_template("main/audit.html", rows=rows, total=total, page=page,
                            page_size=per_page, ranges=RANGES, q=q, user=username, action=action,
@@ -430,7 +477,7 @@ def export_audit():
     query = AuditRepository(get_db())
     rows, _ = query.search(None, None, request.args.get("q", ""), request.args.get("user", ""),
                            request.args.get("action", ""), page_size=None,
-                           since=since, until=until)
+                           since=since, until=until, exclude_screens=_hidden_screen_ids())
     data = audit_xlsx(rows, label, current_user.display_name,
                       current_app.config["PULSE"]["app"]["name"])
     stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
@@ -469,7 +516,7 @@ def global_search():
     from ..audit import record_title
 
     q = (request.args.get("q") or "").strip()
-    screens = ScreenRepository(get_db()).all()
+    screens = _visible_screens()
     by_id = {sc["_id"]: sc for sc in screens}
     page, per_page = page_args()
     rows, total = _records().global_search(screens, q, page, per_page)
@@ -557,12 +604,13 @@ def _status_options(screens):
 @bp.route("/my")
 @role_required(VIEWER)
 def my_records():
-    screens = ScreenRepository(get_db()).all()
+    screens = _visible_screens()
     by_id = {sc["_id"]: sc for sc in screens}
     screen, statuses, since, until = _my_query(screens)
     page, per_page = page_args()
     rows, total = _records().owned(current_user.username, since, until, statuses,
-                                   screen["_id"] if screen else None, page, per_page)
+                                   screen["_id"] if screen else None, page, per_page,
+                                   screen_ids=[sc["_id"] for sc in screens])
     from ..audit import record_title
 
     results = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
@@ -579,7 +627,7 @@ def my_records():
 def export_my_records():
     from ..exports import owned_xlsx
 
-    screens = ScreenRepository(get_db()).all()
+    screens = _visible_screens()
     by_id = {sc["_id"]: sc for sc in screens}
     screen, statuses, since, until = _my_query(screens)
     try:
@@ -590,7 +638,8 @@ def export_my_records():
     if r_since or r_until:
         since, until = r_since or since, r_until or until
     rows, _ = _records().owned(current_user.username, since, until, statuses,
-                               screen["_id"] if screen else None, page_size=None)
+                               screen["_id"] if screen else None, page_size=None,
+                               screen_ids=[sc["_id"] for sc in screens])
     from ..audit import record_title
 
     items = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),

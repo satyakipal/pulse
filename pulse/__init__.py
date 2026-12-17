@@ -120,9 +120,13 @@ def _register_template_helpers(app: Flask) -> None:
     def inject():
         nav_tree, nav_counts = [], {}
         if current_user.is_authenticated:
-            editor = can_edit(current_user)
+            from .perms import EDIT, NONE, menu_level
+
             for node in MenuRepository(get_db()).tree():
-                kids = [c for c in node["children"] if editor or c.get("view") != VIEW_CREATE]
+                level = menu_level(current_user, node["menu"]["_id"])
+                if level == NONE:
+                    continue
+                kids = [c for c in node["children"] if level == EDIT or c.get("view") != VIEW_CREATE]
                 nav_tree.append({"menu": node["menu"], "children": kids})
                 for c in kids:
                     if c.get("view") == "list" and c.get("screen_id"):
@@ -148,7 +152,8 @@ def _register_template_helpers(app: Flask) -> None:
             "role_labels": ROLE_LABELS,
         }
 
-    from .records import chip_class, display_value, file_suffix, form_value, table_rows
+    from .records import (chip_class, display_value, file_suffix, form_value, table_rows,
+                          user_choices)
     from .screens import COLUMN_TYPES, column_type
     from .screens import ScreenRepository
 
@@ -166,6 +171,7 @@ def _register_template_helpers(app: Flask) -> None:
         field_value=form_value,
         cell_value=lambda col, v: v if isinstance(v, (str, list)) else form_value(col, v),
         table_rows=table_rows,
+        user_choices=user_choices,
         column_types=COLUMN_TYPES,
         column_type=column_type,
         display_value=display_value,

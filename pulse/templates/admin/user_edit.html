@@ -23,4 +23,28 @@
     <button class="btn btn-secondary" type="submit">Reset password</button>
   </form>
 </div>
+{% if user.role != "super_admin" %}
+<form class="card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="menu_access">
+  <h2>Menu access</h2>
+  <p class="muted">Per parent menu, covering its sub menus and their records. <b>By role</b> means {{ user.role_label }} rights ({{ "view and edit" if user.role == "editor" else "view only" }}). <a href="{{ url_for('admin.menu_access') }}">See everyone at once →</a></p>
+  {% if parents %}
+  <table class="table access-table">
+    <thead><tr><th>Menu</th><th>Access</th></tr></thead>
+    <tbody>
+    {% for m in parents %}
+      {% set cur = (user.doc.menu_access or {}).get(m._id|string, "") %}
+      <tr><td>{{ m.emoji }} {{ m.name }}</td>
+        <td><select class="input select input-sm" name="access_{{ m._id }}" aria-label="Access to {{ m.name }}">
+          {% for k, label in level_labels.items() %}<option value="{{ k }}" {% if cur == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="form-buttons"><button class="btn btn-primary" type="submit">Save menu access</button></div>
+  {% else %}<p class="muted">No menus yet.</p>{% endif %}
+</form>
+{% else %}
+<div class="card"><h2>Menu access</h2><p class="muted">Super Admins can view and edit every menu.</p></div>
+{% endif %}
 {% endblock %}
