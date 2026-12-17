@@ -29,6 +29,7 @@
   {% endfor %}
   <button class="btn btn-secondary" type="submit">Search</button>
   {% if q or filters.values()|select|list or period != 'all' %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
+  {{ ui.column_picker("list:" ~ screen._id, colset) }}
   <span class="count tnum">Showing {{ total }} {{ screen.record_label }}{{ "" if total == 1 else "s" }}</span>
 </form>
 {% endblock %}
@@ -36,11 +37,11 @@
 <div class="card table-card">
   {% if rows %}
   <div class="table-wrap">
-  <table class="table">
+  <table class="table" data-cols="list:{{ screen._id }}">
     <thead><tr>
       <th>{{ screen.record_label }} No</th>
-      {% for c in columns if c.control != "auto_number" %}<th {% if c.fit %}class="fit"{% endif %}>{{ c.label }}</th>{% endfor %}
-      <th>Created ({{ tz_label() }})</th>
+      {% for c in columns %}<th class="{{ 'fit' if c.fit else '' }}{{ '' if col_on[c.key] else ' col-off' }}" data-col="{{ c.key }}">{{ c.label }}</th>{% endfor %}
+      <th class="{{ '' if col_on._created else 'col-off' }}" data-col="_created">Created ({{ tz_label() }})</th>
       <th class="right sticky">Actions</th>
     </tr></thead>
     <tbody>
@@ -48,8 +49,8 @@
       {% set href = url_for('main.record', screen_slug=screen.slug, record_id=r._id) %}
       <tr data-href="{{ href }}?mode=view">
         <td class="num"><a class="mono" href="{{ href }}?mode=view">{{ r.number }}</a></td>
-        {% for c in columns if c.control != "auto_number" %}{{ cell(c, r.data.get(c.key)) }}{% endfor %}
-        <td class="tnum muted">{{ r.created_at|gst('%d %b %y %H:%M', false) }}</td>
+        {% for c in columns %}{{ cell(c, r.data.get(c.key), not col_on[c.key]) }}{% endfor %}
+        <td class="tnum muted{{ '' if col_on._created else ' col-off' }}" data-col="_created">{{ r.created_at|gst('%d %b %y %H:%M', false) }}</td>
         <td class="right sticky">
           <div class="actions">
             <a class="act" href="{{ href }}?mode=view" title="View" aria-label="View">{{ icon("view") }}</a>

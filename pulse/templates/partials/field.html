@@ -75,7 +75,7 @@
 <div class="ff ff-{{ 'full' if f.control == 'table' else (f.width or 'third') }} {% if error %}has-error{% endif %} ff-{{ f.control }}">
 {%- if f.control == "table" and f.transpose -%}
   {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
-  <div class="ff-label">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
   <div class="grid-wrap" data-grid-t data-grid-next="{{ rows|length }}">
     <div class="grid-t-scroll">
     <table class="table grid-table grid-table-t">
@@ -101,7 +101,7 @@
   {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
 {%- elif f.control == "table" -%}
   {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
-  <div class="ff-label">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
   <div class="grid-wrap" data-grid data-grid-next="{{ rows|length }}">
     <table class="table grid-table">
       <thead><tr><th class="grid-n">#</th>{% for col in f.columns %}<th>{{ col.label }}{% if col.required %} <span class="req">*</span>{% endif %}</th>{% endfor %}{% if not disabled %}<th class="grid-act"></th>{% endif %}</tr></thead>

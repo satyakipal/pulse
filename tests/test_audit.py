@@ -50,18 +50,18 @@ def test_notifications_reach_other_users_grouped_and_mark_read(seeded, client, a
     viewer = app.test_client()
     login(viewer, "viewer1", "Viewer#2026x")
     html = viewer.get("/m/list-incident").get_data(as_text=True)
-    assert 'class="bell-badge tnum">2<' in html
+    assert 'data-bell-badge>2<' in html
     assert first["number"] in html and "Second incident" in html
     # The editor who did the work isn't notified.
-    assert "bell-badge" not in client.get("/m/list-incident").get_data(as_text=True)
+    assert "data-bell-badge hidden>" in client.get("/m/list-incident").get_data(as_text=True)
 
     # Clicking a notification opens the record and marks that group read.
     resp = viewer.get("/notifications/open/%s" % first["_id"])
     assert resp.status_code == 302 and "mode=view" in resp.headers["Location"]
-    assert 'class="bell-badge tnum">1<' in viewer.get("/m/list-incident").get_data(as_text=True)
+    assert 'data-bell-badge>1<' in viewer.get("/m/list-incident").get_data(as_text=True)
 
     post(viewer, "/notifications/read-all", page="/notifications")
-    assert "bell-badge" not in viewer.get("/m/list-incident").get_data(as_text=True)
+    assert "data-bell-badge hidden>" in viewer.get("/m/list-incident").get_data(as_text=True)
     assert "Second incident" in viewer.get("/notifications").get_data(as_text=True)
 
 
@@ -72,7 +72,7 @@ def test_viewing_record_marks_its_notifications_read(seeded, client, app):
     viewer = app.test_client()
     login(viewer, "viewer1", "Viewer#2026x")
     viewer.get("/s/incident/r/%s?mode=view" % rec["_id"])
-    assert "bell-badge" not in viewer.get("/").get_data(as_text=True)
+    assert "data-bell-badge hidden>" in viewer.get("/").get_data(as_text=True)
 
 
 def test_deleted_record_notification_goes_to_audit_trail(seeded, client, app):

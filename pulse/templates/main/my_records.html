@@ -20,6 +20,7 @@
   <input class="input" type="date" id="cto" name="cto" value="{{ f_to }}">
   <button class="btn btn-secondary" type="submit">Apply</button>
   {% if f_type or f_status or f_from or f_to %}<a class="btn btn-ghost" href="{{ url_for('main.my_records') }}">Clear</a>{% endif %}
+  {{ ui.column_picker("my", colset) }}
   <span class="count tnum">{{ total }} record{{ "" if total == 1 else "s" }}</span>
 </form>
 {% endblock %}
@@ -27,8 +28,8 @@
 <div class="card table-card">
   {% if results %}
   <div class="table-wrap">
-  <table class="table">
-    <thead><tr><th>Record No</th><th>Type</th><th>Title</th><th>Status</th><th>Created ({{ tz_label() }})</th><th>Last updated</th></tr></thead>
+  <table class="table" data-cols="my">
+    <thead><tr><th>Record No</th><th data-col="type">Type</th><th data-col="title">Title</th><th data-col="status">Status</th><th data-col="created">Created ({{ tz_label() }})</th><th data-col="updated">Last updated</th></tr></thead>
     <tbody>
     {% for r in results %}
       {% set href = url_for('main.record', screen_slug=r.screen.slug, record_id=r.rec._id, mode='view') %}

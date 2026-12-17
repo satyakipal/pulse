@@ -188,6 +188,17 @@ class UserRepository:
             "menu_access": access, "updated_at": utcnow(), "updated_by": acting.username}})
         user.doc["menu_access"] = access
 
+    def set_list_columns(self, user: User, table: str, columns: Optional[list]) -> None:
+        """Columns a user chose to show in one list table; None goes back to the default."""
+        path = "list_columns." + table.replace(".", "_").replace("$", "_")
+        if columns is None:
+            self.col.update_one({"_id": user.doc["_id"]}, {"$unset": {path: ""}})
+            user.doc.get("list_columns", {}).pop(table, None)
+        else:
+            cols = [str(c)[:80] for c in columns][:200]
+            self.col.update_one({"_id": user.doc["_id"]}, {"$set": {path: cols}})
+            user.doc.setdefault("list_columns", {})[table] = cols
+
     def admin_reset_password(self, user: User, password: str) -> None:
         error = validate_password(password)
         if error:

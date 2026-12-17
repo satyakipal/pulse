@@ -87,7 +87,7 @@ def audit_xlsx(entries: List[dict], range_label: str, generated_by: str, app_nam
     from .audit import ACTION_LABELS
 
     headers = ["Date (%s)" % timefmt.label(), "User", "Username", "Action", "Record No",
-               "Record", "Screen", "Changes"]
+               "Ref ID", "Ref Type", "Record", "Screen", "Changes"]
     rows = []
     for a in entries:
         changes = "; ".join(
@@ -96,7 +96,7 @@ def audit_xlsx(entries: List[dict], range_label: str, generated_by: str, app_nam
             for c in a.get("changes") or [])
         rows.append([_local(a.get("at")), a.get("user_name", ""), a.get("username", ""),
                      ACTION_LABELS.get(a.get("action"), a.get("action", "")), a.get("number", ""),
-                     a.get("title", ""), a.get("screen_name", ""), changes])
+                     a.get("ref_id", ""), a.get("ref_type", ""), a.get("title", ""), a.get("screen_name", ""), changes])
     meta = ["%s · Audit trail export" % app_name,
             "Time frame: %s · %d entr%s" % (range_label, len(rows), "y" if len(rows) == 1 else "ies"),
             "Generated %s by %s" % (timefmt.fmt(timefmt.now_local()), generated_by)]

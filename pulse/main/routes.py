@@ -147,7 +147,12 @@ def _create_view(item, parent, screen):
 
 
 def _list_view(item, parent, screen):
-    columns = ScreenRepository(get_db()).list_columns(screen)
+    shown = {f["key"] for f in ScreenRepository(get_db()).list_columns(screen)}
+    # Every field can be added to the list; the admin's list columns are shown by default.
+    columns = [f for f in ScreenRepository.fields(screen) if f["control"] != "auto_number"]
+    colset = column_set("list:%s" % screen["_id"],
+                        [(f["key"], f["label"], f["key"] in shown) for f in columns]
+                        + [("_created", "Created", True)])
     filter_fields = _filter_fields(screen)
     filters = {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
     q = request.args.get("q", "")
@@ -163,12 +168,43 @@ def _list_view(item, parent, screen):
     search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
     create_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_CREATE)
     return render_template("main/list.html", screen=screen, menu=item, parent=parent,
-                           active_menu=item, columns=columns, rows=rows, total=total,
+                           active_menu=item, columns=columns, colset=colset,
+                           col_on={c["key"]: c["on"] for c in colset}, rows=rows, total=total,
                            q=q, filters=filters, filter_fields=filter_fields, page=page,
                            period=period, periods=PERIODS, search_hint=search_hint,
                            page_size=per_page, create_menu=create_menu, ranges=RANGES,
                            can_edit=menu_level(current_user, parent["_id"]) >= EDIT,
                            pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
+
+
+# ---------------- Column chooser ----------------
+
+def column_set(table: str, columns):
+    """[{key, label, on}] for a list table: columns are (key, label, shown_by_default).
+    A user's saved choice (users.list_columns[table]) wins over the default."""
+    saved = (current_user.doc.get("list_columns") or {}).get(table)
+    keys = {k for k, _, _ in columns}
+    if saved is not None and not keys.intersection(saved):
+        saved = None  # every saved column is gone: back to the default
+    return [{"key": k, "label": label, "on": (k in saved) if saved is not None else bool(default)}
+            for k, label, default in columns]
+
+
+@bp.route("/prefs/columns", methods=["POST"])
+@role_required(VIEWER)
+def save_columns():
+    """Save the columns shown in one list table (JSON {table, columns} or {table, reset})."""
+    from ..users import UserRepository
+
+    body = request.get_json(silent=True) or {}
+    table = str(body.get("table") or "")[:80]
+    if not table:
+        abort(400)
+    cols = None if body.get("reset") else body.get("columns")
+    if cols is not None and not isinstance(cols, list):
+        abort(400)
+    UserRepository(get_db()).set_list_columns(current_user, table, cols)
+    return jsonify(ok=True)
 
 
 def _filter_fields(screen):
@@ -424,6 +460,22 @@ def open_notification(record_id):
                             mode="view"))
 
 
+@bp.route("/notifications/live")
+@role_required(VIEWER)
+def live_notifications():
+    """Unread count and the bell panel's HTML, polled by the page so new activity shows at once."""
+    audit = AuditRepository(get_db())
+    uid = current_user.doc["_id"]
+    count = audit.unread_count(uid)
+    nxt = request.args.get("next", "")
+    html = current_app.jinja_env.get_template("partials/notif_panel.html").render(
+        notice_count=count, notice_groups=audit.recent_groups(uid, limit=25), request=request,
+        next_path=nxt if nxt.startswith("/") and not nxt.startswith("//") else "")
+    resp = jsonify(count=count, html=html)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @bp.route("/notifications/read-all", methods=["POST"])
 @role_required(VIEWER)
 def read_all_notifications():
@@ -460,7 +512,9 @@ def audit_trail():
                                                    page_size=per_page,
                                                    exclude_screens=_hidden_screen_ids())
     users = sorted(get_db().audit.distinct("username"))
-    return render_template("main/audit.html", rows=rows, total=total, page=page,
+    colset = column_set("audit", [("user", "User", True), ("record", "Record", True),
+                                  ("action", "Action", True), ("details", "Details", True)])
+    return render_template("main/audit.html", colset=colset, rows=rows, total=total, page=page,
                            page_size=per_page, ranges=RANGES, q=q, user=username, action=action,
                            date_from=request.args.get("from", ""),
                            date_to=request.args.get("to", ""), users=users,
@@ -536,7 +590,10 @@ def global_search():
         results.append({"rec": r, "screen": sc, "title": record_title(sc, r),
                         "status": _status_of(sc, r), "matched": _matched_in(sc, r, q),
                         "owner": _user_name(_records().owner_of(r))})
-    return render_template("main/search.html", q=q, results=results, total=total, page=page,
+    colset = column_set("search", [("type", "Type", True), ("title", "Title", True),
+                                   ("status", "Status", True), ("owner", "Owner", True),
+                                   ("matched", "Matched in", True), ("created", "Created", True)])
+    return render_template("main/search.html", colset=colset, q=q, results=results, total=total, page=page,
                            page_size=per_page, page_title="Search")
 
 
@@ -618,7 +675,10 @@ def my_records():
 
     results = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
                 "status": _status_of(by_id[r["screen_id"]], r)} for r in rows if r["screen_id"] in by_id]
-    return render_template("main/my_records.html", results=results, total=total, page=page,
+    colset = column_set("my", [("type", "Type", True), ("title", "Title", True),
+                               ("status", "Status", True), ("created", "Created", True),
+                               ("updated", "Last updated", True)])
+    return render_template("main/my_records.html", colset=colset, results=results, total=total, page=page,
                            page_size=per_page, screens=screens, status_options=_status_options(screens),
                            f_type=request.args.get("type", ""), f_status=request.args.get("status", ""),
                            f_from=request.args.get("cfrom", ""), f_to=request.args.get("cto", ""),

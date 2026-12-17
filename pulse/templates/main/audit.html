@@ -7,7 +7,7 @@
 <form class="filter-strip audit-filters" method="get">
   <div class="search">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-    <input class="input" type="search" name="q" value="{{ q }}" placeholder="Search number, title, user or field" aria-label="Search">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="Search number, ref ID, title, user or field" aria-label="Search">
   </div>
   <label class="caption" for="from">From</label>
   <input class="input" type="date" id="from" name="from" value="{{ date_from }}">
@@ -23,6 +23,7 @@
   </select>
   <button class="btn btn-secondary" type="submit">Search</button>
   {% if q or date_from or date_to or user or action %}<a class="btn btn-ghost" href="{{ url_for('main.audit_trail') }}">Clear</a>{% endif %}
+  {{ ui.column_picker("audit", colset) }}
   <span class="count tnum">{{ total }} entr{{ "y" if total == 1 else "ies" }}</span>
 </form>
 {% endblock %}
@@ -30,15 +31,19 @@
 <div class="card table-card">
   {% if rows %}
   <div class="table-wrap">
-  <table class="table audit-table">
-    <thead><tr><th>Date &amp; time</th><th>User</th><th>Record</th><th>Action</th><th>Details</th></tr></thead>
+  <table class="table audit-table" data-cols="audit">
+    <thead><tr><th>Date &amp; time</th><th data-col="user">User</th><th data-col="record">Record</th><th data-col="action">Action</th><th data-col="details">Details</th></tr></thead>
     <tbody>
     {% for a in rows %}
       <tr>
         <td class="tnum">{{ when(a.at) }}</td>
         <td><div>{{ a.user_name }}</div><div class="caption mono">{{ a.username }}</div></td>
         <td><a class="mono" href="{{ url_for('main.open_notification', record_id=a.record_id) }}">{{ a.number }}</a>
-          <div class="caption">{{ a.screen_name }}{% if a.title %} · {{ a.title|truncate(40) }}{% endif %}</div></td>
+          <div class="caption">{{ a.screen_name }}{% if a.title %} · {{ a.title|truncate(40) }}{% endif %}</div>
+          {% if a.ref_id or a.ref_type %}<div class="ref-line">
+            {% if a.ref_id %}<span><span class="ref-k">Ref ID</span> {{ a.ref_id }}</span>{% endif %}
+            {% if a.ref_type %}<span><span class="ref-k">Ref Type</span> {{ a.ref_type }}</span>{% endif %}
+          </div>{% endif %}</td>
         <td><span class="action-chip action-{{ a.action }}">{{ a.action|capitalize }}</span></td>
         <td class="changes">{{ changes(a, 4) }}</td>
       </tr>

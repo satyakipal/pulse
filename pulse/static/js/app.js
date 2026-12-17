@@ -422,3 +422,95 @@
     renumber();
   });
 })();
+
+/* Column chooser on list tables: show/hide columns at once and save the choice for the user. */
+(function () {
+  "use strict";
+  var csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || "";
+  document.querySelectorAll("[data-col-picker]").forEach(function (picker) {
+    var name = picker.getAttribute("data-col-picker");
+    var table = document.querySelector('table[data-cols="' + name + '"]');
+    var boxes = Array.prototype.slice.call(picker.querySelectorAll('input[type="checkbox"]'));
+    var count = picker.querySelector("[data-col-count]");
+    function apply() {
+      if (!table) return;
+      var heads = Array.prototype.slice.call(table.tHead.rows[0].cells);
+      var on = {};
+      boxes.forEach(function (b) { on[b.value] = b.checked; });
+      heads.forEach(function (th, i) {
+        var key = th.getAttribute("data-col");
+        if (!key || !(key in on)) return;
+        var hide = !on[key];
+        th.classList.toggle("col-off", hide);
+        Array.prototype.forEach.call(table.tBodies[0].rows, function (row) {
+          if (row.cells[i]) row.cells[i].classList.toggle("col-off", hide);
+        });
+      });
+      if (count) count.textContent = boxes.filter(function (b) { return b.checked; }).length + "/" + boxes.length;
+    }
+    function save(body) {
+      body.table = name;
+      fetch(picker.getAttribute("data-save"), {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json", "X-CSRFToken": csrf },
+        body: JSON.stringify(body)
+      });
+    }
+    boxes.forEach(function (b) {
+      b.addEventListener("change", function () {
+        if (!boxes.some(function (x) { return x.checked; })) { b.checked = true; return; }  // keep one column
+        apply();
+        save({ columns: boxes.filter(function (x) { return x.checked; }).map(function (x) { return x.value; }) });
+      });
+    });
+    var reset = picker.querySelector("[data-col-reset]");
+    if (reset) reset.addEventListener("click", function () {
+      save({ reset: true });
+      window.setTimeout(function () { window.location.reload(); }, 150);
+    });
+    apply();
+  });
+})();
+
+/* Live notifications: poll the unread count and refresh the bell panel without a page reload. */
+(function () {
+  "use strict";
+  var bell = document.querySelector("[data-notif-live]");
+  if (!bell || !window.fetch) return;
+  var badge = bell.querySelector("[data-bell-badge]");
+  var body = bell.querySelector("[data-notif-body]");
+  var summary = bell.querySelector("summary");
+  var last = parseInt((badge && !badge.hidden && badge.textContent) || "0", 10) || 0;
+  var baseTitle = document.title.replace(/^\(\d+\+?\) /, "");
+  var url = bell.getAttribute("data-notif-live");
+  function show(count) {
+    if (badge) {
+      badge.hidden = !count;
+      badge.textContent = count < 100 ? String(count) : "99+";
+    }
+    if (summary) summary.setAttribute("aria-label", "Notifications" + (count ? ", " + count + " unread" : ""));
+    document.title = (count ? "(" + (count < 100 ? count : "99+") + ") " : "") + baseTitle;
+    if (count > last) {
+      bell.classList.remove("ring");
+      void bell.offsetWidth;  // restart the animation
+      bell.classList.add("ring");
+    }
+    last = count;
+  }
+  function poll() {
+    if (document.hidden) return;
+    fetch(url + "?next=" + encodeURIComponent(location.pathname + location.search),
+          { credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.ok && (r.headers.get("Content-Type") || "").indexOf("json") >= 0 ? r.json() : null; })
+      .then(function (data) {
+        if (!data) return;
+        if (body && !bell.open) body.innerHTML = data.html;  // never swap the list while it is being read
+        show(data.count);
+      })
+      .catch(function () {});
+  }
+  show(last);
+  window.setInterval(poll, 10000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+  window.addEventListener("focus", poll);
+})();

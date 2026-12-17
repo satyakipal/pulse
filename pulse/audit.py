@@ -33,6 +33,42 @@ def record_title(screen: dict, record: dict) -> str:
     return ""
 
 
+REF_ID = re.compile(r"\bref(erence)?[\s_-]*(id|no|num|number)\b", re.I)
+REF_TYPE = re.compile(r"\bref(erence)?[\s_-]*type\b", re.I)
+
+
+def record_refs(screen: dict, record: dict) -> Dict[str, str]:
+    """Ref ID and Ref Type of a record: the values of fields labelled like "Ref ID" /
+    "Reference Type" (label or key), shown with the record in the audit trail."""
+    out = {"ref_id": "", "ref_type": ""}
+    data = record.get("data", {})
+    for f in ScreenRepository.fields(screen, include_archived=True):
+        name = "%s %s" % (f["label"], f["key"].replace("_", " "))
+        for slot, pattern in (("ref_id", REF_ID), ("ref_type", REF_TYPE)):
+            if not out[slot] and pattern.search(name) and data.get(f["key"]) not in (None, "", []):
+                out[slot] = display_value(f, data.get(f["key"]))[:80]
+    return out
+
+
+def add_refs(db, rows: List[dict]) -> List[dict]:
+    """Fill ref_id/ref_type on entries logged before they were recorded, from the record."""
+    missing = [a for a in rows if "ref_id" not in a]
+    if not missing:
+        return rows
+    records = {r["_id"]: r for r in db.records.find({"_id": {"$in": [a["record_id"] for a in missing]}})}
+    screens: Dict = {}
+    for a in missing:
+        rec = records.get(a["record_id"])
+        if rec is None:
+            a.update(ref_id="", ref_type="")
+            continue
+        if a["screen_id"] not in screens:
+            screens[a["screen_id"]] = db.screens.find_one({"_id": a["screen_id"]})
+        screen = screens[a["screen_id"]]
+        a.update(record_refs(screen, rec) if screen else {"ref_id": "", "ref_type": ""})
+    return rows
+
+
 def _shown(field: dict, value) -> str:
     if field["control"] == "file":
         from .records import file_metas
@@ -98,6 +134,7 @@ class AuditRepository:
             "screen_name": screen["name"], "record_label": screen["record_label"],
             "record_id": record["_id"], "number": record.get("number"),
             "title": record_title(screen, record),
+            **record_refs(screen, record),
             "changes": changes or [],
         }
         entry["_id"] = self.db.audit.insert_one(entry).inserted_id
@@ -141,13 +178,13 @@ class AuditRepository:
         q = (q or "").strip()
         if q:
             pattern = {"$regex": re.escape(q), "$options": "i"}
-            query["$or"] = [{"number": pattern}, {"title": pattern}, {"user_name": pattern},
+            query["$or"] = [{"number": pattern}, {"title": pattern}, {"ref_id": pattern}, {"user_name": pattern},
                             {"changes.label": pattern}, {"changes.new": pattern}]
         total = self.db.audit.count_documents(query)
         cursor = self.db.audit.find(query).sort("at", DESCENDING)
         if page_size:
             cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
-        return list(cursor), total
+        return add_refs(self.db, list(cursor)), total
 
     def for_record(self, record_id) -> List[dict]:
         return list(self.db.audit.find({"record_id": record_id}).sort("at", DESCENDING))
