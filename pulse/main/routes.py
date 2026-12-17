@@ -13,7 +13,7 @@ from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
 from ..paging import RANGES, page_args, paginate, parse_range
 from ..perms import EDIT, NONE, VIEW, hidden_screens, menu_level, record_level
-from ..rbac import VIEWER, role_required
+from ..rbac import SUPER_ADMIN, VIEWER, role_required
 from ..records import RecordRepository
 from ..screens import OPTION_CONTROLS, ScreenRepository
 from ..util import utcnow
@@ -203,10 +203,15 @@ def _list_view(item, parent, screen):
 
 # ---------------- Column chooser ----------------
 
+def _col_key(table: str) -> str:
+    return "tables." + table.replace(".", "_").replace("$", "_")
+
+
 def column_set(table: str, columns):
     """[{key, label, on}] for a list table: columns are (key, label, shown_by_default).
-    A user's saved choice (users.list_columns[table]) wins over the default."""
-    saved = (current_user.doc.get("list_columns") or {}).get(table)
+    The Super Admin's choice (settings "list_columns", the same for every user) wins over the default."""
+    doc = get_db().settings.find_one({"_id": "list_columns"}) or {}
+    saved = (doc.get("tables") or {}).get(table.replace(".", "_").replace("$", "_"))
     keys = {k for k, _, _ in columns}
     if saved is not None and not keys.intersection(saved):
         saved = None  # every saved column is gone: back to the default
@@ -215,11 +220,9 @@ def column_set(table: str, columns):
 
 
 @bp.route("/prefs/columns", methods=["POST"])
-@role_required(VIEWER)
+@role_required(SUPER_ADMIN)
 def save_columns():
-    """Save the columns shown in one list table (JSON {table, columns} or {table, reset})."""
-    from ..users import UserRepository
-
+    """Save the columns shown in one list table for every user (JSON {table, columns} or {table, reset})."""
     body = request.get_json(silent=True) or {}
     table = str(body.get("table") or "")[:80]
     if not table:
@@ -227,7 +230,13 @@ def save_columns():
     cols = None if body.get("reset") else body.get("columns")
     if cols is not None and not isinstance(cols, list):
         abort(400)
-    UserRepository(get_db()).set_list_columns(current_user, table, cols)
+    if cols is None:
+        get_db().settings.update_one({"_id": "list_columns"}, {"$unset": {_col_key(table): ""}})
+    else:
+        get_db().settings.update_one(
+            {"_id": "list_columns"},
+            {"$set": {_col_key(table): [str(c)[:80] for c in cols][:200],
+                      "updated_at": utcnow(), "updated_by": current_user.username}}, upsert=True)
     return jsonify(ok=True)
 
 
@@ -243,7 +252,7 @@ def _filter_fields(screen):
             out.append(f)
         elif f["control"] == "user":
             out.append(dict(f, options=[{"value": u, "label": n, "active": True}
-                                        for u, n in user_choices()]))
+                                        for u, n in user_choices(editors_only=False)]))
     return out
 
 

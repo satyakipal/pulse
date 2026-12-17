@@ -349,6 +349,10 @@ def user_edit(user_id):
             if request.form.get("action") == "reset_password":
                 repo.admin_reset_password(user, request.form.get("password"))
                 flash("Password reset. %s must change it at next sign-in." % user.username, "success")
+            elif request.form.get("action") == "delete":
+                repo.admin_delete(user, current_user)
+                flash("User %s deleted." % user.username, "success")
+                return redirect(url_for("admin.users"))
             elif request.form.get("action") == "menu_access":
                 from ..perms import clean_access
 

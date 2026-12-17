@@ -207,6 +207,14 @@
       body.appendChild(tpl.content.cloneNode(true));
       body.lastElementChild.querySelector("input[name=option_label]").focus();
     });
+    var clear = form.querySelector("[data-opt-clear]");
+    if (clear && body) clear.addEventListener("click", function () {
+      var n = body.querySelectorAll("[data-option-row]").length;
+      if (!n) return;
+      if (!window.confirm("Remove all " + n + " options? Records that already use them keep the stored value, " +
+          "shown without its label. Nothing is saved until you click Save field.")) return;
+      body.innerHTML = "";
+    });
     if (body) body.addEventListener("click", function (e) {
       var row = e.target.closest("[data-option-row]");
       if (!row) return;
@@ -630,12 +638,12 @@
     el.type = "text";
     el.setAttribute("data-kind", "date");
     window.flatpickr(el, {
-      enableTime: withTime, time_24hr: true, allowInput: true, minuteIncrement: 1,
+      enableTime: withTime, time_24hr: false, allowInput: true, minuteIncrement: 1,
       dateFormat: withTime ? "Y-m-d\\TH:i" : "Y-m-d",
-      altInput: true, altFormat: withTime ? "d M Y H:i" : "d M Y",
+      altInput: true, altFormat: withTime ? "d M Y h:i K" : "d M Y",
       onChange: function () { el.dispatchEvent(new Event("change", { bubbles: true })); },
       onReady: function (_, __, fp) {
-        if (fp.altInput) { fp.altInput.className = el.className + " fp-alt"; fp.altInput.placeholder = withTime ? "dd Mmm yyyy hh:mm" : "dd Mmm yyyy"; }
+        if (fp.altInput) { fp.altInput.className = el.className + " fp-alt"; fp.altInput.placeholder = withTime ? "dd Mmm yyyy hh:mm AM" : "dd Mmm yyyy"; }
         var bar = document.createElement("div");
         bar.className = "fp-quick";
         [["Now", 0], ["Today", 0], ["Clear", null]].forEach(function (q, i) {
@@ -660,4 +668,184 @@
   new MutationObserver(function (muts) {
     muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) { if (n.matches && n.matches('input[type="date"], input[type="datetime-local"]')) setup(n); else scan(n); } }); });
   }).observe(document.body, { childList: true, subtree: true });
+})();
+
+/* Round 11: drop-down panels float above the page (never clipped by a card), open upwards when
+   there is no room below, and scroll when the list is long. */
+var pulsePlace = (function () {
+  "use strict";
+  return function (anchor, panel) {
+    var r = anchor.getBoundingClientRect(), vh = window.innerHeight, gap = 6;
+    var below = vh - r.bottom - gap - 8, above = r.top - gap - 8;
+    var up = below < 220 && above > below;
+    var room = Math.max(120, Math.min(320, up ? above : below));
+    panel.style.position = "fixed";
+    panel.style.left = Math.max(8, r.left) + "px";
+    panel.style.width = Math.max(r.width, 200) + "px";
+    panel.style.right = "auto";
+    panel.style.maxHeight = room + "px";
+    panel.style.marginTop = "0";
+    if (up) { panel.style.top = "auto"; panel.style.bottom = (vh - r.top + gap) + "px"; }
+    else { panel.style.bottom = "auto"; panel.style.top = (r.bottom + gap) + "px"; }
+  };
+})();
+
+/* Multi-select drop-downs: placement + type to filter. */
+(function () {
+  "use strict";
+  function inTransposed(dd) { return !!dd.closest(".grid-table-t"); }
+  document.addEventListener("toggle", function (e) {
+    var dd = e.target;
+    if (!dd.matches || !dd.matches("[data-ms-dd]") || !dd.open || inTransposed(dd)) return;
+    pulsePlace(dd.querySelector("summary"), dd.querySelector(".ms-dd-panel"));
+    var f = dd.querySelector("[data-ms-filter]");
+    if (f) { f.value = ""; filter(dd, ""); setTimeout(function () { f.focus(); }, 0); }
+  }, true);
+  function filter(dd, q) {
+    q = q.trim().toLowerCase();
+    dd.querySelectorAll(".ms-dd-panel label.check").forEach(function (l) {
+      l.hidden = !!q && l.textContent.toLowerCase().indexOf(q) < 0;
+    });
+  }
+  document.addEventListener("input", function (e) {
+    if (e.target.matches("[data-ms-filter]")) filter(e.target.closest("[data-ms-dd]"), e.target.value);
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.target.matches("[data-ms-filter]") && e.key === "Enter") e.preventDefault();
+  });
+  function reflow() {
+    document.querySelectorAll("[data-ms-dd][open]").forEach(function (dd) {
+      if (!inTransposed(dd)) pulsePlace(dd.querySelector("summary"), dd.querySelector(".ms-dd-panel"));
+    });
+  }
+  window.addEventListener("scroll", reflow, true);
+  window.addEventListener("resize", reflow);
+})();
+
+/* Single-choice drop-downs on record forms: type to see matching options (the <select> stays
+   the submitted value). */
+(function () {
+  "use strict";
+  var open = null;
+  function build(sel) {
+    if (sel._combo || sel.closest("template")) return;
+    var wrap = document.createElement("div");
+    wrap.className = "combo" + (sel.classList.contains("input-sm") ? " combo-sm" : "");
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = sel.className + " combo-input";
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-expanded", "false");
+    input.setAttribute("aria-label", sel.getAttribute("aria-label") || (sel.id && document.querySelector('label[for="' + sel.id + '"]') ? document.querySelector('label[for="' + sel.id + '"]').textContent.trim() : "Choose"));
+    if (sel.id) { input.id = sel.id; sel.id = sel.id + "__sel"; }
+    input.disabled = sel.disabled;
+    var list = document.createElement("ul");
+    list.className = "combo-list";
+    list.setAttribute("role", "listbox");
+    list.hidden = true;
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(input); wrap.appendChild(list); wrap.appendChild(sel);
+    sel.hidden = true;
+    sel.tabIndex = -1;
+    var placeholder = sel.options.length && sel.options[0].value === "" ? sel.options[0].text : "Select…";
+    input.placeholder = placeholder;
+    var active = -1;
+    function label() { var o = sel.options[sel.selectedIndex]; return o && o.value ? o.text : ""; }
+    function syncText() { input.value = label(); }
+    function items() { return Array.prototype.slice.call(list.querySelectorAll("li:not([hidden])")); }
+    function render(q) {
+      list.innerHTML = "";
+      q = (q || "").trim().toLowerCase();
+      var n = 0;
+      Array.prototype.forEach.call(sel.options, function (o) {
+        if (!o.value) return;
+        if (q && o.text.toLowerCase().indexOf(q) < 0) return;
+        var li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.textContent = o.text;
+        li.dataset.value = o.value;
+        if (o.value === sel.value) li.className = "is-picked";
+        list.appendChild(li); n++;
+      });
+      if (!n) { var none = document.createElement("li"); none.className = "combo-none"; none.textContent = "No matching values"; list.appendChild(none); }
+      active = -1;
+    }
+    function show(q) {
+      if (input.disabled) return;
+      if (open && open !== api) open.hide(true);
+      render(q);
+      list.hidden = false; input.setAttribute("aria-expanded", "true");
+      pulsePlace(input, list);
+      open = api;
+      var picked = list.querySelector(".is-picked");
+      if (picked && !q) picked.scrollIntoView({ block: "nearest" });
+    }
+    function hide(restore) {
+      list.hidden = true; input.setAttribute("aria-expanded", "false");
+      if (open === api) open = null;
+      if (restore) syncText();
+    }
+    function choose(value) {
+      if (sel.value !== value) { sel.value = value; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+      syncText(); hide(false);
+    }
+    function mark(i) {
+      var all = items().filter(function (li) { return li.dataset.value !== undefined; });
+      if (!all.length) return;
+      active = (i + all.length) % all.length;
+      all.forEach(function (li, n) { li.classList.toggle("is-active", n === active); });
+      all[active].scrollIntoView({ block: "nearest" });
+    }
+    input.addEventListener("focus", function () { input.select(); show(""); });
+    input.addEventListener("click", function () { if (list.hidden) show(""); });
+    input.addEventListener("input", function () {
+      show(input.value);
+      if (!input.value.trim() && sel.value) { sel.value = ""; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); if (list.hidden) show(""); mark(active + 1); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); mark(active - 1); }
+      else if (e.key === "Enter") {
+        if (list.hidden) return;
+        e.preventDefault();
+        var all = items().filter(function (li) { return li.dataset.value !== undefined; });
+        var li = all[active >= 0 ? active : 0];
+        if (li && (active >= 0 || input.value.trim())) choose(li.dataset.value); else hide(true);
+      } else if (e.key === "Escape") { hide(true); }
+      else if (e.key === "Tab") { hide(true); }
+    });
+    input.addEventListener("blur", function () { setTimeout(function () { if (open === api) hide(true); else syncText(); }, 150); });
+    list.addEventListener("mousedown", function (e) {
+      var li = e.target.closest("li");
+      e.preventDefault();
+      if (li && li.dataset.value !== undefined) choose(li.dataset.value);
+    });
+    sel.addEventListener("change", syncText);
+    var api = { hide: hide, place: function () { pulsePlace(input, list); }, input: input };
+    sel._combo = api;
+    syncText();
+  }
+  function scan(root) { (root.querySelectorAll ? root : document).querySelectorAll("select[data-combo]").forEach(build); }
+  scan(document);
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) { m.addedNodes.forEach(function (n) {
+      if (n.nodeType !== 1) return;
+      if (n.matches && n.matches("select[data-combo]")) build(n); else scan(n);
+    }); });
+  }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("scroll", function (e) { if (open && !(e.target.closest && e.target.closest(".combo-list"))) open.place(); }, true);
+  window.addEventListener("resize", function () { if (open) open.place(); });
+})();
+
+/* Sidebar: opening one parent menu closes the others. */
+(function () {
+  "use strict";
+  var groups = document.querySelectorAll(".sidebar details.nav-group");
+  groups.forEach(function (g) {
+    g.addEventListener("toggle", function () {
+      if (!g.open) return;
+      groups.forEach(function (o) { if (o !== g && o.open) o.open = false; });
+    });
+  });
 })();

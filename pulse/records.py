@@ -32,18 +32,21 @@ def user_directory() -> Dict[str, dict]:
 
         if "pulse_users" not in g:
             g.pulse_users = {u["username"]: {"name": u.get("display_name") or u["username"],
-                                             "active": u.get("active", True)}
+                                             "active": u.get("active", True),
+                                             "role": u.get("role", "")}
                              for u in get_db().users.find({}, {"username": 1, "display_name": 1,
-                                                                "active": 1})}
+                                                                "active": 1, "role": 1})}
         return g.pulse_users
     except RuntimeError:  # outside a Flask app or request
         return {}
 
 
-def user_choices() -> List[Tuple[str, str]]:
-    """Active users as (username, display name), sorted by name."""
+def user_choices(editors_only: bool = True) -> List[Tuple[str, str]]:
+    """Active users as (username, display name), sorted by name. User fields offer editors
+    only (no viewers, no Super Admins); list filters pass editors_only=False."""
     users = user_directory()
-    return sorted(((u, d["name"]) for u, d in users.items() if d["active"]),
+    return sorted(((u, d["name"]) for u, d in users.items()
+                   if d["active"] and (not editors_only or d.get("role") == "editor")),
                   key=lambda x: x[1].lower())
 
 
@@ -251,7 +254,7 @@ def display_value(field: dict, value) -> str:
     if field["data_type"] == "date" and isinstance(value, datetime):
         return value.strftime("%d %b %Y")
     if field["data_type"] == "datetime" and isinstance(value, datetime):
-        return value.strftime("%d %b %Y %H:%M")
+        return value.strftime("%d %b %Y %I:%M %p")
     if field["data_type"] == "file":
         return ", ".join(m.get("original_name", "") for m in file_metas(value))
     return str(value)

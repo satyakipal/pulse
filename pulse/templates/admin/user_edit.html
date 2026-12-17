@@ -47,4 +47,12 @@
 {% else %}
 <div class="card"><h2>Menu access</h2><p class="muted">Super Admins can view and edit every menu.</p></div>
 {% endif %}
+{% if user.id != current_user.id %}
+<form class="card danger-zone" method="post" data-confirm="Delete {{ user.username }} permanently? This can't be undone. Records keep the username they stored.">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete">
+  <h2>Delete user</h2>
+  <p class="muted">Removes the account for good. To keep the history tidy you can disable it instead. The portal always keeps at least one active Super Admin.</p>
+  <button class="btn btn-danger-outline" type="submit">Delete {{ user.username }}</button>
+</form>
+{% endif %}
 {% endblock %}

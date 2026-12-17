@@ -75,14 +75,15 @@
 {%- endmacro %}
 
 {#- "Columns" chooser for a list table: colset is [{key, label, on}]; the table carries
-    data-cols="<table>" and each cell data-col="<key>". Choices are saved per user. -#}
-{% macro column_picker(table, colset) -%}
+    data-cols="<table>" and each cell data-col="<key>". Only a Super Admin sees it; the choice
+    applies to every user. -#}
+{% macro column_picker(table, colset) -%}{% if is_super_admin %}
 <details class="pop col-picker" data-pop data-col-picker="{{ table }}" data-save="{{ url_for('main.save_columns') }}">
-  <summary class="btn btn-outline" title="Add or remove columns">
+  <summary class="btn btn-outline" title="Add or remove columns for every user">
     <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
     Columns <span class="caption tnum" data-col-count>{{ colset|selectattr("on")|list|length }}/{{ colset|length }}</span></summary>
   <div class="pop-panel col-panel">
-    <div class="pop-head"><b>Show columns</b><button class="link-btn" type="button" data-col-reset>Reset</button></div>
+    <div class="pop-head"><b>Columns for all users</b><button class="link-btn" type="button" data-col-reset>Reset</button></div>
     <div class="col-list">
       {% for c in colset %}
       <label class="col-opt"><input type="checkbox" value="{{ c.key }}" {% if c.on %}checked{% endif %}> <span>{{ c.label }}</span></label>
@@ -90,4 +91,4 @@
     </div>
   </div>
 </details>
-{%- endmacro %}
+{% endif %}{%- endmacro %}

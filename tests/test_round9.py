@@ -54,33 +54,44 @@ def _save_cols(client, body, page="/"):
 
 
 def test_column_chooser(seeded, client, app):
+    """Only a Super Admin chooses columns; the choice applies to every user."""
+    from flask.testing import FlaskClient
+
     login(client, *EDITOR)
     _create(client, ref_no="JIRA-5", title="Card auth failing")
     sid = str(seeded["_id"])
     html = client.get("/m/list-incident").get_data(as_text=True)
+    assert 'data-col-picker=' not in html  # editors don't get the chooser
+    assert _save_cols(client, {"table": "list:" + sid, "columns": ["ref_type"]}).status_code == 403
+    admin = app.test_client()
+    change_admin_password(admin)
+    html = admin.get("/m/list-incident").get_data(as_text=True)
     assert 'data-col-picker="list:%s"' % sid in html
     # Every field can be added; ones not in the admin's list start hidden.
     assert '<th class=" col-off" data-col="ref_type">' in html
     assert 'data-col="ref_no">' in html and 'data-col="ref_no" col-off' not in html
-    assert _save_cols(client, {"table": "list:" + sid, "columns": ["ref_type", "title"]}).status_code == 200
-    html = client.get("/m/list-incident").get_data(as_text=True)
-    assert '<th class="" data-col="ref_type">' in html
-    assert '<th class=" col-off" data-col="ref_no">' in html
-    assert 'value="ref_type" checked' in html
+    assert _save_cols(admin, {"table": "list:" + sid, "columns": ["ref_type", "title"]}).status_code == 200
+    for c in (admin, client):  # the admin's choice shows for everyone
+        html = c.get("/m/list-incident").get_data(as_text=True)
+        assert '<th class="" data-col="ref_type">' in html
+        assert '<th class=" col-off" data-col="ref_no">' in html
+    assert 'value="ref_type" checked' in admin.get("/m/list-incident").get_data(as_text=True)
     with app.app_context():
-        user = get_db().users.find_one({"username": EDITOR[0]})
-    assert user["list_columns"]["list:" + sid] == ["ref_type", "title"]
-    assert _save_cols(client, {"table": "list:" + sid, "reset": True}).status_code == 200
+        doc = get_db().settings.find_one({"_id": "list_columns"})
+    assert doc["tables"]["list:" + sid] == ["ref_type", "title"]
+    assert _save_cols(admin, {"table": "list:" + sid, "reset": True}).status_code == 200
     html = client.get("/m/list-incident").get_data(as_text=True)
     assert '<th class=" col-off" data-col="ref_type">' in html
     # Without a CSRF token the save is refused.
-    resp = client.post("/prefs/columns", data=json.dumps({"table": "my", "columns": []}),
-                       content_type="application/json")
+    resp = admin.post("/prefs/columns", data=json.dumps({"table": "my", "columns": []}),
+                      content_type="application/json")
     assert resp.status_code in (400, 403)
     # Other list tables get a chooser too.
-    for url, name in (("/my", "my"), ("/audit", "audit"), ("/search?q=JIRA-5", "search")):
-        page = client.get(url).get_data(as_text=True)
+    for url, name in (("/audit", "audit"), ("/search?q=JIRA-5", "search")):
+        page = admin.get(url).get_data(as_text=True)
         assert 'data-col-picker="%s"' % name in page and 'data-cols="%s"' % name in page
+    page = client.get("/my").get_data(as_text=True)
+    assert 'data-cols="my"' in page and "data-col-picker" not in page
 
 
 def test_form_tables_have_titles(seeded, client, app):

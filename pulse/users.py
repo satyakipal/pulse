@@ -182,6 +182,16 @@ class UserRepository:
             changes["session_stamp"] = str(ObjectId())  # sign the user out everywhere
         self.col.update_one({"_id": user.doc["_id"]}, {"$set": changes})
 
+    def admin_delete(self, user: User, acting: User) -> None:
+        """Delete an account. Records keep the username they stored (shown as written)."""
+        if user.id == acting.id:
+            raise UserError("You can't delete your own account.")
+        if user.role == SUPER_ADMIN and self.col.count_documents(
+                {"role": SUPER_ADMIN, "active": True, "_id": {"$ne": user.doc["_id"]}}) < 1:
+            raise UserError("At least one active Super Admin is required. "
+                            "Make another user Super Admin before deleting this one.")
+        self.col.delete_one({"_id": user.doc["_id"]})
+
     def set_menu_access(self, user: User, access: dict, acting: User) -> None:
         """Per-parent-menu access: {"<menu id>": "none" | "view" | "edit"}; missing = by role."""
         self.col.update_one({"_id": user.doc["_id"]}, {"$set": {

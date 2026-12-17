@@ -2,10 +2,10 @@
     error, disabled, number (record number or preview), download_url -#}
 {%- macro user_select(name, value, disabled, fid, label, placeholder="") -%}
   {%- set people = user_choices() -%}
-  <select class="input select {{ 'input-sm' if not fid else '' }}" {% if fid %}id="{{ fid }}"{% endif %} name="{{ name }}" aria-label="{{ label }}" {% if disabled %}disabled{% endif %}>
+  <select class="input select {{ 'input-sm' if not fid else '' }}" data-combo {% if fid %}id="{{ fid }}"{% endif %} name="{{ name }}" aria-label="{{ label }}" {% if disabled %}disabled{% endif %}>
     <option value="">{{ placeholder or "Select a user…" }}</option>
     {% for u, n in people %}<option value="{{ u }}" {% if u == value %}selected{% endif %}>{{ n }}{% if n != u %} ({{ u }}){% endif %}</option>{% endfor %}
-    {% if value and value not in people|map(attribute=0)|list %}<option value="{{ value }}" selected>{{ value }} (disabled)</option>{% endif %}
+    {% if value and value not in people|map(attribute=0)|list %}<option value="{{ value }}" selected>{{ owner_name(value) }}</option>{% endif %}
   </select>
 {%- endmacro -%}
 
@@ -16,6 +16,7 @@
       {%- set names = [] -%}{%- for o in options if o.value in picked %}{% set _ = names.append(o.label) %}{% endfor -%}
       {{ names|join(", ") if names else (placeholder or "Select…") }}</summary>
     <div class="ms-dd-panel">
+      {% if options|length > 6 %}<input class="input input-sm ms-filter" type="search" placeholder="Type to filter…" aria-label="Filter {{ label }}" data-ms-filter>{% endif %}
       {% for o in options if o.active or o.value in picked %}
       <label class="check"><input type="checkbox" name="{{ name }}" value="{{ o.value }}" data-label="{{ o.label }}" {% if o.value in picked %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ o.label }}{% if not o.active %} (retired){% endif %}</span></label>
       {% endfor %}
@@ -31,7 +32,7 @@
   {%- elif col.control in ("textarea", "markdown") -%}
     <textarea class="input input-sm textarea" name="{{ name }}" rows="2" aria-label="{{ col.label }}" {% if disabled %}disabled{% endif %}>{{ value }}</textarea>
   {%- elif col.control in ("dropdown", "radio") -%}
-    <select class="input input-sm select" name="{{ name }}" aria-label="{{ col.label }}" {% if disabled %}disabled{% endif %}>
+    <select class="input input-sm select" data-combo name="{{ name }}" aria-label="{{ col.label }}" {% if disabled %}disabled{% endif %}>
       <option value="">Select…</option>
       {% for o in col.options if o.active or o.value == value %}<option value="{{ o.value }}" {% if o.value == value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
     </select>
@@ -188,7 +189,7 @@
       <div class="md-preview" hidden></div>
     </div>
   {%- elif f.control == "dropdown" -%}
-    <select class="input select" id="{{ fid }}" name="{{ f.key }}" {% if disabled %}disabled{% endif %}>
+    <select class="input select" data-combo id="{{ fid }}" name="{{ f.key }}" {% if disabled %}disabled{% endif %}>
       <option value="">{{ f.placeholder or "Select…" }}</option>
       {% for o in f.options if o.active or o.value == value %}
       <option value="{{ o.value }}" {% if o.value == value %}selected{% endif %}>{{ o.label }}{% if not o.active %} (retired){% endif %}</option>

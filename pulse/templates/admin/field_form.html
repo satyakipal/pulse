@@ -133,7 +133,8 @@
         <td><button type="button" class="icon-btn danger" data-opt-remove title="Delete option" aria-label="Delete option">×</button></td>
       </tr>
     </template>
-    <button type="button" class="btn btn-outline btn-sm" data-opt-add>+ Add option</button>
+    <div class="opt-actions"><button type="button" class="btn btn-outline btn-sm" data-opt-add>+ Add option</button>
+      <button type="button" class="btn btn-outline btn-sm btn-danger-outline" data-opt-clear>Remove all options</button></div>
     <div class="bulk-box">
       <label class="ff-label" for="option_bulk">Paste values</label>
       <textarea class="input textarea" id="option_bulk" name="option_bulk" rows="3" data-opt-bulk
