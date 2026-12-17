@@ -4,13 +4,17 @@
 {%- if c.control == "table" -%}
   {%- set rows = table_rows(c, raw) -%}
   <td class="{{ 'fit' if fit else '' }}">
-  {%- if rows and fit -%}
+  {%- if rows and fit and c.transpose -%}
+    <div class="fit-box fit-box-wide"><table class="mini-table"><tbody>
+      {% for col in c.columns %}{% set ci = loop.index0 %}<tr><th>{{ col.label }}</th>{% for r in rows %}<td>{{ r[ci] }}</td>{% endfor %}</tr>{% endfor %}
+    </tbody></table></div>
+  {%- elif rows and fit -%}
     <div class="fit-box fit-box-wide"><table class="mini-table"><thead><tr>{% for col in c.columns %}<th>{{ col.label }}</th>{% endfor %}</tr></thead>
       <tbody>{% for r in rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
   {%- elif rows -%}<span class="muted">{{ rows|length }} row{{ "" if rows|length == 1 else "s" }}</span>
   {%- endif -%}
   </td>
-{%- elif c.control in ("dropdown", "radio", "multiselect") -%}
+{%- elif c.control in ("dropdown", "radio", "multiselect", "multidropdown") -%}
   {%- set values = raw if raw is iterable and raw is not string else ([raw] if raw else []) -%}
   <td class="{{ 'fit' if fit else '' }}">{% for v in values %}<span class="chip {{ chip_class(c, v) }}">{{ display_value(dict(c, control='dropdown'), v) }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
 {%- else -%}

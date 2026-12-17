@@ -4,11 +4,11 @@
 
   // ---------- Tabbed record form ----------
   document.querySelectorAll("[data-tabbed-form]").forEach(function (form) {
-    var tabs = Array.prototype.slice.call(form.querySelectorAll("[data-tab]"));
+    var tabs = Array.prototype.slice.call(form.querySelectorAll(".form-tabs [data-tab]"));
     var panels = Array.prototype.slice.call(form.querySelectorAll("[data-panel]"));
     var counter = form.querySelector("[data-tab-count]");
-    var prev = form.querySelector("[data-prev]");
-    var next = form.querySelector("[data-next]");
+    var prev = form.querySelector(".form-foot [data-prev]");
+    var next = form.querySelector(".form-foot [data-next]");
     var current = 0;
 
     function show(i) {
@@ -47,7 +47,9 @@
   document.querySelectorAll("[data-file-input]").forEach(function (input) {
     input.addEventListener("change", function () {
       var label = input.closest(".file-pick").querySelector("[data-file-name]");
-      if (label) label.textContent = input.files.length ? input.files[0].name : "No file chosen";
+      if (label) label.textContent = !input.files.length ? "No file chosen"
+        : input.files.length === 1 ? input.files[0].name : input.files.length + " files: " +
+          Array.prototype.map.call(input.files, function (f) { return f.name; }).join(", ");
     });
   });
 
@@ -303,7 +305,7 @@
   document.querySelectorAll("[data-grid]").forEach(function (grid) {
     var body = grid.querySelector("[data-grid-body]");
     var tpl = grid.querySelector("[data-grid-template]");
-    var next = parseInt(grid.getAttribute("data-next") || "0", 10);
+    var next = parseInt(grid.getAttribute("data-grid-next") || "0", 10);
     function renumber() {
       body.querySelectorAll("[data-grid-num]").forEach(function (el, i) { el.textContent = i + 1; });
     }
@@ -354,4 +356,69 @@
     });
   });
   sync();
+})();
+
+/* Multi-select dropdowns: the summary lists the ticked options. */
+(function () {
+  "use strict";
+  function sync(dd) {
+    var names = Array.prototype.map.call(dd.querySelectorAll("input[type=checkbox]:checked"), function (c) {
+      return c.getAttribute("data-label");
+    });
+    var s = dd.querySelector("[data-ms-summary]");
+    s.textContent = names.length ? names.join(", ") : s.getAttribute("data-placeholder");
+    s.classList.toggle("is-empty", !names.length);
+  }
+  document.addEventListener("change", function (e) {
+    var dd = e.target.closest("[data-ms-dd]");
+    if (dd) sync(dd);
+  });
+  document.addEventListener("click", function (e) {
+    var dd = e.target.closest("[data-ms-dd].is-disabled");
+    if (dd && e.target.closest("summary")) e.preventDefault();
+  });
+})();
+
+/* Transposed table fields: each entry is a column. */
+(function () {
+  "use strict";
+  document.querySelectorAll("[data-grid-t]").forEach(function (grid) {
+    var next = parseInt(grid.getAttribute("data-grid-next") || "0", 10);
+    var head = grid.querySelector("[data-t-head]");
+    function renumber() {
+      head.querySelectorAll("[data-grid-num]").forEach(function (el, i) { el.textContent = i + 1; });
+    }
+    function cellFrom(tpl, idx) {
+      var holder = document.createElement("tr");
+      holder.innerHTML = tpl.innerHTML.replace(/__IDX__/g, String(idx));
+      return holder.firstElementChild;
+    }
+    var add = grid.querySelector("[data-grid-add]");
+    if (add) add.addEventListener("click", function () {
+      var idx = next++;
+      head.appendChild(cellFrom(grid.querySelector("[data-t-template-head]"), idx));
+      grid.querySelectorAll("tr[data-t-col]").forEach(function (tr) {
+        var tpl = grid.querySelector('template[data-t-template="' + tr.getAttribute("data-t-col") + '"]');
+        if (tpl) tr.appendChild(cellFrom(tpl, idx));
+      });
+      renumber();
+      var scroller = grid.querySelector(".grid-t-scroll");
+      if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+    });
+    grid.addEventListener("click", function (e) {
+      var del = e.target.closest("[data-grid-del]");
+      if (!del) return;
+      var idx = del.closest("[data-entry]").getAttribute("data-entry");
+      var cells = grid.querySelectorAll('table [data-entry="' + idx + '"]');
+      var filled = Array.prototype.some.call(cells, function (c) {
+        return Array.prototype.some.call(c.querySelectorAll("input:not([type=hidden]), select, textarea"), function (el) {
+          return el.type === "checkbox" ? el.checked : el.value.trim() !== "";
+        });
+      });
+      if (filled && !window.confirm("Delete this entry?")) return;
+      cells.forEach(function (c) { c.remove(); });
+      renumber();
+    });
+    renumber();
+  });
 })();

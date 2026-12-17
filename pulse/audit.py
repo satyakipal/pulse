@@ -35,7 +35,9 @@ def record_title(screen: dict, record: dict) -> str:
 
 def _shown(field: dict, value) -> str:
     if field["control"] == "file":
-        return value.get("original_name", "") if isinstance(value, dict) else ""
+        from .records import file_metas
+
+        return ", ".join(m.get("original_name", "") for m in file_metas(value))
     if field["control"] in ("markdown", "textarea"):
         text = re.sub(r"\s+", " ", str(value or "")).strip()
         return (text[:80] + "…") if len(text) > 80 else text

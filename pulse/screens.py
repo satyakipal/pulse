@@ -26,6 +26,7 @@ CONTROLS = {
     "dropdown": ("Single-select dropdown", ("string",)),
     "radio": ("Radio buttons", ("string",)),
     "multiselect": ("Multi-select (checkboxes)", ("list",)),
+    "multidropdown": ("Multi-select dropdown", ("list",)),
     "user": ("User (people in the portal)", ("user",)),
     "checkbox": ("Checkbox (yes / no)", ("boolean",)),
     "date": ("Date", ("date",)),
@@ -39,7 +40,8 @@ DATA_TYPES = {
     "date": "Date", "datetime": "Date / timestamp", "file": "File",
     "list": "List of options", "table": "Table rows", "user": "User",
 }
-OPTION_CONTROLS = ("dropdown", "radio", "multiselect")
+OPTION_CONTROLS = ("dropdown", "radio", "multiselect", "multidropdown")
+MULTI_CONTROLS = ("multiselect", "multidropdown")
 # Column types for table fields: key -> (label, control, data_type). Every single-field
 # type except file upload and record number, which don't fit inside a table row.
 COLUMN_TYPES = {
@@ -51,6 +53,7 @@ COLUMN_TYPES = {
     "dropdown": ("Single-select dropdown", "dropdown", "string"),
     "radio": ("Radio buttons", "radio", "string"),
     "multiselect": ("Multi-select (checkboxes)", "multiselect", "list"),
+    "multidropdown": ("Multi-select dropdown", "multidropdown", "list"),
     "user": ("User", "user", "user"),
     "checkbox": ("Checkbox (yes / no)", "checkbox", "boolean"),
     "date": ("Date", "date", "date"),
@@ -59,7 +62,7 @@ COLUMN_TYPES = {
 MAX_COLUMNS = 20
 WIDTHS = {"third": "One third", "half": "Half", "two_thirds": "Two thirds", "full": "Full row"}
 DEFAULT_WIDTH = {"textarea": "full", "markdown": "full", "file": "half", "table": "full",
-                 "multiselect": "half"}
+                 "multiselect": "half", "multidropdown": "third"}
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 RESERVED_KEYS = {"_id", "id", "number", "created_at", "updated_at", "created_by", "updated_by"}
@@ -378,6 +381,8 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         "show_in_list": _bool(values.get("show_in_list")),
         "searchable": _bool(values.get("searchable")) and control != "file",
         "fit": _bool(values.get("fit")),
+        "transpose": _bool(values.get("transpose")) and control == "table",
+        "multiple": _bool(values.get("multiple")) and control == "file",
         "options": [], "prefix": None, "accept": None, "default": None, "columns": [],
     }
     if control == "table":
@@ -399,7 +404,7 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
 
     raw_default = values.get("default")
     if raw_default not in (None, "") and control not in ("file", "auto_number", "table",
-                                                         "multiselect", "user"):
+                                                         "multiselect", "multidropdown", "user"):
         from .records import coerce_value  # local import avoids a cycle
 
         value, error = coerce_value(field, str(raw_default))

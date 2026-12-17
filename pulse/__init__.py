@@ -152,8 +152,8 @@ def _register_template_helpers(app: Flask) -> None:
             "role_labels": ROLE_LABELS,
         }
 
-    from .records import (chip_class, display_value, file_suffix, form_value, table_rows,
-                          user_choices)
+    from .records import (chip_class, display_value, file_metas, file_suffix, form_value,
+                          table_rows, user_choices)
     from .screens import COLUMN_TYPES, column_type
     from .screens import ScreenRepository
 
@@ -172,6 +172,7 @@ def _register_template_helpers(app: Flask) -> None:
         cell_value=lambda col, v: v if isinstance(v, (str, list)) else form_value(col, v),
         table_rows=table_rows,
         user_choices=user_choices,
+        file_metas=file_metas,
         column_types=COLUMN_TYPES,
         column_type=column_type,
         display_value=display_value,

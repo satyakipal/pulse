@@ -44,15 +44,18 @@ def _plain(text: str) -> str:
 
 def _value(field: dict, value) -> str:
     if field["control"] == "file":
-        if not isinstance(value, dict):
-            return u"—"
-        parts = [value.get("stored_name") or value.get("original_name", "")]
-        extra = [p for p in (_size(value.get("size")), value.get("uploaded_by")) if p]
-        if value.get("uploaded_at"):
-            extra.append(timefmt.fmt(value["uploaded_at"]))
-        if extra:
-            parts.append(" · ".join(extra))
-        return "\n".join(parts)
+        from .records import file_metas
+
+        lines = []
+        for meta in file_metas(value):
+            parts = [meta.get("stored_name") or meta.get("original_name", "")]
+            extra = [p for p in (_size(meta.get("size")), meta.get("uploaded_by")) if p]
+            if meta.get("uploaded_at"):
+                extra.append(timefmt.fmt(meta["uploaded_at"]))
+            if extra:
+                parts.append(" · ".join(extra))
+            lines.append("\n".join(parts))
+        return "\n".join(lines) or u"—"
     if field["control"] == "markdown":
         return _plain(value) or u"—"
     if field["control"] == "table":

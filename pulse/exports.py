@@ -53,7 +53,9 @@ def _book(title: str, headers: List[str], rows: Iterable[list], meta: List[str])
 
 def _cell(field: dict, value):
     if field["control"] == "file":
-        return value.get("stored_name", "") if isinstance(value, dict) else ""
+        from .records import file_metas
+
+        return ", ".join(m.get("stored_name", "") for m in file_metas(value))
     if field["data_type"] == "boolean":
         return "Yes" if value else "No"
     if field["data_type"] in ("integer", "decimal") and value is not None:

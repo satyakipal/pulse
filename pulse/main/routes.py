@@ -64,7 +64,7 @@ def _redisplay(screen, data):
     """Form values to show again after a failed save (lists come from the parsed data)."""
     values = request.form.to_dict()
     for f in ScreenRepository.fields(screen):
-        if f["control"] in ("multiselect", "table"):
+        if f["control"] in ("multiselect", "multidropdown", "table"):
             values[f["key"]] = data.get(f["key"]) or []
     return values
 
@@ -299,10 +299,13 @@ def download(screen_slug, record_id, key):
     screen, doc = _record_or_404(screen_slug, record_id)
     records = _records()
     match = [(f, m) for f, m in records.files(screen, doc) if f["key"] == key]
-    path = records.file_path(match[0][1]) if match else None
+    i = request.args.get("i", 0, type=int) or 0
+    if not 0 <= i < len(match):
+        abort(404)
+    meta = match[i][1]
+    path = records.file_path(meta)
     if path is None:
         abort(404)
-    meta = match[0][1]
     return send_file(path, as_attachment=True, download_name=meta["stored_name"],
                      mimetype=meta.get("content_type") or None)
 

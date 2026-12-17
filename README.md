@@ -136,6 +136,11 @@ delete rows, and empty rows are dropped on save. Any field can enable *Fit data
 in table space*, so the list shows its full value (tables as a mini table) and
 rows grow to fit.
 
+**More field options**: *Multi-select dropdown* is a dropdown with tick boxes.
+Table fields can be marked *Transpose* (column names down the left, each entry
+as a column, with *+ Add entry*). File fields can *Allow multiple files*: users
+add files over time and can remove individual ones; stored names get _1, _2, …
+
 **User fields**: the *User (people in the portal)* input is a dropdown of
 active users (also available as a table column). Searchable user fields become
 list filters, and search matches the person's name or username.

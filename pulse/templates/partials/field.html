@@ -9,6 +9,20 @@
   </select>
 {%- endmacro -%}
 
+{%- macro multi_dropdown(name, options, value, disabled, label, placeholder="", small=false) -%}
+  {%- set picked = value if value is iterable and value is not string else [] -%}
+  <details class="ms-dd {{ 'ms-dd-sm' if small else '' }} {{ 'is-disabled' if disabled else '' }}" data-ms-dd data-pop>
+    <summary class="input select" aria-label="{{ label }}" data-ms-summary data-placeholder="{{ placeholder or 'Select…' }}">
+      {%- set names = [] -%}{%- for o in options if o.value in picked %}{% set _ = names.append(o.label) %}{% endfor -%}
+      {{ names|join(", ") if names else (placeholder or "Select…") }}</summary>
+    <div class="ms-dd-panel">
+      {% for o in options if o.active or o.value in picked %}
+      <label class="check"><input type="checkbox" name="{{ name }}" value="{{ o.value }}" data-label="{{ o.label }}" {% if o.value in picked %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ o.label }}{% if not o.active %} (retired){% endif %}</span></label>
+      {% endfor %}
+    </div>
+  </details>
+{%- endmacro -%}
+
 {%- macro cell_input(col, name, value, disabled) -%}
   {%- if col.control == "text" -%}
     <input class="input input-sm" name="{{ name }}" value="{{ value }}" aria-label="{{ col.label }}"
@@ -21,6 +35,8 @@
       <option value="">Select…</option>
       {% for o in col.options if o.active or o.value == value %}<option value="{{ o.value }}" {% if o.value == value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
     </select>
+  {%- elif col.control == "multidropdown" -%}
+    {{ multi_dropdown(name, col.options, value, disabled, col.label, "", true) }}
   {%- elif col.control == "user" -%}
     {{ user_select(name, value, disabled, "", col.label) }}
   {%- elif col.control == "multiselect" -%}
@@ -49,13 +65,44 @@
 </tr>
 {%- endmacro -%}
 
+{%- macro t_head(f, idx, disabled) -%}
+<th class="grid-t-entry" data-entry="{{ idx }}"><input type="hidden" name="{{ f.key }}__{{ idx }}__row" value="1"><span class="tnum" data-grid-num></span>
+  {% if not disabled %}<button type="button" class="icon-btn danger" data-grid-del title="Delete entry" aria-label="Delete entry">×</button>{% endif %}</th>
+{%- endmacro -%}
+
 {%- macro render(f, value, stored, error, disabled, number, download_url) -%}
 {%- set fid = "f_" ~ f.key -%}
 <div class="ff ff-{{ 'full' if f.control == 'table' else (f.width or 'third') }} {% if error %}has-error{% endif %} ff-{{ f.control }}">
-{%- if f.control == "table" -%}
+{%- if f.control == "table" and f.transpose -%}
   {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
   <div class="ff-label">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
-  <div class="grid-wrap" data-grid data-next="{{ rows|length }}">
+  <div class="grid-wrap" data-grid-t data-grid-next="{{ rows|length }}">
+    <div class="grid-t-scroll">
+    <table class="table grid-table grid-table-t">
+      <thead><tr data-t-head><th class="grid-t-label"></th>
+        {% for row in rows %}{{ t_head(f, loop.index0, disabled) }}{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for col in f.columns %}
+        <tr data-t-col="{{ col.key }}"><th class="grid-t-label">{{ col.label }}{% if col.required %} <span class="req">*</span>{% endif %}</th>
+          {% for row in rows %}<td data-entry="{{ loop.index0 }}">{{ cell_input(col, f.key ~ "__" ~ loop.index0 ~ "__" ~ col.key, cell_value(col, row.get(col.key)) if row else "", disabled) }}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if not disabled %}
+    <template data-t-template-head>{{ t_head(f, "__IDX__", false) }}</template>
+    {% for col in f.columns %}<template data-t-template="{{ col.key }}"><td data-entry="__IDX__">{{ cell_input(col, f.key ~ "__" ~ "__IDX__" ~ "__" ~ col.key, "", false) }}</td></template>{% endfor %}
+    <button type="button" class="btn btn-outline btn-sm" data-grid-add>+ Add entry</button>
+    {% endif %}
+  </div>
+  {% if f.help %}<div class="caption">{{ f.help }}</div>{% endif %}
+  {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
+{%- elif f.control == "table" -%}
+  {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
+  <div class="ff-label">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+  <div class="grid-wrap" data-grid data-grid-next="{{ rows|length }}">
     <table class="table grid-table">
       <thead><tr><th class="grid-n">#</th>{% for col in f.columns %}<th>{{ col.label }}{% if col.required %} <span class="req">*</span>{% endif %}</th>{% endfor %}{% if not disabled %}<th class="grid-act"></th>{% endif %}</tr></thead>
       <tbody data-grid-body>
@@ -69,7 +116,34 @@
   </div>
   {% if f.help %}<div class="caption">{{ f.help }}</div>{% endif %}
   {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
+{%- elif f.control == "file" and f.multiple -%}
+  {% set metas = file_metas(stored) %}
+  <div class="file-card file-card-multi">
+    <div class="file-card-head">
+      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+      <span class="caption muted">{{ metas|length }} file{{ "" if metas|length == 1 else "s" }}</span>
+    </div>
+    {% if metas %}
+    <ul class="file-list">
+      {% for m in metas %}
+      <li><a class="link-sm" href="{{ download_url }}?i={{ loop.index0 }}">↓ {{ m.stored_name }}</a>
+        {% if not disabled %}<label class="check remove-file"><input type="checkbox" name="{{ f.key }}__remove" value="{{ m.path }}"><span>Remove</span></label>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    <div class="file-pick">
+      <label class="btn btn-primary btn-sm {% if disabled %}is-disabled{% endif %}">
+        {{ "Add files" if metas else "Choose files" }}
+        <input type="file" id="{{ fid }}" name="{{ f.key }}" multiple {% if f.accept %}accept="{{ f.accept }}"{% endif %} {% if disabled %}disabled{% endif %} hidden data-file-input>
+      </label>
+      <span class="file-name" data-file-name>No file chosen</span>
+    </div>
+    <div class="file-target mono">Target: {{ (number or "RECORD") }}_{{ target_suffix(f) }}_1{{ (f.accept or ".pdf").split(",")[0] }}, _2 …</div>
+    {% if f.help %}<div class="caption">{{ f.help }}</div>{% endif %}
+    {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
+  </div>
 {%- elif f.control == "file" -%}
+  {% if stored is iterable and stored is not mapping and stored is not string %}{% set stored = file_metas(stored)|last %}{% endif %}
   <div class="file-card">
     <div class="file-card-head">
       <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
@@ -118,6 +192,8 @@
       <label class="radio"><input type="radio" name="{{ f.key }}" value="{{ o.value }}" {% if o.value == value %}checked{% endif %} {% if disabled %}disabled{% endif %}><span>{{ o.label }}</span></label>
       {% endfor %}
     </div>
+  {%- elif f.control == "multidropdown" -%}
+    {{ multi_dropdown(f.key, f.options, value, disabled, f.label, f.placeholder) }}
   {%- elif f.control == "user" -%}
     {{ user_select(f.key, value, disabled, fid, f.label, f.placeholder) }}
   {%- elif f.control == "multiselect" -%}

@@ -8,10 +8,19 @@ from typing import Dict, List, Optional, Tuple
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from werkzeug.utils import secure_filename
 
-from .screens import OPTION_CONTROLS, ScreenRepository
+from .screens import MULTI_CONTROLS, OPTION_CONTROLS, ScreenRepository
 from .util import new_id, oid, utcnow
 
 PAGE_SIZE = 25
+
+
+def file_metas(value) -> List[dict]:
+    """Attachment metas of a file field value: one dict, or a list when multiple files are allowed."""
+    if isinstance(value, dict):
+        return [value] if value.get("path") else []
+    if isinstance(value, list):
+        return [m for m in value if isinstance(m, dict) and m.get("path")]
+    return []
 
 
 def user_directory() -> Dict[str, dict]:
@@ -116,7 +125,7 @@ def parse_table(field: dict, form) -> Tuple[List[dict], List[dict], Optional[str
         row, raw_row, filled = {}, {}, False
         for col in field.get("columns", []):
             name = "%s__%d__%s" % (key, idx, col["key"])
-            if col["control"] == "multiselect":
+            if col["control"] in MULTI_CONTROLS:
                 raws = form.getlist(name) if hasattr(form, "getlist") else [form.get(name)]
                 raw_row[col["key"]] = [r for r in raws if r]
                 value, err = coerce_multi(col, raws)
@@ -158,7 +167,7 @@ def form_value(field: dict, value) -> str:
     """Format a stored value for an HTML input."""
     if value is None:
         return ""
-    if field["control"] in ("multiselect", "table"):
+    if field["control"] in MULTI_CONTROLS + ("table",):
         return value  # lists are rendered by the template
     if field["data_type"] == "date" and isinstance(value, datetime):
         return value.strftime("%Y-%m-%d")
@@ -171,7 +180,7 @@ def display_value(field: dict, value) -> str:
     """Format a stored value for tables and read-only views."""
     if value is None or value == "" or value == []:
         return ""
-    if field["control"] == "multiselect" or isinstance(value, list) and field["control"] in OPTION_CONTROLS:
+    if field["control"] in MULTI_CONTROLS or isinstance(value, list) and field["control"] in OPTION_CONTROLS:
         return ", ".join(display_value(dict(field, control="dropdown"), v)
                          for v in (value if isinstance(value, list) else [value]))
     if field["control"] == "user":
@@ -191,8 +200,8 @@ def display_value(field: dict, value) -> str:
         return value.strftime("%d %b %Y")
     if field["data_type"] == "datetime" and isinstance(value, datetime):
         return value.strftime("%d %b %Y %H:%M")
-    if field["data_type"] == "file" and isinstance(value, dict):
-        return value.get("original_name", "")
+    if field["data_type"] == "file":
+        return ", ".join(m.get("original_name", "") for m in file_metas(value))
     return str(value)
 
 
@@ -238,9 +247,9 @@ class RecordRepository:
         """(field, attachment meta) for each file field that has a file."""
         out = []
         for f in ScreenRepository.fields(screen, include_archived=True):
-            meta = record.get("data", {}).get(f["key"])
-            if f["control"] == "file" and isinstance(meta, dict) and meta.get("path"):
-                out.append((f, meta))
+            if f["control"] == "file":
+                for meta in file_metas(record.get("data", {}).get(f["key"])):
+                    out.append((f, meta))
         return out
 
     def file_path(self, meta: dict) -> Optional[str]:
@@ -282,6 +291,22 @@ class RecordRepository:
             key, control = field["key"], field["control"]
             if control == "auto_number":
                 continue
+            if control == "file" and field.get("multiple"):
+                picked = [u for u in (files.getlist(key) if files else []) if u and u.filename]
+                bad = [u.filename for u in picked if field.get("accept") and
+                       os.path.splitext(u.filename)[1].lower() not in field["accept"].split(",")]
+                removed = set(form.getlist(key + "__remove")) if hasattr(form, "getlist") else set()
+                kept = [m for m in file_metas(current.get(key)) if m["path"] not in removed]
+                if bad:
+                    errors[key] = "Allowed file types: %s" % field["accept"]
+                elif field.get("required") and not kept and not picked:
+                    errors[key] = "Attach at least one file."
+                else:
+                    if picked:
+                        uploads[key] = picked
+                    if removed or not isinstance(current.get(key), list):
+                        data[key] = kept
+                continue
             if control == "file":
                 upload = files.get(key) if files else None
                 if upload and upload.filename:
@@ -296,7 +321,7 @@ class RecordRepository:
             if control == "checkbox":
                 data[key] = form.get(key) in ("1", "on", "true")
                 continue
-            if control == "multiselect":
+            if control in MULTI_CONTROLS:
                 raws = form.getlist(key) if hasattr(form, "getlist") else [form.get(key)]
                 value, error = coerce_multi(field, raws, keep=current.get(key))
                 if error:
@@ -379,27 +404,42 @@ class RecordRepository:
             return
         folder = os.path.join(self.upload_root, screen["slug"], str(record["_id"]))
         os.makedirs(folder, exist_ok=True)
-        for key, upload in uploads.items():
+        for key, picked in uploads.items():
             field = next(f for f in screen["fields"] if f["key"] == key)
-            stored = target_filename(record.get("number"), field, upload.filename)
-            stamp = utcnow().strftime("%Y%m%dT%H%M%S")
-            disk_name = "%s__%s" % (stamp, stored)
-            path = os.path.join(folder, disk_name)
-            sha = hashlib.sha256()
-            upload.stream.seek(0)
-            with open(path, "wb") as out:
-                for chunk in iter(lambda: upload.stream.read(65536), b""):
-                    sha.update(chunk)
-                    out.write(chunk)
-            meta = {"original_name": secure_filename(upload.filename) or "file",
-                    "stored_name": stored,
-                    "path": os.path.relpath(path, self.upload_root),
-                    "size": os.path.getsize(path), "sha256": sha.hexdigest(),
-                    "content_type": upload.mimetype, "uploaded_by": user.username,
-                    "uploaded_at": utcnow()}
-            self.db.attachments.insert_one(dict(meta, record_id=record["_id"],
-                                                screen_id=screen["_id"], field=key))
-            record["data"][key] = meta
+            many = isinstance(picked, list)
+            if many:
+                existing = file_metas(record["data"].get(key))
+                record["data"][key] = list(existing)
+            for upload in (picked if many else [picked]):
+                stored = target_filename(record.get("number"), field, upload.filename)
+                if many:
+                    taken = {m["stored_name"] for m in record["data"][key]}
+                    base, ext = os.path.splitext(stored)
+                    n = len(record["data"][key]) + 1
+                    stored = "%s_%d%s" % (base, n, ext)
+                    while stored in taken:
+                        n += 1
+                        stored = "%s_%d%s" % (base, n, ext)
+                stamp = utcnow().strftime("%Y%m%dT%H%M%S%f")
+                path = os.path.join(folder, "%s__%s" % (stamp, stored))
+                sha = hashlib.sha256()
+                upload.stream.seek(0)
+                with open(path, "wb") as out:
+                    for chunk in iter(lambda: upload.stream.read(65536), b""):
+                        sha.update(chunk)
+                        out.write(chunk)
+                meta = {"original_name": secure_filename(upload.filename) or "file",
+                        "stored_name": stored,
+                        "path": os.path.relpath(path, self.upload_root),
+                        "size": os.path.getsize(path), "sha256": sha.hexdigest(),
+                        "content_type": upload.mimetype, "uploaded_by": user.username,
+                        "uploaded_at": utcnow()}
+                self.db.attachments.insert_one(dict(meta, record_id=record["_id"],
+                                                    screen_id=screen["_id"], field=key))
+                if many:
+                    record["data"][key].append(meta)
+                else:
+                    record["data"][key] = meta
 
     # ---- ownership ----
     @staticmethod
