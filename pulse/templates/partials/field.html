@@ -164,6 +164,14 @@
   <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
   {%- if f.control == "auto_number" -%}
     <input class="input mono" id="{{ fid }}" value="{{ value or number or '' }}" readonly tabindex="-1">
+  {%- elif f.control == "calculated" -%}
+    {%- set c = f.calc or {} -%}
+    <div class="calc-box">
+      <input class="input calc-out tnum" id="{{ fid }}" value="{{ value }}" readonly tabindex="-1"
+        data-calc data-calc-a="{{ c.a }}" data-calc-b="{{ c.b }}" data-calc-op="{{ c.op }}" data-calc-unit="{{ c.unit or '' }}" data-calc-decimals="{{ c.decimals if c.decimals is not none else 2 }}"
+        placeholder="Calculated">
+      {% if c.unit %}<span class="calc-unit">{{ c.unit }}</span>{% endif %}
+    </div>
   {%- elif f.control == "text" -%}
     <input class="input" id="{{ fid }}" name="{{ f.key }}" value="{{ value }}"
       {% if f.data_type in ("integer", "decimal") %}type="number" {% if f.data_type == "decimal" %}step="any"{% endif %}{% else %}type="text"{% endif %}

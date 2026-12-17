@@ -78,6 +78,7 @@ def register(app: Flask) -> None:
             click.echo("An 'incident' screen already exists; nothing changed.")
 
     register_cleanup(app)
+    register_reset(app)
 
 
 CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",
@@ -120,3 +121,88 @@ def register_cleanup(app: Flask) -> None:
         for name, n in counts.items():
             click.echo("  %-15s %d removed" % (name, n))
         click.echo("Done.")
+
+
+RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications")
+
+
+def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "") -> dict:
+    """Remove test data before go-live. Keeps users, menus, screens, tabs and fields.
+
+    Deletes records, record-number counters (numbering restarts at 0001), attachments,
+    audit trail, notifications and uploaded files. With clear_options, also empties the
+    option list of every dropdown, radio and multi-select field (table columns keep theirs),
+    ready to be filled again with "Paste values". With backup_dir, everything removed is
+    first written there as JSON.
+    """
+    import json
+    import os
+    import shutil
+
+    from bson import json_util
+
+    if backup_dir:
+        os.makedirs(backup_dir, exist_ok=True)
+        for name in RESET_COLLECTIONS + (("screens",) if clear_options else ()):
+            with open(os.path.join(backup_dir, name + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(list(db[name].find()), fh, default=json_util.default)
+    counts = {name: db[name].delete_many({}).deleted_count for name in RESET_COLLECTIONS}
+    cleared = 0
+    if clear_options:
+        from .screens import OPTION_CONTROLS
+
+        for screen in db.screens.find():
+            fields = screen.get("fields", [])
+            touched = False
+            for f in fields:
+                if f.get("control") in OPTION_CONTROLS and f.get("options"):
+                    f["options"] = []
+                    f["default"] = None
+                    cleared += 1
+                    touched = True
+            if touched:
+                db.screens.update_one({"_id": screen["_id"]}, {"$set": {"fields": fields}})
+    counts["option_lists_cleared"] = cleared
+    removed = 0
+    if os.path.isdir(upload_root):
+        for entry in os.listdir(upload_root):
+            path = os.path.join(upload_root, entry)
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+            removed += 1
+    counts["upload_entries"] = removed
+    db.users.update_many({}, {"$unset": {"list_columns": ""}})
+    return counts
+
+
+def register_reset(app: Flask) -> None:
+    @app.cli.command("reset-for-golive")
+    @click.option("--clear-options", is_flag=True,
+                  help="Also empty the value lists of dropdown, radio and multi-select fields.")
+    @click.option("--backup-dir", default="", help="Write everything removed to this folder as JSON first.")
+    @click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
+    def reset_cmd(clear_options, backup_dir, yes):
+        """Clear test data before go-live. Users, menus, screens and fields are kept."""
+        from datetime import datetime
+
+        cfg = app.config["PULSE"]
+        db = get_db()
+        upload_root = app.config["UPLOAD_PATH"]
+        backup_dir = backup_dir or "backup_before_golive_%s" % datetime.now().strftime("%Y%m%d_%H%M")
+        click.echo("Database: %s on %s" % (cfg["mongo"]["db_name"], cfg["mongo"]["uri"]))
+        click.echo("Uploads:  %s" % upload_root)
+        click.echo("Will delete: %d records, %d audit entries, %d notifications, record counters, uploaded files." % (
+            db.records.count_documents({}), db.audit.count_documents({}), db.notifications.count_documents({})))
+        if clear_options:
+            click.echo("Will also EMPTY the value lists of every dropdown, radio and multi-select field.")
+        click.echo("Kept: users, menus, screens, tabs and fields%s." % ("" if clear_options else ", dropdown values"))
+        click.echo("Backup:   %s" % backup_dir)
+        if not yes and not click.confirm("Continue?", default=False):
+            click.echo("Cancelled; nothing deleted.")
+            return
+        counts = reset_for_golive(db, upload_root, clear_options, backup_dir)
+        for name, n in counts.items():
+            click.echo("  %-22s %d" % (name, n))
+        click.echo("Done. Record numbers restart at 0001.")

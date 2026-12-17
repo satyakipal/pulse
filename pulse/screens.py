@@ -34,7 +34,17 @@ CONTROLS = {
     "file": ("File upload", ("file",)),
     "auto_number": ("Record number (MM-YY-ACRONYM-0001)", ("string",)),
     "table": ("Table (rows and columns)", ("table",)),
+    "calculated": ("Calculated (from two fields)", ("decimal",)),
 }
+CALC_OPS = {"+": "Add (+)", "-": "Subtract (−)", "*": "Multiply (×)", "/": "Divide (÷)"}
+CALC_UNITS = {"minutes": "Minutes", "hours": "Hours", "days": "Days"}
+
+
+def calc_operands(screen: dict, exclude_key: str = "") -> List[dict]:
+    """Fields a calculated field can use: numbers, other calculated fields, dates."""
+    return [f for f in screen.get("fields", []) if f.get("active", True) and f["key"] != exclude_key
+            and ((f["control"] == "text" and f["data_type"] in ("integer", "decimal"))
+                 or f["control"] in ("calculated", "date", "datetime"))]
 DATA_TYPES = {
     "string": "String", "integer": "Integer", "decimal": "Decimal", "boolean": "Boolean",
     "date": "Date", "datetime": "Date / timestamp", "file": "File",
@@ -61,7 +71,7 @@ COLUMN_TYPES = {
 }
 MAX_COLUMNS = 20
 WIDTHS = {"third": "One third", "half": "Half", "two_thirds": "Two thirds", "full": "Full row"}
-DEFAULT_WIDTH = {"textarea": "full", "markdown": "full", "file": "half", "table": "full",
+DEFAULT_WIDTH = {"calculated": "third", "textarea": "full", "markdown": "full", "file": "half", "table": "full",
                  "multiselect": "half", "multidropdown": "third"}
 
 KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -278,6 +288,36 @@ def _bool(v) -> bool:
 OPTION_COLORS = ("grey", "red", "amber", "green", "blue", "indigo", "pink")
 
 
+def parse_bulk(text: str) -> List[str]:
+    """Option labels from pasted text: comma- or line-separated, "quoted, values" allowed.
+    Blank and repeated entries are dropped (case-insensitive)."""
+    import csv
+    import io
+
+    out, seen = [], set()
+    for row in csv.reader(io.StringIO((text or "").replace("\t", ",")), skipinitialspace=True):
+        for cell in row:
+            label = cell.strip().strip('"').strip()
+            if label and label.lower() not in seen:
+                seen.add(label.lower())
+                out.append(label[:MAX_LABEL])
+    return out[:500]
+
+
+def merge_bulk(labels: List[str], values: List[str], actives: List[str], colors: List[str], text: str):
+    """Append pasted labels not already in the list to the parallel option lists."""
+    have = {(l or "").strip().lower() for l in labels}
+    labels, values, actives, colors = list(labels), list(values), list(actives), list(colors)
+    for label in parse_bulk(text):
+        if label.lower() not in have:
+            have.add(label.lower())
+            labels.append(label)
+            values.append("")
+            actives.append("1")
+            colors.append("")
+    return labels, values, actives, colors
+
+
 def clean_options(labels: List[str], values: List[str], actives: List[str],
                   colors: Optional[List[str]] = None) -> List[dict]:
     """Build the option list from parallel form lists. Values are kept for existing options."""
@@ -336,6 +376,26 @@ def clean_columns(labels: List[str], keys: List[str], types: List[str], options:
                 raise SchemaError("Column %s needs options, separated by commas." % label)
         out.append(col)
     return out[:MAX_COLUMNS]
+
+
+def _clean_calc(values: Dict, screen: dict, key: str) -> dict:
+    """Check a calculated field's two operands and operator. Dates can only be subtracted,
+    giving the gap in minutes, hours or days."""
+    operands = {f["key"]: f for f in calc_operands(screen, key)}
+    a, b = values.get("calc_a") or "", values.get("calc_b") or ""
+    op = values.get("calc_op") or ""
+    if a not in operands or b not in operands:
+        raise SchemaError("Choose the two fields to calculate from.")
+    if op not in CALC_OPS:
+        raise SchemaError("Choose an operation.")
+    dates = [operands[x]["control"] in ("date", "datetime") for x in (a, b)]
+    if any(dates):
+        if not all(dates) or op != "-":
+            raise SchemaError("Dates can only be subtracted from other dates.")
+    unit = values.get("calc_unit") if values.get("calc_unit") in CALC_UNITS else "minutes"
+    raw = str(values.get("calc_decimals") or "2").strip()
+    decimals = int(raw) if raw.isdigit() and int(raw) <= 6 else 2
+    return {"calc": {"a": a, "op": op, "b": b, "unit": unit if any(dates) else None, "decimals": decimals}}
 
 
 def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
@@ -403,6 +463,10 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         if not field["columns"]:
             raise SchemaError("Add at least one column to the table.")
 
+    if control == "calculated":
+        field.update(_clean_calc(values, screen, key))
+        field["required"] = False
+
     if control in OPTION_CONTROLS:
         field["options"] = values.get("options") or []
         if not [o for o in field["options"] if o["active"]]:
@@ -416,7 +480,7 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         field["accept"] = ",".join(exts) or None
 
     raw_default = values.get("default")
-    if raw_default not in (None, "") and control not in ("file", "auto_number", "table",
+    if raw_default not in (None, "") and control not in ("file", "auto_number", "table", "calculated",
                                                          "multiselect", "multidropdown", "user"):
         from .records import coerce_value  # local import avoids a cycle
 

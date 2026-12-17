@@ -176,6 +176,55 @@ def form_value(field: dict, value) -> str:
     return str(value)
 
 
+def _num(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value).strip()) if str(value).strip() else None
+    except ValueError:
+        return None
+
+
+def calc_value(field: dict, data: Dict):
+    """Result of a calculated field from the record's data, or None if an input is missing."""
+    cfg = field.get("calc") or {}
+    a, b = data.get(cfg.get("a")), data.get(cfg.get("b"))
+    if isinstance(a, datetime) or isinstance(b, datetime):
+        if not (isinstance(a, datetime) and isinstance(b, datetime)):
+            return None
+        seconds = (a.replace(tzinfo=None) - b.replace(tzinfo=None)).total_seconds()
+        result = seconds / {"minutes": 60, "hours": 3600, "days": 86400}.get(cfg.get("unit") or "minutes", 60)
+    else:
+        x, y = _num(a), _num(b)
+        if x is None or y is None:
+            return None
+        op = cfg.get("op")
+        if op == "+":
+            result = x + y
+        elif op == "-":
+            result = x - y
+        elif op == "*":
+            result = x * y
+        elif op == "/":
+            if y == 0:
+                return None
+            result = x / y
+        else:
+            return None
+    result = round(result, int(cfg.get("decimals", 2)))
+    return int(result) if float(result).is_integer() else result
+
+
+def apply_calculated(screen: dict, data: Dict) -> None:
+    """Fill every calculated field; twice, so one may use another."""
+    calcs = [f for f in ScreenRepository.fields(screen) if f["control"] == "calculated"]
+    for _ in range(2):
+        for f in calcs:
+            data[f["key"]] = calc_value(f, data)
+
+
 def display_value(field: dict, value) -> str:
     """Format a stored value for tables and read-only views."""
     if value is None or value == "" or value == []:
@@ -194,6 +243,9 @@ def display_value(field: dict, value) -> str:
             if o["value"] == value:
                 return o["label"] + ("" if o["active"] else " (retired)")
         return str(value)
+    if field["control"] == "calculated":
+        unit = (field.get("calc") or {}).get("unit")
+        return "%s%s" % (value, (" " + unit) if unit else "")
     if field["data_type"] == "boolean":
         return "Yes" if value else "No"
     if field["data_type"] == "date" and isinstance(value, datetime):
@@ -289,7 +341,7 @@ class RecordRepository:
         current = (record or {}).get("data", {})
         for field in ScreenRepository.fields(screen):
             key, control = field["key"], field["control"]
-            if control == "auto_number":
+            if control in ("auto_number", "calculated"):
                 continue
             if control == "file" and field.get("multiple"):
                 picked = [u for u in (files.getlist(key) if files else []) if u and u.filename]
@@ -371,6 +423,7 @@ class RecordRepository:
         for field in ScreenRepository.fields(screen):
             if field["control"] == "auto_number":
                 data[field["key"]] = number  # auto-number fields show the record number
+        apply_calculated(screen, data)
         doc = {"screen_id": screen["_id"], "screen_version": screen.get("version", 1),
                "menu_id": menu_id, "number": number, "data": data,
                "created_at": now, "updated_at": now,
@@ -389,6 +442,7 @@ class RecordRepository:
         before = record.get("data", {})
         merged = dict(before)
         merged.update(data)
+        apply_calculated(screen, merged)
         record["data"] = merged
         self._store_files(screen, record, uploads, user)
         changes = {k: [before.get(k), v] for k, v in record["data"].items() if before.get(k) != v}

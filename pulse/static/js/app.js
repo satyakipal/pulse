@@ -161,6 +161,48 @@
     var body = form.querySelector("[data-options]");
     var tpl = form.querySelector("[data-option-template]");
     var add = form.querySelector("[data-opt-add]");
+    var bulk = form.querySelector("[data-opt-bulk]");
+    var bulkAdd = form.querySelector("[data-opt-bulk-add]");
+    function parseBulk(text) {
+      var out = [], cur = "", q = false;
+      text = text.replace(/\t/g, ",");
+      for (var i = 0; i <= text.length; i++) {
+        var ch = text.charAt(i);
+        if (i === text.length || (!q && (ch === "," || ch === "\n" || ch === "\r"))) { out.push(cur.trim()); cur = ""; }
+        else if (ch === '"') { q = !q; }
+        else { cur += ch; }
+      }
+      return out.filter(function (v) { return v; });
+    }
+    if (bulk && bulkAdd && body && tpl) bulkAdd.addEventListener("click", function () {
+      var have = {};
+      body.querySelectorAll("input[name=option_label]").forEach(function (i) { have[i.value.trim().toLowerCase()] = true; });
+      var added = 0, skipped = 0;
+      parseBulk(bulk.value).forEach(function (label) {
+        if (have[label.toLowerCase()]) { skipped++; return; }
+        have[label.toLowerCase()] = true;
+        body.appendChild(tpl.content.cloneNode(true));
+        body.lastElementChild.querySelector("input[name=option_label]").value = label.slice(0, 80);
+        added++;
+      });
+      bulk.value = "";
+      var note = form.querySelector("[data-opt-bulk-note]");
+      if (note) note.textContent = "Added " + added + " value" + (added === 1 ? "" : "s") + (skipped ? ", skipped " + skipped + " already in the list" : "") + ". Click Save field to keep them.";
+    });
+    /* Calculated field: show the unit only when two dates are picked, and only allow subtract. */
+    var picks = form.querySelectorAll("[data-calc-pick]");
+    function syncCalc() {
+      var dates = Array.prototype.some.call(picks, function (p) {
+        var o = p.options[p.selectedIndex]; return o && o.getAttribute("data-kind") === "date";
+      });
+      var wrap = form.querySelector("[data-calc-unit-wrap]");
+      if (wrap) wrap.hidden = !dates;
+      var op = form.querySelector("select[name=calc_op]");
+      if (op) Array.prototype.forEach.call(op.options, function (o) { o.disabled = dates && o.value !== "-"; });
+      if (op && dates) op.value = "-";
+    }
+    picks.forEach(function (p) { p.addEventListener("change", syncCalc); });
+    if (picks.length) syncCalc();
     if (add) add.addEventListener("click", function () {
       body.appendChild(tpl.content.cloneNode(true));
       body.lastElementChild.querySelector("input[name=option_label]").focus();
@@ -529,4 +571,93 @@
       });
     });
   });
+})();
+
+
+/* Calculated fields on record forms: recompute as the inputs change. */
+(function () {
+  "use strict";
+  var outs = document.querySelectorAll("[data-calc]");
+  if (!outs.length) return;
+  function val(form, key, results) {
+    if (key in results) return results[key];
+    var el = form.querySelector('[name="' + key + '"]');
+    if (!el || el.value === "") return null;
+    if (el.getAttribute("data-kind") === "date" || /^\d{4}-\d{2}-\d{2}/.test(el.value)) {
+      var t = Date.parse(el.value.length === 10 ? el.value + "T00:00" : el.value);
+      return isNaN(t) ? null : { date: t };
+    }
+    var n = parseFloat(el.value);
+    return isNaN(n) ? null : n;
+  }
+  function run() {
+    var results = {};
+    for (var pass = 0; pass < 2; pass++) {
+      outs.forEach(function (out) {
+        var form = out.form || document;
+        var a = val(form, out.getAttribute("data-calc-a"), results), b = val(form, out.getAttribute("data-calc-b"), results);
+        var op = out.getAttribute("data-calc-op"), dec = parseInt(out.getAttribute("data-calc-decimals") || "2", 10);
+        var r = null;
+        if (a !== null && b !== null) {
+          if (typeof a === "object" || typeof b === "object") {
+            if (typeof a === "object" && typeof b === "object") {
+              var div = { minutes: 60000, hours: 3600000, days: 86400000 }[out.getAttribute("data-calc-unit") || "minutes"];
+              r = (a.date - b.date) / div;
+            }
+          } else if (op === "+") r = a + b; else if (op === "-") r = a - b;
+          else if (op === "*") r = a * b; else if (op === "/") r = b === 0 ? null : a / b;
+        }
+        if (r !== null) r = Math.round(r * Math.pow(10, dec)) / Math.pow(10, dec);
+        var key = out.id.replace(/^f_/, "");
+        results[key] = r;
+        out.value = r === null ? "" : String(r);
+      });
+    }
+  }
+  document.addEventListener("input", run);
+  document.addEventListener("change", run);
+  run();
+})();
+
+/* Date and time pickers: a calendar with typed hour and minute boxes instead of scrolling lists.
+   The submitted value keeps the same format (2026-12-31 / 2026-12-31T14:30). */
+(function () {
+  "use strict";
+  if (!window.flatpickr) return;
+  function setup(el) {
+    if (el._flatpickr || el.disabled || el.closest("template")) return;
+    var withTime = el.type === "datetime-local";
+    el.type = "text";
+    el.setAttribute("data-kind", "date");
+    window.flatpickr(el, {
+      enableTime: withTime, time_24hr: true, allowInput: true, minuteIncrement: 1,
+      dateFormat: withTime ? "Y-m-d\\TH:i" : "Y-m-d",
+      altInput: true, altFormat: withTime ? "d M Y H:i" : "d M Y",
+      onChange: function () { el.dispatchEvent(new Event("change", { bubbles: true })); },
+      onReady: function (_, __, fp) {
+        if (fp.altInput) { fp.altInput.className = el.className + " fp-alt"; fp.altInput.placeholder = withTime ? "dd Mmm yyyy hh:mm" : "dd Mmm yyyy"; }
+        var bar = document.createElement("div");
+        bar.className = "fp-quick";
+        [["Now", 0], ["Today", 0], ["Clear", null]].forEach(function (q, i) {
+          if (!withTime && i === 0) return;
+          var b = document.createElement("button");
+          b.type = "button"; b.textContent = q[0];
+          b.addEventListener("click", function () {
+            if (q[1] === null) fp.clear();
+            else { var d = new Date(); if (q[0] === "Today" && withTime) d.setHours(0, 0, 0, 0); fp.setDate(d, true); }
+            fp.close();
+          });
+          bar.appendChild(b);
+        });
+        fp.calendarContainer.appendChild(bar);
+      }
+    });
+  }
+  function scan(root) {
+    (root.querySelectorAll ? root : document).querySelectorAll('input[type="date"], input[type="datetime-local"]').forEach(setup);
+  }
+  scan(document);
+  new MutationObserver(function (muts) {
+    muts.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) { if (n.matches && n.matches('input[type="date"], input[type="datetime-local"]')) setup(n); else scan(n); } }); });
+  }).observe(document.body, { childList: true, subtree: true });
 })();

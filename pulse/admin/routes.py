@@ -6,7 +6,8 @@ from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
 from ..records import RecordRepository
 from ..screens import (COLUMN_TYPES, CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
-                       ScreenRepository, clean_columns, clean_options)
+                       ScreenRepository, clean_columns, clean_options,
+                       CALC_OPS, CALC_UNITS, calc_operands, merge_bulk)
 from . import bp
 
 
@@ -205,10 +206,11 @@ def field_form(screen_id, field_id=None):
         abort(404)
     if request.method == "POST":
         values = request.form.to_dict()
-        values["options"] = clean_options(request.form.getlist("option_label"),
-                                          request.form.getlist("option_value"),
-                                          request.form.getlist("option_active"),
-                                          request.form.getlist("option_color"))
+        values["options"] = clean_options(*merge_bulk(request.form.getlist("option_label"),
+                                                      request.form.getlist("option_value"),
+                                                      request.form.getlist("option_active"),
+                                                      request.form.getlist("option_color"),
+                                                      request.form.get("option_bulk", "")))
         try:
             values["columns"] = clean_columns(request.form.getlist("col_label"),
                                               request.form.getlist("col_key"),
@@ -229,6 +231,8 @@ def field_form(screen_id, field_id=None):
                            values=field_values, tabs=ScreenRepository.tabs(screen),
                            controls=CONTROLS, data_types=DATA_TYPES, widths=WIDTHS,
                            colors=OPTION_COLORS, column_types=COLUMN_TYPES, admin_section="screens",
+                           calc_fields=calc_operands(screen, (field or {}).get("key", "")),
+                           calc_ops=CALC_OPS, calc_units=CALC_UNITS,
                            page_title=("Edit field" if field else "Add field"))
 
 

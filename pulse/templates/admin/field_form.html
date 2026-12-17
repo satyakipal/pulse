@@ -32,16 +32,44 @@
 
     <div class="field" data-show-for="text textarea markdown"><label for="max_char">Max characters</label>
       <input class="input" id="max_char" name="max_char" value="{{ values.max_char or '' }}" inputmode="numeric" placeholder="255"></div>
-    <div class="field" data-hide-for="file auto_number table multiselect multidropdown user"><label for="default">Default value</label>
+    <div class="field" data-hide-for="file auto_number table multiselect multidropdown user calculated"><label for="default">Default value</label>
       <input class="input" id="default" name="default" value="{{ values.default if values.default is not none else '' }}" placeholder="Pre-filled on new records"><span class="caption" data-show-for="dropdown radio">Use the option's value, e.g. p1.</span></div>
 
-    <div class="field" data-hide-for="file checkbox auto_number table multiselect radio"><label for="placeholder">Placeholder</label>
+    <div class="field" data-hide-for="file checkbox auto_number table multiselect radio calculated"><label for="placeholder">Placeholder</label>
       <input class="input" id="placeholder" name="placeholder" value="{{ values.placeholder or '' }}"></div>
     <div class="field"><label for="help">Help text</label>
       <input class="input" id="help" name="help" value="{{ values.help or '' }}" maxlength="200"></div>
 
     <div class="field" data-show-for="auto_number"><label>Number format</label>
       <input class="input mono" value="MM-YY-ACRONYM-0001" disabled><span class="caption">Shows the record's number. The acronym comes from the parent menu (set it under Menus).</span></div>
+    <div class="field calc-config" data-show-for="calculated">
+      <label>Calculation</label>
+      {% set c = values.calc or {} %}
+      {% if calc_fields %}
+      <div class="calc-row">
+        <select class="input select" name="calc_a" aria-label="First field" data-calc-pick>
+          <option value="">First field…</option>
+          {% for o in calc_fields %}<option value="{{ o.key }}" data-kind="{{ 'date' if o.control in ('date', 'datetime') else 'num' }}" {% if (values.calc_a or c.a) == o.key %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+        </select>
+        <select class="input select calc-op" name="calc_op" aria-label="Operation">
+          {% for k, lab in calc_ops.items() %}<option value="{{ k }}" {% if (values.calc_op or c.op) == k %}selected{% endif %}>{{ lab }}</option>{% endfor %}
+        </select>
+        <select class="input select" name="calc_b" aria-label="Second field" data-calc-pick>
+          <option value="">Second field…</option>
+          {% for o in calc_fields %}<option value="{{ o.key }}" data-kind="{{ 'date' if o.control in ('date', 'datetime') else 'num' }}" {% if (values.calc_b or c.b) == o.key %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="calc-row">
+        <label class="caption" data-calc-unit-wrap>Result in
+          <select class="input input-sm select" name="calc_unit">{% for k, lab in calc_units.items() %}<option value="{{ k }}" {% if (values.calc_unit or c.unit) == k %}selected{% endif %}>{{ lab }}</option>{% endfor %}</select></label>
+        <label class="caption">Decimal places
+          <input class="input input-sm" type="number" min="0" max="6" name="calc_decimals" value="{{ values.calc_decimals or c.get('decimals', 2) }}" style="width:70px"></label>
+      </div>
+      <span class="caption">Pick number fields (Text input with Integer or Decimal type), other calculated fields, or two dates. Dates can only be subtracted: for example End Time − Start Time in minutes. The result updates as users type and is saved with the record.</span>
+      {% else %}
+      <span class="caption">Add at least one number field (Text input with Integer or Decimal type) or date field to this screen first.</span>
+      {% endif %}
+    </div>
     <div class="field" data-show-for="file"><label for="accept">Allowed file types</label>
       <input class="input mono" id="accept" name="accept" value="{{ values.accept or '' }}" placeholder=".pdf,.docx"><span class="caption">Leave empty to allow any type.</span></div>
   </div>
@@ -106,10 +134,19 @@
       </tr>
     </template>
     <button type="button" class="btn btn-outline btn-sm" data-opt-add>+ Add option</button>
+    <div class="bulk-box">
+      <label class="ff-label" for="option_bulk">Paste values</label>
+      <textarea class="input textarea" id="option_bulk" name="option_bulk" rows="3" data-opt-bulk
+        placeholder="Comma-separated or one per line, e.g. Fednet, ISSUER, DDA, &quot;Service Provider, UAE&quot;"></textarea>
+      <div class="bulk-foot">
+        <button type="button" class="btn btn-secondary btn-sm" data-opt-bulk-add>Add to list</button>
+        <span class="caption" data-opt-bulk-note>Values already in the list are skipped. Anything left here is also added when you save.</span>
+      </div>
+    </div>
   </div>
 
   <div class="flag-row">
-    <label class="check" data-hide-for="auto_number checkbox"><input type="checkbox" name="required" value="1" {% if values.required in (True, '1') %}checked{% endif %}><span>Mandatory</span></label>
+    <label class="check" data-hide-for="auto_number checkbox calculated"><input type="checkbox" name="required" value="1" {% if values.required in (True, '1') %}checked{% endif %}><span>Mandatory</span></label>
     <label class="check"><input type="checkbox" name="show_in_list" value="1" {% if values.show_in_list in (True, '1') %}checked{% endif %}><span>Show as a column in the list</span></label>
     <label class="check" data-hide-for="file"><input type="checkbox" name="searchable" value="1" {% if values.searchable in (True, '1') %}checked{% endif %}><span>Searchable (dropdowns become list filters)</span></label>
     <label class="check" data-show-for="table"><input type="checkbox" name="transpose" value="1" {% if values.transpose in (True, '1') %}checked{% endif %}><span>Transpose (column names down the left, each entry as a column)</span></label>
