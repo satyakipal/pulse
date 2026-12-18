@@ -18,7 +18,7 @@
         <tr data-map-row="{{ i }}">
           <td><b>{{ h }}</b><div class="mono caption muted bu-sample">{{ samples[h][:60] or "(empty)" }}</div></td>
           <td class="bu-arrow {% if keys %}on{% endif %}" data-map-arrow aria-hidden="true">→</td>
-          <td class="wrap bu-chips-cell">
+          <td class="bu-chips-cell">
             <span data-chips>
             {% for k in keys %}{% set f = fmap[k] %}<span class="map-chip" data-text="{{ '1' if f.control == 'text' and f.data_type == 'string' else '0' }}"><span>{{ f.label }}</span> <span class="caption">{{ f.control }}</span><input type="hidden" name="map_{{ i }}" value="{{ k }}"><button type="button" class="chip-x" aria-label="Remove {{ f.label }}">×</button></span>{% endfor %}
             </span>
@@ -41,7 +41,7 @@
     <div class="card">
       <h2>Mandatory fields of {{ ctx.parent.name }}</h2>
       <p class="muted">Every mandatory field must be mapped or given a fixed value. A fixed value fills the field when it isn't in the file or its cell is empty.</p>
-      <table class="table bu-table">
+      <table class="table bu-table bu-fixed">
         <tbody>
         {% for f in required %}
           <tr><td>{{ f.label }}</td>

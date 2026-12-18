@@ -449,3 +449,55 @@ def test_calculated_fields_filled_from_imported_data(seeded, client, app):
     with app.app_context():
         got = {r["data"]["ref_no"]: r["data"].get("time_to_resolve") for r in get_db().records.find({"bulk_id": {"$exists": True}})}
     assert got == {"SD-1": 90, "SD-2": None}
+
+
+def test_options_without_a_colour_get_one():
+    from pulse.records import chip_class
+
+    def field(key, label, *labels):
+        return {"key": key, "label": label, "options": [{"value": l.lower(), "label": l, "color": ""} for l in labels]}
+    status = field("status", "Status", "Open", "RCA In Progress", "Closed", "Closed without RCA", "On Hold", "Cancelled")
+    assert [chip_class(status, v) for v in ("open", "rca in progress", "closed", "closed without rca", "on hold", "cancelled")] == \
+        ["chip-c-indigo", "chip-c-amber", "chip-c-green", "chip-c-green", "chip-c-pink", "chip-c-grey"]
+    sev = field("severity", "Severity", "P1-Critical", "P2-Major", "P3-Medium")
+    assert [chip_class(sev, v) for v in ("p1-critical", "p2-major", "p3-medium")] == ["chip-c-red", "chip-c-amber", "chip-c-blue"]
+    impact = field("sharing_impact", "Sharing Impact", "Major", "Minor", "No Impact")
+    assert [chip_class(impact, v) for v in ("major", "minor", "no impact")] == ["chip-c-red", "chip-c-blue", "chip-c-grey"]
+    kinds = field("ref_type", "Reference Type", "ITSM", "SNOW", "Remedy")
+    got = [chip_class(kinds, v) for v in ("itsm", "snow", "remedy")]
+    assert len(set(got)) == 3 and all(c.startswith("chip-c-") for c in got)
+    # a colour picked in the builder still wins
+    kinds["options"][0]["color"] = "red"
+    assert chip_class(kinds, "itsm") == "chip-c-red"
+
+
+def test_imported_tickets_show_coloured_chips(seeded, client, app):
+    with app.app_context():
+        sr = ScreenRepository(get_db())
+        s = sr.by_slug("incident")
+        f = next(x for x in s["fields"] if x["key"] == "ref_type")
+        sr.save_field(s, dict(f, default="", options=[dict(o, color="") for o in f["options"]]), field_id=f["id"])
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:1])
+    _map(client, uid, {"fixed_severity": "p1"})
+    with app.app_context():
+        get_db().bulk_uploads.update_one({}, {"$set": {"mapping.lookups": {"status": [["wip", "in_progress"]],
+                                                                           "severity": [["high", "p1"]]}}})
+    post(client, "/tools/bulk/%s/validate" % uid, {"action": "validate"}, page="/my")
+    post(client, "/tools/bulk/%s/import" % uid, {}, page="/my")
+    html = client.get("/m/list-incident").get_data(as_text=True)
+    row = html[html.index("SD-1") - 2000:html.index("SD-1") + 2000]
+    assert 'chip chip-c-' in row and "chip-jira" not in row
+
+
+def test_mapping_pages_layout_hooks(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:2])
+    _map(client, uid, action="save")
+    html = client.get("/tools/bulk/%s/map" % uid).get_data(as_text=True)
+    assert 'class="table bu-table bu-fixed"' in html and 'td class="bu-chips-cell"' in html
+    html = client.get("/tools/bulk/%s/values" % uid).get_data(as_text=True)
+    assert 'class="bu-values"' in html and "data-lk " in html and "data-lk-state" in html
+    assert 'data-auto="open"' in html  # "Open" in the file matches the Open option by name

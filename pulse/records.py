@@ -262,11 +262,41 @@ def display_value(field: dict, value) -> str:
     return str(value)
 
 
+_LEVELS = [(re.compile(r"\b(p|sev(erity)?|priority) ?-?1\b", re.I), "red"),
+           (re.compile(r"\b(p|sev(erity)?|priority) ?-?2\b", re.I), "amber"),
+           (re.compile(r"\b(p|sev(erity)?|priority) ?-?3\b", re.I), "blue"),
+           (re.compile(r"\b(p|sev(erity)?|priority) ?-?[4-9]\b", re.I), "grey"),
+           (re.compile(r"^no\b|\bnone\b|no impact|^n/?a$", re.I), "grey"),
+           (re.compile(r"critical|blocker|urgent|\bhigh\b|\bmajor\b|full", re.I), "red"),
+           (re.compile(r"medium|moderate|partial", re.I), "amber"),
+           (re.compile(r"\blow\b|minor", re.I), "blue")]
+_STATUS_COLORS = {"closed": "green", "progress": "amber", "pending": "pink", "open": "indigo"}
+_PALETTE = ("indigo", "blue", "pink", "amber", "green", "red", "grey")
+
+
+def auto_color(field: dict, option: dict, index: int) -> str:
+    """Colour of an option nobody gave a colour (e.g. lists made with "Paste values"):
+    Status options by their meaning (closed green, in progress amber, pending pink, open
+    indigo, cancelled grey); severity-like labels by level; anything else from a fixed
+    palette by the option's position, so the same option always has the same colour."""
+    from .indexing import STATUS_RX, status_group
+
+    label = option.get("label") or str(option.get("value", ""))
+    if field.get("key") == "status" or STATUS_RX.search(field.get("label", "")):
+        if re.search(r"cancel|reject", label, re.I):
+            return "grey"
+        return _STATUS_COLORS.get(status_group(label), "indigo")
+    for rx, color in _LEVELS:
+        if rx.search(label):
+            return color
+    return _PALETTE[index % len(_PALETTE)]
+
+
 def chip_class(field: dict, value) -> str:
-    """CSS class for a dropdown value: the option's colour, else a class named after the value."""
-    for o in field.get("options", []):
-        if o["value"] == value and o.get("color"):
-            return "chip-c-%s" % o["color"]
+    """CSS class for a dropdown value: the option's colour, else an automatic one."""
+    for i, o in enumerate(field.get("options", [])):
+        if o["value"] == value:
+            return "chip-c-%s" % (o.get("color") or auto_color(field, o, i))
     return "chip-%s" % re.sub(r"[^a-z0-9_]", "", str(value).lower())
 
 

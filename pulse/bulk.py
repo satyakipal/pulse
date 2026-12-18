@@ -292,7 +292,7 @@ def lookup_rows(mapping: Dict, screen: dict, data: Dict) -> List[Dict]:
                 auto = auto_option(f, shown)
                 state = "mapped" if chosen and chosen != auto else ("matched" if (chosen or auto) else "missing")
                 values.append({"raw": shown, "low": low, "count": n, "option": chosen or auto or "",
-                               "state": state})
+                               "auto": auto or "", "state": state})
             out.append({"field": f, "column": col, "values": values,
                         "missing": sum(1 for v in values if v["state"] == "missing")})
     return out

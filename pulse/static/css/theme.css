@@ -754,12 +754,12 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .bu-table td { font-size: 14px; }
 .bu-map td { vertical-align: middle; }
 .bu-sample { margin-top: 2px; }
-.bu-chips-cell { min-width: 360px; }
+.bu-chips-cell { min-width: 320px; white-space: normal; }
 .map-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip-indigo-bg); color: var(--chip-indigo-fg); border-radius: 8px; padding: 3px 4px 3px 9px; margin: 2px 4px 2px 0; font-size: 13px; }
 .map-chip .caption { color: inherit; opacity: .7; }
 .chip-x { border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 15px; line-height: 1; padding: 0 4px; border-radius: 6px; }
 .chip-x:hover { background: rgba(83, 58, 253, .12); }
-.bu-add { width: auto; min-width: 130px; display: inline-block; border-style: dashed; }
+.bu-add { width: 230px !important; max-width: 100%; display: inline-block; border-style: dashed; vertical-align: middle; }
 .bu-note { background: var(--color-canvas-soft); border-left: 4px solid var(--color-primary); border-radius: 8px; padding: 10px 14px; font-size: 13.5px; margin: 0 0 var(--space-xl); }
 .bu-note.ok { border-left-color: var(--chip-green-fg); background: var(--chip-green-bg); }
 .card .bu-note { margin: var(--space-md) 0 0; }
@@ -782,3 +782,26 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .bu-arrow.on { color: var(--chip-green-fg); font-weight: 700; }
 .bu-drafts td { vertical-align: middle; }
 .bu-or-new { font-size: 16px; font-weight: 500; margin: var(--space-xl) 0 var(--space-md); }
+/* Map columns: radio column stays clear of the field picker; Mandatory fields panel fits its card. */
+.bu-map td.center, .bu-map th.center { text-align: center; width: 90px; }
+.bu-map td:nth-child(2) { width: 44px; }
+.bu-fixed { table-layout: fixed; width: 100%; }
+.bu-fixed td { white-space: normal; padding: 8px 10px; }
+.bu-fixed td:nth-child(1) { width: 32%; }
+.bu-fixed td:nth-child(2) { width: 34%; }
+.bu-fixed td:nth-child(3) { width: 34%; }
+.bu-fixed .input, .bu-fixed .select { width: 100% !important; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.bu-fixed .chip { white-space: normal; text-align: left; }
+/* Map lookup values: cards flow in two columns without gaps; long values wrap, no sideways scroll. */
+.bu-values { columns: 2 520px; column-gap: var(--space-xl); }
+.bu-values > .card { break-inside: avoid; display: inline-block; width: 100%; margin: 0 0 var(--space-xl) !important; }
+.bu-lookup { table-layout: fixed; width: 100%; }
+.bu-lookup td, .bu-lookup th { white-space: normal; word-break: break-word; }
+.bu-lookup th:nth-child(1), .bu-lookup td:nth-child(1) { width: 28%; }
+.bu-lookup th:nth-child(2), .bu-lookup td:nth-child(2) { width: 62px; }
+.bu-lookup th:nth-child(3), .bu-lookup td:nth-child(3) { width: 30px; padding-left: 0; padding-right: 0; text-align: center; }
+.bu-lookup th:nth-child(5), .bu-lookup td:nth-child(5) { width: 128px; padding-left: 8px; padding-right: 8px; }
+.bu-lookup .select { width: 100% !important; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.bu-map td:first-child { white-space: normal; max-width: 280px; }
+.bu-sample { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+.bu-map td:last-child { width: 96px; }

@@ -4,23 +4,23 @@
 <form method="post" id="values-form" data-autosave>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% set n = namespace(i=0) %}
-  <div class="bu-grid2">
+  <div class="bu-values">
   {% for g in groups %}
     <div class="card table-card">
       <h2>Excel “{{ g.column }}” → {{ g.field.label }}{% if g.field.control in multi %} <span class="caption muted">(several values per cell, split by , or ;)</span>{% endif %}</h2>
       <div class="table-wrap">
-      <table class="table bu-table">
+      <table class="table bu-table bu-lookup">
         <thead><tr><th>Value in file</th><th class="right">Rows</th><th aria-hidden="true"></th><th>Pulse option</th><th></th></tr></thead>
         <tbody>
         {% for v in g["values"][:300] %}
           <tr>
             <td><b>{{ v.raw }}</b></td><td class="right tnum muted">{{ "{:,}".format(v.count) }}</td><td class="muted" aria-hidden="true">→</td>
             <td><input type="hidden" name="lkf__{{ n.i }}" value="{{ g.field.key }}"><input type="hidden" name="lkr__{{ n.i }}" value="{{ v.low }}">
-              <select class="input select input-sm {% if v.state == 'missing' %}bu-missing{% endif %}" name="lkv__{{ n.i }}" aria-label="Option for {{ v.raw }}">
+              <select class="input select input-sm {% if v.state == 'missing' %}bu-missing{% endif %}" name="lkv__{{ n.i }}" data-lk data-auto="{{ v.auto }}" aria-label="Option for {{ v.raw }}">
                 <option value="">Choose a value…</option>
                 {% for o in g.field.options if o.active %}<option value="{{ o.value }}" {% if v.option == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
               </select></td>
-            <td>{% if v.state == "matched" %}<span class="chip chip-resolved">matched</span>{% elif v.state == "mapped" %}<span class="chip chip-open">mapped by you</span>{% else %}<span class="chip chip-p1">needs a value</span>{% endif %}</td>
+            <td>{% if v.state == "matched" %}<span class="chip chip-resolved" data-lk-state>matched</span>{% elif v.state == "mapped" %}<span class="chip chip-open" data-lk-state>mapped by you</span>{% else %}<span class="chip chip-p1" data-lk-state>needs a value</span>{% endif %}</td>
           </tr>
           {% set n.i = n.i + 1 %}
         {% endfor %}
@@ -39,7 +39,7 @@
 <div class="bu-foot">
   <a class="btn btn-outline" href="{{ url_for('tools.map_columns', upload_id=upload._id) }}">← Back</a>
   <span class="bu-foot-right">
-    {% if missing %}<span class="caption bu-warn">{{ missing }} value{{ "" if missing == 1 else "s" }} still need{{ "s" if missing == 1 else "" }} a match (those rows will fail)</span>{% endif %}
+    <span class="caption bu-warn" data-lk-missing {% if not missing %}hidden{% endif %}><span data-lk-count>{{ missing }}</span> value(s) still need a match (those rows will fail)</span>
     <button class="btn btn-outline" type="submit" form="values-form" name="action" value="save">Save values</button>
     <button class="btn btn-primary" type="submit" form="values-form" name="action" value="next">Confirm values → validate</button>
   </span>

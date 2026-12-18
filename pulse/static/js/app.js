@@ -956,3 +956,23 @@ var pulsePlace = (function () {
     form.submit();
   });
 })();
+
+/* Bulk upload, Map lookup values: the state next to each value follows the option picked. */
+(function () {
+  "use strict";
+  var selects = document.querySelectorAll("select[data-lk]");
+  if (!selects.length) return;
+  function update(sel) {
+    var chip = sel.closest("tr").querySelector("[data-lk-state]");
+    var v = sel.value, auto = sel.getAttribute("data-auto");
+    sel.classList.toggle("bu-missing", !v);
+    if (chip) {
+      chip.textContent = !v ? "needs a value" : (v === auto ? "matched" : "mapped by you");
+      chip.className = "chip " + (!v ? "chip-p1" : (v === auto ? "chip-resolved" : "chip-open"));
+    }
+    var missing = Array.prototype.filter.call(selects, function (s) { return !s.value; }).length;
+    var box = document.querySelector("[data-lk-missing]");
+    if (box) { box.hidden = !missing; box.querySelector("[data-lk-count]").textContent = missing; }
+  }
+  selects.forEach(function (sel) { sel.addEventListener("change", function () { update(sel); }); });
+})();
