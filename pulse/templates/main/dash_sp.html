@@ -50,7 +50,7 @@
       <thead><tr><th>No</th><th>Service provider</th>{% for h in d.row_heads %}<th>{{ h }}</th>{% endfor %}<th>{{ d.golive.label }}</th><th>Status</th><th>Owner</th><th>Days to go-live</th></tr></thead>
       <tbody>{% for r in d.rows %}
         {% set href = url_for('main.record', screen_slug=d.screen.slug, record_id=r.rec._id, mode='view') %}
-        <tr data-href="{{ href }}"><td><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td><td><b>{{ r.name }}</b></td>
+        <tr><td><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td><td><b>{{ r.name }}</b></td>
         {% for c in r.cells %}<td>{{ c }}</td>{% endfor %}
         <td class="tnum">{{ r.golive.strftime('%d %b %Y') if r.golive else "—" }}</td>
         <td>{% if r.rec.status_label %}<span class="tag tag-{{ r.rec.group }}">{{ r.rec.status_label }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>

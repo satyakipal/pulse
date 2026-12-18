@@ -12,7 +12,7 @@
     <tbody>
     {% for r in results %}
       {% set href = url_for('main.record', screen_slug=r.screen.slug, record_id=r.rec._id, mode='view') %}
-      <tr data-href="{{ href }}">
+      <tr>
         <td class="num"><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td>
         <td>{{ r.screen.name }}</td>
         <td class="wrap">{{ r.title|truncate(70) }}</td>

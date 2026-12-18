@@ -698,3 +698,17 @@ html[data-sidebar="hidden"] .sidebar-toggle [data-chev] { transform: rotate(180d
 .inline-form { display: inline-flex; align-items: center; margin-right: 8px; }
 .ff-label .lock { font-size: 11px; opacity: .7; cursor: help; }
 .ag-sl { font-size: 12px; color: var(--color-muted, #8a94a8); text-align: right; }
+
+/* Email ticket pop-up */
+.mail-modal { width: min(520px, 94vw); }
+.mail-people { border: 1px solid var(--card-border); border-radius: 10px; padding: 8px; margin-bottom: 10px; }
+.mail-scroll { max-height: 220px; overflow-y: auto; margin-top: 6px; display: grid; gap: 2px; }
+.mail-person { padding: 4px 6px; border-radius: 6px; }
+.mail-person:hover { background: var(--color-info-bg); }
+.notice.warn { background: #fff4dc; color: #7a4d00; border-radius: 8px; padding: 8px 12px; font-size: 13px; }
+.email-fields td.center { text-align: center; }
+.mail-modal form { display: block; }
+.mail-modal .mail-to, .mail-modal .mail-note .ff-label { display: block; margin: 10px 0 6px; }
+.mail-modal .mail-note textarea { width: 100%; box-sizing: border-box; }
+.mail-modal .mail-cc { display: flex; margin: 4px 0 6px; }
+.mail-modal .mail-people .input { width: 100%; box-sizing: border-box; }

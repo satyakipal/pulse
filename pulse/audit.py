@@ -17,7 +17,7 @@ from .util import oid, utcnow
 
 PAGE_SIZE = 50
 ACTION_LABELS = {"created": "Created", "updated": "Updated", "commented": "Commented",
-                 "deleted": "Deleted"}
+                 "deleted": "Deleted", "emailed": "Emailed"}
 
 
 def record_title(screen: dict, record: dict) -> str:
@@ -131,7 +131,7 @@ class AuditRepository:
 
     # ---- writing ----
     def log(self, screen: dict, record: dict, user, action: str,
-            changes: Optional[List[dict]] = None) -> dict:
+            changes: Optional[List[dict]] = None, notify: bool = True) -> dict:
         now = utcnow()
         entry = {
             "at": now, "action": action,
@@ -145,6 +145,8 @@ class AuditRepository:
             "changes": changes or [],
         }
         entry["_id"] = self.db.audit.insert_one(entry).inserted_id
+        if not notify:
+            return entry
         recipients = list(self.db.users.find({"active": True, "username": {"$ne": user.username}}))
         recipients = [u for u in recipients if _can_see(u, self.db, record)]
         docs = [{"user_id": u["_id"], "audit_id": entry["_id"], "record_id": record["_id"],

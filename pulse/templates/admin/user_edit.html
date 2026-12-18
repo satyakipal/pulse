@@ -7,6 +7,7 @@
     <h2>Account</h2>
     <div class="field"><label>Username</label><input class="input mono" value="{{ user.username }}" disabled></div>
     <div class="field"><label for="display_name">Display name</label><input class="input" id="display_name" name="display_name" value="{{ user.display_name }}"></div>
+    <div class="field"><label for="email">Email</label><input class="input" type="email" id="email" name="email" value="{{ user.email }}" placeholder="name@company.com"><span class="caption">Used when someone emails a ticket to this user.</span></div>
     <div class="field"><label for="role">Role</label>
       <select class="input select" id="role" name="role">
         {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if user.role == k %}selected{% endif %}>{{ label }}</option>{% endfor %}

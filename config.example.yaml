@@ -30,6 +30,19 @@ storage:
   export_path: ""
   max_upload_mb: 25
 
+mail:
+  # Outgoing mail for "Email ticket" (mail icon on every list row). Leave host empty to switch it off.
+  # Password can also come from the environment: PULSE__MAIL__PASSWORD
+  host: ""              # e.g. smtp.office365.com or your company relay
+  port: 587
+  starttls: true        # STARTTLS on port 587
+  ssl: false            # true for SMTPS on port 465 (then starttls: false)
+  username: ""          # leave empty for a relay without login
+  password: ""
+  from_address: ""      # e.g. pulse-noreply@company.com
+  from_name: Pulse
+  base_url: ""          # portal address used in "Open ticket" links, e.g. http://az1hp-as02-bc2:6006
+
 bootstrap_admin:
   # Seeded only when no active Super Admin exists. The user must change the
   # password at first sign-in.

@@ -44,7 +44,7 @@
     <thead><tr><th>No</th><th>Ref ID</th><th>Title</th><th>Responsible entity</th><th>Priority</th><th>Status</th><th>Age</th><th>Owner</th></tr></thead>
     <tbody>{% for t in d.tickets %}
       {% set href = url_for('main.record', screen_slug=t.screen.slug, record_id=t.rec._id, mode='view') %}
-      <tr data-href="{{ href }}"><td><a class="mono" href="{{ href }}">{{ t.rec.number }}</a></td>
+      <tr><td><a class="mono" href="{{ href }}">{{ t.rec.number }}</a></td>
       <td class="mono">{{ t.refs.ref_id or "—" }}</td><td class="wrap">{{ t.title|truncate(70) }}</td><td>{{ t.rec.entity }}</td>
       <td>{% if t.priority %}<span class="tag tag-prio">{{ t.priority }}</span>{% endif %}</td>
       <td>{% if t.rec.status_label %}<span class="tag tag-{{ t.rec.group }}">{{ t.rec.status_label }}</span>{% else %}—{% endif %}</td>

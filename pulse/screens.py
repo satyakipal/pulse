@@ -230,6 +230,26 @@ class ScreenRepository:
         self._save(screen, {"fields": fields}, user)
         return field
 
+    DEFAULT_EMAIL_SUBJECT = "{number} · {title}"
+
+    @staticmethod
+    def email_settings(screen: dict) -> dict:
+        e = screen.get("email") or {}
+        return {"subject": e.get("subject") or ScreenRepository.DEFAULT_EMAIL_SUBJECT}
+
+    def set_email_template(self, screen: dict, keys: List[str], subject: str, user: str = "") -> None:
+        """Fields listed in the "Email ticket" message (ticked keys, form order) and its subject."""
+        keys = set(keys)
+        fields = screen["fields"]
+        for f in fields:
+            f["in_email"] = f["key"] in keys
+        subject = (subject or "").strip()[:200] or self.DEFAULT_EMAIL_SUBJECT
+        self._save(screen, {"fields": fields, "email": {"subject": subject}}, user)
+
+    @staticmethod
+    def email_fields(screen: dict) -> List[dict]:
+        return [f for f in ScreenRepository.fields(screen) if f.get("in_email")]
+
     def purge_field(self, screen: dict, field_id: str, user: str = "") -> dict:
         """Delete a removed (archived) field for good, with its values in every record.
         Returns the deleted field. Active fields must be removed first."""
@@ -258,7 +278,7 @@ class ScreenRepository:
 
     def set_field_flag(self, screen: dict, field_id: str, flag: str, value: bool,
                        user: str = "") -> None:
-        if flag not in ("active", "required", "show_in_list", "searchable", "fit", "locked", "upcoming"):
+        if flag not in ("active", "required", "show_in_list", "searchable", "fit", "locked", "upcoming", "in_email"):
             raise SchemaError("Unknown setting.")
         fields = screen["fields"]
         for f in fields:
@@ -463,6 +483,8 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         "locked": _bool(values.get("locked")) and control not in ("auto_number", "calculated"),
         # part of the screen's unique identifier (e.g. Ref ID + Ref Type); always locked too
         "unique": _bool(values.get("unique")) and control in UNIQUE_CONTROLS,
+        # listed in the "Email ticket" message (see the screen's Email template page)
+        "in_email": _bool(values.get("in_email")),
         # dates shown under Upcoming activity on the dashboard
         "upcoming": _bool(values.get("upcoming")) and control in ("date", "datetime"),
         "options": [], "prefix": None, "accept": None, "default": None, "columns": [],

@@ -98,13 +98,7 @@
     el.innerHTML = renderMarkdown(el.textContent);
   });
 
-  // ---------- Clickable table rows ----------
-  document.querySelectorAll("tr[data-href]").forEach(function (row) {
-    row.addEventListener("click", function (e) {
-      if (e.target.closest("a, button, input")) return;
-      window.location = row.getAttribute("data-href");
-    });
-  });
+  // Table rows do not open on click: only the view icon (or the ticket link) opens a ticket.
 
   // ---------- Confirm before destructive actions ----------
   document.querySelectorAll("form[data-confirm]").forEach(function (form) {
@@ -850,6 +844,18 @@ var pulsePlace = (function () {
     g.addEventListener("toggle", function () {
       if (!g.open) return;
       groups.forEach(function (o) { if (o !== g && o.open) o.open = false; });
+    });
+  });
+})();
+
+/* Email ticket pop-up: filter the people list as you type. */
+(function () {
+  "use strict";
+  document.addEventListener("input", function (e) {
+    if (!e.target.matches("[data-mail-filter]")) return;
+    var q = e.target.value.trim().toLowerCase();
+    e.target.closest("[data-mail-list]").querySelectorAll(".mail-person").forEach(function (row) {
+      row.hidden = q && row.getAttribute("data-name").indexOf(q) < 0 && !row.querySelector("input").checked;
     });
   });
 })();

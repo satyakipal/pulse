@@ -44,6 +44,16 @@ def validate_password(password: str) -> Optional[str]:
     return None
 
 
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def clean_email(email: str) -> str:
+    email = (email or "").strip()
+    if email and (len(email) > 254 or not EMAIL_RE.match(email)):
+        raise UserError("Enter a valid email address, e.g. name@company.com.")
+    return email
+
+
 class User(UserMixin):
     def __init__(self, doc: dict):
         self.doc = doc
@@ -63,6 +73,10 @@ class User(UserMixin):
     @property
     def display_name(self) -> str:
         return self.doc.get("display_name") or self.username
+
+    @property
+    def email(self) -> str:
+        return self.doc.get("email") or ""
 
     @property
     def role(self) -> str:
@@ -153,7 +167,7 @@ class UserRepository:
         return [User(d) for d in self.col.find().sort("username_lower", 1)]
 
     def admin_create(self, username: str, display_name: str, role: str, password: str,
-                     created_by: str) -> User:
+                     created_by: str, email: str = "") -> User:
         username = (username or "").strip()
         if not USERNAME_RE.match(username):
             raise UserError("Username must be 2-40 characters: letters, digits, dot, dash or underscore.")
@@ -164,11 +178,16 @@ class UserRepository:
         error = validate_password(password)
         if error:
             raise UserError(error)
-        return self.create(username, password, role, display_name=(display_name or "").strip(),
+        email = clean_email(email)
+        user = self.create(username, password, role, display_name=(display_name or "").strip(),
                            created_by=created_by, must_change_password=True)
+        if email:
+            self.col.update_one({"_id": user.doc["_id"]}, {"$set": {"email": email}})
+            user.doc["email"] = email
+        return user
 
     def admin_update(self, user: User, display_name: str, role: str, active: bool,
-                     acting: User) -> None:
+                     acting: User, email: Optional[str] = None) -> None:
         if role not in ROLES:
             raise UserError("Choose a role.")
         losing_admin = user.role == SUPER_ADMIN and (role != SUPER_ADMIN or not active)
@@ -178,6 +197,8 @@ class UserRepository:
             raise UserError("At least one active Super Admin is required.")
         changes = {"display_name": (display_name or "").strip() or user.username, "role": role,
                    "active": bool(active), "updated_at": utcnow(), "updated_by": acting.username}
+        if email is not None:
+            changes["email"] = clean_email(email)
         if not active or role != user.role:
             changes["session_stamp"] = str(ObjectId())  # sign the user out everywhere
         self.col.update_one({"_id": user.doc["_id"]}, {"$set": changes})

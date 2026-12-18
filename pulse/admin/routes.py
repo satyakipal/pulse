@@ -167,6 +167,44 @@ def builder(screen_id):
         page_title=screen["name"])
 
 
+@bp.route("/screens/<screen_id>/email", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def email_template(screen_id):
+    """Pick the fields listed when a ticket of this screen is emailed, and the subject line."""
+    screen = _screen_or_404(screen_id)
+    if request.method == "POST":
+        _screens().set_email_template(screen, request.form.getlist("in_email"), request.form.get("subject", ""),
+                                      user=current_user.username)
+        flash("Email template saved.", "success")
+        return redirect(url_for("admin.email_template", screen_id=screen_id))
+    return render_template("admin/email_template.html", screen=screen, fields=ScreenRepository.fields(screen),
+                           tabs={t["id"]: t["name"] for t in ScreenRepository.tabs(screen)},
+                           subject=ScreenRepository.email_settings(screen)["subject"],
+                           admin_section="screens", page_title="Email template · %s" % screen["name"])
+
+
+@bp.route("/screens/<screen_id>/email/preview")
+@role_required(SUPER_ADMIN)
+def email_preview(screen_id):
+    """The email as recipients see it, built from the newest ticket of the screen."""
+    from flask import current_app
+
+    from .. import mailer
+
+    screen = _screen_or_404(screen_id)
+    sample = get_db().records.find_one({"screen_id": screen["_id"], "deleted": {"$ne": True}},
+                                       sort=[("created_at", -1)]) or {"number": "MM-YY-ACR-001", "data": {}}
+    menus = MenuRepository(get_db())
+    item = menus.for_screen(screen["_id"], "list") or menus.for_screen(screen["_id"], "create")
+    parent = menus.get(item["parent_id"]) if item else None
+    from ..audit import record_title
+
+    msg = mailer.build(screen, sample, title=record_title(screen, sample), track=parent["name"] if parent else screen["name"],
+                       track_emoji=(parent or {}).get("emoji") or "", sender=current_user.display_name,
+                       note="", link="#", app_name=current_app.config["PULSE"]["app"]["name"])
+    return msg["html"].replace("cid:" + mailer.LOGO_CID, url_for("static", filename="img/pulse-mark.png"))
+
+
 @bp.route("/screens/<screen_id>/meta", methods=["POST"])
 @role_required(SUPER_ADMIN)
 def screen_meta(screen_id):
@@ -339,7 +377,7 @@ def users():
         try:
             u = repo.admin_create(request.form.get("username"), request.form.get("display_name"),
                                   request.form.get("role"), request.form.get("password"),
-                                  created_by=current_user.username)
+                                  created_by=current_user.username, email=request.form.get("email", ""))
             flash("User %s created. They'll set their own password at first sign-in." % u.username,
                   "success")
             return redirect(url_for("admin.users"))
@@ -382,7 +420,8 @@ def user_edit(user_id):
                 return redirect(url_for("admin.user_edit", user_id=user_id))
             else:
                 repo.admin_update(user, request.form.get("display_name"), request.form.get("role"),
-                                  request.form.get("active") == "1", acting=current_user)
+                                  request.form.get("active") == "1", acting=current_user,
+                                  email=request.form.get("email", ""))
                 flash("User %s updated." % user.username, "success")
             return redirect(url_for("admin.users"))
         except UserError as exc:

@@ -59,6 +59,39 @@
 </dialog>
 {%- endmacro %}
 
+{% macro mail_modal(people, enabled) -%}
+{#- people: [(username, name, email)] of active users with an email address -#}
+<dialog class="modal mail-modal" id="mail-modal" aria-labelledby="mail-title">
+  <form method="post" action="">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <h2 id="mail-title">Email ticket <span class="mono muted" data-modal-subject></span></h2>
+    {% if not enabled %}
+    <p class="notice warn">Email is not set up on this server yet. Ask the administrator to fill the <span class="mono">mail</span> section of config.yaml.</p>
+    {% endif %}
+    <p class="muted caption">Sends the ticket's current details (the fields chosen in the screen's email template) with a link to open it.</p>
+    <label class="ff-label mail-to">To <span class="req">*</span></label>
+    <div class="mail-people" data-mail-list>
+      <input class="input input-sm" type="search" placeholder="Type to filter people…" aria-label="Filter people" data-mail-filter>
+      <div class="mail-scroll">
+      {% for u, n, e in people %}
+        <label class="check mail-person" data-name="{{ (n ~ ' ' ~ e)|lower }}"><input type="checkbox" name="to" value="{{ u }}"><span>{{ n }} <span class="caption muted">{{ e }}</span></span></label>
+      {% else %}
+        <p class="caption muted">No users have an email address yet. A Super Admin can add them under Users &amp; access.</p>
+      {% endfor %}
+      </div>
+    </div>
+    <label class="check mail-cc"><input type="checkbox" name="cc_me" value="1" checked> <span>Send me a copy</span></label>
+    <div class="mail-note"><label class="ff-label" for="mail_note">Message <span class="muted">(optional)</span></label>
+    <textarea class="input textarea" id="mail_note" name="note" rows="3" maxlength="2000" placeholder="Add a short note for the recipients"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit" {% if not enabled or not people %}disabled{% endif %}>Send email</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
 {% macro cancel_toggle(show, has) -%}
 {% if has or show %}<label class="check cancel-toggle" title="Cancelled records are hidden unless this is ticked"><input type="checkbox" name="cancelled" value="1" {% if show %}checked{% endif %} onchange="this.form.submit()"><span>Show cancelled</span></label>{% endif %}
 {%- endmacro %}

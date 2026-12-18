@@ -9,6 +9,7 @@
 {% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.screens') }}">← Screens</a>{% endblock %}
 {% block subtitle %}<p class="subtitle">Records are called <b>{{ screen.record_label }}</b>. Changes apply immediately to the live form.</p>{% endblock %}
 {% block actions %}
+  <a class="btn btn-outline" href="{{ url_for('admin.email_template', screen_id=screen._id) }}">✉ Email template</a>
   <a class="btn btn-outline" href="{{ url_for('admin.preview', screen_id=screen._id) }}">Preview form</a>
 {% endblock %}
 {% block content %}

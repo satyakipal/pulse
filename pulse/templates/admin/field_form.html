@@ -156,6 +156,7 @@
     <label class="check" data-show-for="file"><input type="checkbox" name="multiple" value="1" {% if values.multiple in (True, '1') %}checked{% endif %}><span>Allow multiple files</span></label>
     <label class="check" data-hide-for="auto_number calculated"><input type="checkbox" name="locked" value="1" {% if values.locked in (True, '1') %}checked{% endif %}><span>Lock after creation (cannot be edited once saved)</span></label>
     <label class="check" data-show-for="text dropdown radio date datetime user"><input type="checkbox" name="unique" value="1" {% if values.unique in (True, '1') %}checked{% endif %}><span>Part of the unique identifier (with the other ticked fields, e.g. Ref ID + Ref Type; also locked)</span></label>
+    <label class="check"><input type="checkbox" name="in_email" value="1" {% if values.in_email in (True, '1') %}checked{% endif %}><span>Include in email (when a ticket is emailed from the list)</span></label>
     <label class="check" data-show-for="date datetime"><input type="checkbox" name="upcoming" value="1" {% if values.upcoming in (True, '1') %}checked{% endif %}><span>Track as upcoming activity on the dashboard</span></label>
     <label class="check" data-hide-for="file auto_number checkbox"><input type="checkbox" name="fit" value="1" {% if values.fit in (True, '1') %}checked{% endif %}><span>Fit data in table space (list shows the full value, rows grow to fit)</span></label>
   </div>

@@ -1,0 +1,56 @@
+{#- "Aurora card" ticket email. Table layout and inline styles for mail clients; stacks on phones. -#}
+{%- set FONT = "font-family:'Segoe UI',Inter,Arial,Helvetica,sans-serif;" -%}
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting"><title>{{ record.number }}</title>
+<style>
+body{margin:0;padding:0;background:#f3f1ff}
+@media only screen and (max-width:620px){
+ .wrap{width:100% !important}
+ .px{padding-left:18px !important;padding-right:18px !important}
+ .stack{display:block !important;width:100% !important;box-sizing:border-box}
+ .lbl{padding-bottom:0 !important;border-bottom:0 !important}
+ .h1{font-size:20px !important}
+ .hide-sm{display:none !important}
+}
+</style></head>
+<body style="margin:0;padding:0;background:#f3f1ff">
+<div style="display:none;max-height:0;overflow:hidden;color:#f3f1ff">{{ record.number }} · {{ title }} — shared by {{ sender }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1ff"><tr><td align="center" style="padding:24px 10px">
+<table role="presentation" class="wrap" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden">
+ <tr><td class="px" style="background-color:#533afd;background-image:linear-gradient(120deg,#533afd 0%,#8b5cf6 55%,#ec4899 100%);padding:22px 28px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+   <td style="vertical-align:middle"><img src="{{ logo_src }}" width="46" height="33" alt="" style="vertical-align:middle;border:0;display:inline-block"><span style="{{ FONT }}color:#ffffff;font-size:24px;font-weight:700;vertical-align:middle;letter-spacing:.5px">&nbsp;pulse</span></td>
+   <td align="right" class="hide-sm" style="{{ FONT }}color:#ede9fe;font-size:12px">Ticket details</td></tr></table></td></tr>
+ <tr><td class="px" style="padding:26px 28px 6px">
+  <div style="{{ FONT }}font-size:12px;color:#533afd;font-weight:700;letter-spacing:1px;text-transform:uppercase">{{ track_emoji }} {{ track }}</div>
+  <div class="h1" style="{{ FONT }}font-size:24px;color:#0d253d;font-weight:600;margin:6px 0 4px">{{ title }}</div>
+  <div style="{{ FONT }}font-size:14px;color:#64748d"><b style="color:#0d253d">{{ record.number }}</b> · shared by <b style="color:#0d253d">{{ sender }}</b> on {{ sent_at }} {{ tz }}</div></td></tr>
+ {% if note %}
+ <tr><td class="px" style="padding:14px 28px 0"><div style="{{ FONT }}background:#fff8e6;border-left:4px solid #f2a600;border-radius:8px;padding:12px 14px;color:#334155;font-size:14px;line-height:1.5"><b style="color:#0d253d">Message from {{ sender }}</b><br>{{ note|e|replace("\n", "<br>"|safe) }}</div></td></tr>
+ {% endif %}
+ <tr><td class="px" style="padding:14px 28px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  {% for r in rows if not r.long and not r.table %}
+  <tr><td class="stack lbl" style="{{ FONT }}padding:9px 12px 9px 0;width:38%;color:#64748d;font-size:13px;border-bottom:1px solid #eef0f6;vertical-align:top">{{ r.label }}</td>
+   <td class="stack" style="{{ FONT }}padding:9px 0;color:#0d253d;font-size:14px;font-weight:500;border-bottom:1px solid #eef0f6">{% if r.chip %}<span style="display:inline-block;padding:3px 10px;border-radius:999px;background:{{ r.chip.bg }};color:{{ r.chip.fg }};font-size:12px;font-weight:600">{{ r.text }}</span>{% else %}{{ r.text }}{% endif %}</td></tr>
+  {% endfor %}
+ </table></td></tr>
+ {% for r in rows if r.long %}
+ <tr><td class="px" style="padding:4px 28px 8px"><div style="{{ FONT }}background:#f7f6ff;border-left:4px solid #533afd;border-radius:8px;padding:12px 14px;color:#334155;font-size:14px;line-height:1.5"><b style="color:#0d253d">{{ r.label }}</b><br>{{ r.text|e|replace("\n", "<br>"|safe) }}</div></td></tr>
+ {% endfor %}
+ {% for r in rows if r.table %}
+ <tr><td class="px" style="padding:6px 28px 8px"><div style="{{ FONT }}font-size:13px;color:#0d253d;font-weight:600;margin-bottom:6px">{{ r.label }}</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+   <tr>{% for h in r.table.head %}<td style="{{ FONT }}background:#f1f0ff;border:1px solid #e4e0ff;padding:7px 8px;font-size:12px;font-weight:700;color:#4434d4;text-align:center">{{ h }}</td>{% endfor %}</tr>
+   {% for row in r.table.rows %}<tr>{% for v in row %}<td style="{{ FONT }}border:1px solid #eef0f6;padding:7px 8px;font-size:13px;color:#0d253d">{{ v or "—" }}</td>{% endfor %}</tr>{% endfor %}
+  </table></td></tr>
+ {% endfor %}
+ {% if link %}
+ <tr><td align="center" style="padding:18px 28px 28px"><a href="{{ link }}" style="{{ FONT }}display:inline-block;background:#533afd;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 28px;border-radius:999px">Open ticket in Pulse &rarr;</a></td></tr>
+ {% else %}<tr><td style="padding:10px"></td></tr>{% endif %}
+ <tr><td class="px" style="background:#0d253d;padding:18px 28px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+   <td class="stack" style="{{ FONT }}color:#ffffff;font-size:13px;font-weight:600;padding:2px 0">Maintained by DV Operation Team</td>
+   <td class="stack" align="right" style="{{ FONT }}color:#94a3b8;font-size:12px;padding:2px 0">Sent from {{ app_name }} · please do not reply</td></tr></table></td></tr>
+</table></td></tr></table>
+</body></html>

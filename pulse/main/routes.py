@@ -274,6 +274,7 @@ def _list_view(item, parent, screen):
                            cap=SEARCH_CAP, capped=searching and total > SEARCH_CAP,
                            page_size=per_page, create_menu=create_menu, ranges=RANGES,
                            show_cancelled=_show_cancelled(), has_cancelled=_has_cancelled([screen]),
+                           mail_people=_mail_people(), mail_on=_mail_on(),
                            can_edit=menu_level(current_user, parent["_id"]) >= EDIT,
                            pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
 
@@ -433,6 +434,64 @@ def _record_or_404(screen_slug, record_id, need=VIEW):
     if record_level(current_user, get_db(), doc) < need:
         abort(403)
     return screen, doc
+
+
+def _mail_people():
+    """[(username, name, email)] of active users with an email address, for the Email pop-up."""
+    rows = get_db().users.find({"active": True, "email": {"$nin": [None, ""]}},
+                               {"username": 1, "display_name": 1, "email": 1})
+    return sorted(((u["username"], u.get("display_name") or u["username"], u["email"]) for u in rows),
+                  key=lambda x: x[1].lower())
+
+
+def _mail_on() -> bool:
+    from .. import mailer
+
+    return mailer.enabled(current_app.config["PULSE"])
+
+
+def _safe_next(default):
+    nxt = request.form.get("next") or ""
+    return nxt if nxt.startswith("/") and not nxt.startswith("//") else default
+
+
+@bp.route("/s/<screen_slug>/r/<record_id>/email", methods=["POST"])
+@role_required(VIEWER)
+def email_record(screen_slug, record_id):
+    """Email the ticket's current details to the chosen users (sharing only, no update)."""
+    from .. import mailer
+    from ..audit import record_title
+
+    screen, doc = _record_or_404(screen_slug, record_id)
+    menus = MenuRepository(get_db())
+    list_menu = menus.for_screen(screen["_id"], VIEW_LIST)
+    back = _safe_next(url_for("main.menu", slug=list_menu["slug"]) if list_menu else url_for("main.home"))
+    people = {u: (n, e) for u, n, e in _mail_people()}
+    picked = [u for u in dict.fromkeys(request.form.getlist("to")) if u in people][:mailer.MAX_RECIPIENTS]
+    if not picked:
+        flash("Choose at least one person to email.", "error")
+        return redirect(back)
+    to = [people[u][1] for u in picked]
+    cc = [current_user.email] if request.form.get("cc_me") and current_user.email and current_user.email not in to else []
+    parent = menus.get(list_menu["parent_id"]) if list_menu else None
+    cfg = current_app.config["PULSE"]
+    base = (cfg.get("mail", {}).get("base_url") or request.url_root).rstrip("/")
+    link = base + url_for("main.record", screen_slug=screen["slug"], record_id=str(doc["_id"]), mode="view")
+    msg = mailer.build(screen, doc, title=record_title(screen, doc), track=parent["name"] if parent else screen["name"],
+                       track_emoji=(parent or {}).get("emoji") or "", sender=current_user.display_name,
+                       note=request.form.get("note", ""), link=link, app_name=cfg["app"]["name"])
+    try:
+        mailer.send(cfg, to, cc, msg["subject"], msg["html"], msg["text"], reply_to=current_user.email)
+    except mailer.MailError as exc:
+        current_app.logger.warning("Email of %s failed: %s", doc.get("number"), exc)
+        flash(str(exc), "error")
+        return redirect(back)
+    names = ", ".join(people[u][0] for u in picked)
+    AuditRepository(get_db()).log(screen, doc, current_user, "emailed",
+                                  [{"key": "email", "label": "Emailed to", "old": None, "new": names[:300]}],
+                                  notify=False)
+    flash("%s emailed to %s." % (doc["number"], names), "success")
+    return redirect(back)
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/file/<key>")
