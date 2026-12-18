@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% from "partials/field.html" import render %}
 {% import "partials/modals.html" as ui with context %}
-{% block header %}{% if parent %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endif %}<h1>{{ page_title }}</h1>{% endblock %}
+{% block header %}<h1 class="title-line">{% if parent %}<span class="t-parent">{{ parent.emoji }} {{ parent.name }}</span><span class="t-sep" aria-hidden="true">/</span>{% endif %}<span class="t-page">{{ self.title() }}</span></h1>{{ self.subtitle() }}{% endblock %}
 {% block content %}
 {% set tabs = screen_tabs(screen) %}
 {% set number = record.number if record else next_no %}

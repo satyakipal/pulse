@@ -198,6 +198,12 @@ class UserRepository:
             "menu_access": access, "updated_at": utcnow(), "updated_by": acting.username}})
         user.doc["menu_access"] = access
 
+    def set_dashboard_off(self, user: User, keys: list, acting: User) -> None:
+        """Dashboards hidden from this user (empty = all shown)."""
+        self.col.update_one({"_id": user.doc["_id"]}, {"$set": {
+            "dashboard_off": list(keys), "updated_at": utcnow(), "updated_by": acting.username}})
+        user.doc["dashboard_off"] = list(keys)
+
     def set_list_columns(self, user: User, table: str, columns: Optional[list]) -> None:
         """Columns a user chose to show in one list table; None goes back to the default."""
         path = "list_columns." + table.replace(".", "_").replace("$", "_")

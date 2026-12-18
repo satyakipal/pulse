@@ -9,7 +9,7 @@
 {%- elif name == "delete" %}<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>
 {%- endif %}</svg>
 {%- endmacro %}
-{% block breadcrumb %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endblock %}
+{% block header %}<h1 class="title-line">{% if parent %}<span class="t-parent">{{ parent.emoji }} {{ parent.name }}</span><span class="t-sep" aria-hidden="true">/</span>{% endif %}<span class="t-page">{{ self.title() }}</span></h1>{{ self.subtitle() }}{% endblock %}
 {% block title %}{{ menu.name }}{% endblock %}
 {% block actions %}{{ ui.export_button() }}{% endblock %}
 {% block strip %}

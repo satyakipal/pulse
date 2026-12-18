@@ -667,3 +667,17 @@ html[data-sidebar="hidden"] .sidebar-toggle [data-chev] { transform: rotate(180d
 .combo-list li.combo-none { color: var(--color-ink-mute); cursor: default; background: none; }
 .opt-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .danger-zone h2 { color: var(--chip-red-fg); }
+
+/* ---- Round 12: one-line page title "⚙ Track / Screen" ---- */
+.band-title h1.title-line { display: flex; align-items: baseline; gap: 10px; font-size: 26px; white-space: nowrap; overflow: hidden; }
+.title-line .t-parent { color: var(--color-ink-secondary); flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.title-line .t-sep { color: var(--color-ink-mute); font-weight: 300; }
+.title-line .t-page { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
+/* Round 12: slower, calmer logo trace on the login page */
+.pulse-loader-mark { animation-duration: 4.8s, 4.8s; }
+.pulse-loader-ring { animation-duration: 4.8s; }
+.login-brand.is-loading .pulse-loader-mark,
+.login-brand.is-loading .pulse-loader-ring { animation-duration: 2.4s; }
+.dash-checks { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 6px 0 14px; }
+.sub-h { margin: 18px 0 4px; font-size: 15px; font-weight: 600; }
+.access-table th.dash-col, .access-table td.dash-col { text-align: center; white-space: nowrap; }

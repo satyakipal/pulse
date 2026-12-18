@@ -26,7 +26,7 @@
 {% if user.role != "super_admin" %}
 <form class="card" method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="menu_access">
-  <h2>Menu access</h2>
+  <h2>Menu and dashboard access</h2>
   <p class="muted">Per parent menu, covering its sub menus and their records. <b>By role</b> means {{ user.role_label }} rights ({{ "view and edit" if user.role == "editor" else "view only" }}). <a href="{{ url_for('admin.menu_access') }}">See everyone at once →</a></p>
   {% if parents %}
   <table class="table access-table">
@@ -41,8 +41,15 @@
     {% endfor %}
     </tbody>
   </table>
-  <div class="form-buttons"><button class="btn btn-primary" type="submit">Save menu access</button></div>
   {% else %}<p class="muted">No menus yet.</p>{% endif %}
+  <h3 class="sub-h">Dashboards</h3>
+  <p class="muted">Untick a dashboard to hide it from {{ user.display_name }}. If Overview is hidden, they land on the first dashboard they can see, or on My records.</p>
+  <div class="dash-checks">
+    {% for key, label, emoji, ep in dashboards %}
+    <label class="check"><input type="checkbox" name="dash_{{ key }}" value="1" {% if key not in (user.doc.dashboard_off or []) %}checked{% endif %}><span>{{ emoji }} {{ label }}</span></label>
+    {% endfor %}
+  </div>
+  <div class="form-buttons"><button class="btn btn-primary" type="submit">Save access</button></div>
 </form>
 {% else %}
 <div class="card"><h2>Menu access</h2><p class="muted">Super Admins can view and edit every menu.</p></div>

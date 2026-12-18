@@ -12,7 +12,8 @@ from .. import timefmt
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
 from ..paging import RANGES, page_args, paginate, parse_range
-from ..perms import EDIT, NONE, VIEW, hidden_screens, menu_level, record_level
+from ..perms import (EDIT, NONE, VIEW, allowed_dashboards, dashboard_allowed, hidden_screens,
+                     menu_level, record_level)
 from ..rbac import SUPER_ADMIN, VIEWER, role_required
 from ..records import RecordRepository
 from ..screens import OPTION_CONTROLS, ScreenRepository
@@ -79,8 +80,12 @@ def _menu_or_404(slug):
 @bp.route("/")
 @role_required(VIEWER)
 def home():
-    """Landing page: the Overview dashboard."""
+    """Landing page: the Overview dashboard (or the first dashboard the user may see)."""
     from .. import dashboard
+
+    if not dashboard_allowed(current_user, "overview"):
+        mine = allowed_dashboards(current_user)
+        return redirect(url_for(mine[0][3]) if mine else url_for("main.my_records"))
 
     ctx = dashboard.overview(get_db(), current_user, request.args)
     if ctx["per"]["error"]:
@@ -94,6 +99,9 @@ def home():
 def dashboard_sp():
     from .. import dashboard
 
+    if not dashboard_allowed(current_user, "sp"):
+        abort(403)
+
     ctx = dashboard.sp_onboarding(get_db(), current_user, request.args)
     if ctx["per"]["error"]:
         flash(ctx["per"]["error"], "error")
@@ -104,6 +112,9 @@ def dashboard_sp():
 @role_required(VIEWER)
 def dashboard_entities():
     from .. import dashboard
+
+    if not dashboard_allowed(current_user, "entities"):
+        abort(403)
 
     ctx = dashboard.entity_tickets(get_db(), current_user, request.args)
     if ctx["per"]["error"]:

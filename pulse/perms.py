@@ -72,3 +72,28 @@ def clean_access(form, parent_ids: Iterable) -> Dict[str, str]:
         if value in LEVELS:
             out[str(pid)] = value
     return out
+
+
+# ---- Dashboards: a Super Admin can hide each dashboard page from a user ----
+# users.dashboard_off = ["sp", ...]; missing or empty = every dashboard is shown.
+DASHBOARDS = [("overview", "Overview", "🏠", "main.home"),
+              ("sp", "SP Onboarding", "🚀", "main.dashboard_sp"),
+              ("entities", "Entity tickets", "🏢", "main.dashboard_entities")]
+DASHBOARD_KEYS = [d[0] for d in DASHBOARDS]
+
+
+def dashboard_allowed(user, key: str) -> bool:
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if is_super_admin(user):
+        return True
+    return key not in (user.doc.get("dashboard_off") or [])
+
+
+def allowed_dashboards(user) -> list:
+    return [d for d in DASHBOARDS if dashboard_allowed(user, d[0])]
+
+
+def clean_dashboard_off(form, prefix: str = "") -> list:
+    """Dashboards left unticked on the form (checkboxes named <prefix>dash_<key>)."""
+    return [k for k in DASHBOARD_KEYS if form.get("%sdash_%s" % (prefix, k)) != "1"]

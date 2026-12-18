@@ -1,5 +1,5 @@
 {% extends "layout.html" %}
-{% block breadcrumb %}<div class="crumb">{{ parent.emoji }} {{ parent.name }}</div>{% endblock %}
+{% block header %}<h1 class="title-line">{% if parent %}<span class="t-parent">{{ parent.emoji }} {{ parent.name }}</span><span class="t-sep" aria-hidden="true">/</span>{% endif %}<span class="t-page">{{ self.title() }}</span></h1>{{ self.subtitle() }}{% endblock %}
 {% block title %}<span class="title-emoji">{{ menu.emoji }}</span>{{ menu.name }}{% endblock %}
 {% block subtitle %}{% if menu.description %}<p class="subtitle">{{ menu.description }}</p>{% endif %}{% endblock %}
 {% block content %}
