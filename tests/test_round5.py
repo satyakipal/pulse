@@ -83,7 +83,7 @@ def test_create_with_multiselect_and_table(seeded, client, app):
     assert resp.status_code == 200 and str(rec["_id"]) in resp.get_data(as_text=True)
     # PDF and Excel include the new types.
     assert client.get("/s/incident/r/%s/report.pdf" % rec["_id"]).status_code == 200
-    assert client.get("/m/list-incident/export.xlsx?range=all").status_code == 200
+    assert client.get("/m/list-incident/export.xlsx?range=1m").status_code == 200
 
 
 def test_table_validation(seeded, client, app):

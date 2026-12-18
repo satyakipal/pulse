@@ -29,6 +29,16 @@
     <input class="input mono" id="acronym" name="acronym" value="{{ values.acronym or '' }}" maxlength="3" placeholder="auto, e.g. IM" style="width: 120px; text-transform: uppercase">
     <span class="caption">2-3 letters. Records created under this menu are numbered MM-YY-<b>ACRONYM</b>-001; the counter restarts at 001 each month.</span>
   </div>
+  {% if menu %}
+  <div class="field">
+    <label for="ledger_id">Ledger (for older tickets)</label>
+    <select class="input select" id="ledger_id" name="ledger_id">
+      {% for c in ledgers %}<option value="{{ c._id }}" {% if ledger and ledger._id == c._id %}selected{% endif %}>{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+      {% if not ledgers %}<option value="">No list sub menu yet</option>{% endif %}
+    </select>
+    <span class="caption">Text searches cover the last 6 months. When nothing is found, users are sent to this list to search older tickets by picking a time frame.</span>
+  </div>
+  {% endif %}
   {% endif %}
   {% if is_child %}
   {% set current = (values.view or 'placeholder') ~ (':' ~ values.screen_id if values.screen_id and values.view != 'placeholder' else '') %}

@@ -186,7 +186,13 @@ sudo mkdir -p /etc/pulse /var/lib/pulse/uploads
 sudo cp config.example.yaml /etc/pulse/config.yaml   # set secret_key, mongo, upload_path=/var/lib/pulse/uploads
 sudo chown -R pulse:pulse /opt/pulse /var/lib/pulse && sudo chmod 640 /etc/pulse/config.yaml && sudo chgrp pulse /etc/pulse/config.yaml
 sudo cp deploy/pulse.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now pulse
+# Background Excel exports (more than 100 days): a second, small service
+sudo cp deploy/pulse-worker.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now pulse-worker
 ```
+
+After upgrading from a version without the scale package, run once:
+`sudo -u pulse PULSE_CONFIG=/etc/pulse/config.yaml .venv/bin/flask --app wsgi reindex-records`
+(it stores search keys and status groups on existing tickets). See `docs/capacity.md`.
 
 Gunicorn listens on `127.0.0.1:8000`; put nginx in front for TLS and proxy to it.
 If SELinux is enforcing, allow nginx to connect: `sudo setsebool -P httpd_can_network_connect 1`.

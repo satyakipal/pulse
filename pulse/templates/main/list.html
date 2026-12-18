@@ -20,6 +20,7 @@
   </div>
   <select class="input select filter" name="period" aria-label="Created" onchange="this.form.submit()">
     {% for k, p in periods.items() %}<option value="{{ k }}" {% if period == k %}selected{% endif %}>{{ p[0] }}</option>{% endfor %}
+    <optgroup label="Year">{% for k, y in years %}<option value="{{ k }}" {% if period == k %}selected{% endif %}>{{ y }}</option>{% endfor %}</optgroup>
   </select>
   {% for f in filter_fields %}
   <select class="input select filter" name="{{ f.key }}" aria-label="{{ f.label }}" onchange="this.form.submit()">
@@ -30,10 +31,11 @@
   <button class="btn btn-secondary" type="submit">Search</button>
   {% if q or filters.values()|select|list or period != 'all' %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
   {{ ui.column_picker("list:" ~ screen._id, colset) }}
-  <span class="count tnum">Showing {{ total }} {{ screen.record_label }}{{ "" if total == 1 else "s" }}</span>
+  <span class="count tnum">Showing {{ cap ~ "+" if capped else total }} {{ screen.record_label }}{{ "" if total == 1 else "s" }}</span>
 </form>
 {% endblock %}
 {% block content %}
+{{ ui.search_notes(q, total, cap, capped, window, id_match, "Pick a year in the time frame to search older tickets.") }}
 <div class="card table-card">
   {% if rows %}
   <div class="table-wrap">
@@ -71,11 +73,11 @@
     </tbody>
   </table>
   </div>
-  {{ ui.pager(page, total, page_size, screen.record_label|lower ~ "s") }}
+  {{ ui.pager(page, total, page_size, screen.record_label|lower ~ "s", cap if capped else 0) }}
   {% else %}
   <div class="empty-state">
-    <h2>{% if q or filters.values()|select|list or period != 'all' %}No matches{% else %}No {{ screen.record_label|lower }}s yet{% endif %}</h2>
-    <p class="muted">{% if q or filters.values()|select|list or period != 'all' %}Try a different search or filter.{% elif create_menu and can_edit %}Use {{ create_menu.name }} to add the first one.{% endif %}</p>
+    <h2>{% if window %}No {{ screen.record_label|lower }}s match “{{ q }}” in the last 6 months{% elif q or filters.values()|select|list or period != 'all' %}No matches{% else %}No {{ screen.record_label|lower }}s yet{% endif %}</h2>
+    <p class="muted">{% if window %}Text searches cover the last 6 months. To search older tickets, pick a year (or another time frame) in the Created filter above.{% elif q or filters.values()|select|list or period != 'all' %}Try a different search or filter.{% elif create_menu and can_edit %}Use {{ create_menu.name }} to add the first one.{% endif %}</p>
   </div>
   {% endif %}
 </div>

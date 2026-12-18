@@ -11,7 +11,8 @@ from ..audit import AuditRepository, describe_changes
 from .. import timefmt
 from ..db import get_db, ping
 from ..menus import VIEW_CREATE, VIEW_LIST, MenuRepository
-from ..paging import RANGES, page_args, paginate, parse_range
+from ..paging import (RANGES, SEARCH_CAP, TEXT_WINDOW_DAYS, page_args, paginate,
+                      parse_range)
 from ..perms import (EDIT, NONE, VIEW, allowed_dashboards, dashboard_allowed, hidden_screens,
                      menu_level, record_level)
 from ..rbac import SUPER_ADMIN, VIEWER, role_required
@@ -20,13 +21,50 @@ from ..screens import OPTION_CONTROLS, ScreenRepository
 from ..util import utcnow
 from . import bp
 
-PERIODS = {  # list date filter: key -> (label, days back; 0 = no limit)
+PERIODS = {  # list date filter: key -> (label, days back; 0 = no limit). Years are "y2025".
     "all": ("All time", 0),
     "7d": ("Last 7 days", 7),
     "1m": ("Last 1 month", 31),
     "3m": ("Last 3 months", 92),
+    "6m": ("Last 6 months", 183),
     "1y": ("Last 12 months", 366),
 }
+
+
+def _year_options(screen_ids) -> list:
+    """("y2025", "2025") for every year from now back to the oldest record's year."""
+    this = timefmt.now_local().year
+    first = get_db().records.find_one({"screen_id": {"$in": list(screen_ids)}, "deleted": {"$ne": True}},
+                                      {"created_at": 1}, sort=[("created_at", 1)])
+    oldest = timefmt.to_local(first["created_at"]).year if first and first.get("created_at") else this
+    return [("y%d" % y, str(y)) for y in range(this, max(oldest, this - 30) - 1, -1)]
+
+
+def _time_frame(key: str):
+    """(since, until, key) for a list time frame key; unknown keys mean all time."""
+    from ..paging import year_bounds
+
+    if key.startswith("y") and key[1:].isdigit():
+        since, until = year_bounds(int(key[1:]))
+        return since, until, key
+    if key not in PERIODS:
+        key = "all"
+    days = PERIODS[key][1]
+    return (utcnow() - timedelta(days=days) if days else None), None, key
+
+
+def _ledger_links(q: str) -> list:
+    """[(parent, ledger menu, url)] for every parent menu the user can open."""
+    repo = MenuRepository(get_db())
+    out = []
+    for parent in repo.parents():
+        if not parent.get("active", True) or menu_level(current_user, parent["_id"]) == NONE:
+            continue
+        ledger = repo.ledger_for(parent)
+        if ledger:
+            out.append((parent, ledger, url_for("main.menu", slug=ledger["slug"], q=q,
+                                                period="y%d" % (timefmt.now_local().year - 1))))
+    return out
 
 
 def _records() -> RecordRepository:
@@ -87,7 +125,7 @@ def home():
         mine = allowed_dashboards(current_user)
         return redirect(url_for(mine[0][3]) if mine else url_for("main.my_records"))
 
-    ctx = dashboard.overview(get_db(), current_user, request.args)
+    ctx = dashboard.cached(dashboard.overview, get_db(), current_user, request.args)
     if ctx["per"]["error"]:
         flash(ctx["per"]["error"], "error")
     return render_template("main/dash_overview.html", d=ctx, dash="overview",
@@ -102,7 +140,7 @@ def dashboard_sp():
     if not dashboard_allowed(current_user, "sp"):
         abort(403)
 
-    ctx = dashboard.sp_onboarding(get_db(), current_user, request.args)
+    ctx = dashboard.cached(dashboard.sp_onboarding, get_db(), current_user, request.args)
     if ctx["per"]["error"]:
         flash(ctx["per"]["error"], "error")
     return render_template("main/dash_sp.html", d=ctx, dash="sp", page_title="Dashboard · SP Onboarding")
@@ -116,7 +154,7 @@ def dashboard_entities():
     if not dashboard_allowed(current_user, "entities"):
         abort(403)
 
-    ctx = dashboard.entity_tickets(get_db(), current_user, request.args)
+    ctx = dashboard.cached(dashboard.entity_tickets, get_db(), current_user, request.args)
     if ctx["per"]["error"]:
         flash(ctx["per"]["error"], "error")
     return render_template("main/dash_entities.html", d=ctx, dash="entities",
@@ -190,14 +228,17 @@ def _list_view(item, parent, screen):
                         + [("_created", "Created", True)])
     filter_fields = _filter_fields(screen)
     filters = {f["key"]: request.args.get(f["key"], "") for f in filter_fields}
-    q = request.args.get("q", "")
+    q = request.args.get("q", "").strip()
     page, per_page = page_args()
-    period = request.args.get("period", "all")
-    if period not in PERIODS:
-        period = "all"
-    since = utcnow() - timedelta(days=PERIODS[period][1]) if PERIODS[period][1] else None
+    since, until, period = _time_frame(request.args.get("period", "all"))
+    window = False
+    if q and period == "all":  # text searches cover the last 6 months unless a frame is picked
+        since, window = utcnow() - timedelta(days=TEXT_WINDOW_DAYS), True
+    searching = bool(q or any(filters.values()))
     records = _records()
-    rows, total = records.search(screen, q, filters, page, since=since, page_size=per_page)
+    rows, total = records.search(screen, q, filters, page, since=since, until=until,
+                                 page_size=per_page, cap=SEARCH_CAP if searching else None)
+    window = window and records.mode == "text"
     hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
                    if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file", "user", "table")][:2]
     search_hint = "Search " + (" or ".join(hint_fields) if hint_fields else screen["record_label"].lower() + "s") + "…"
@@ -206,7 +247,9 @@ def _list_view(item, parent, screen):
                            active_menu=item, columns=columns, colset=colset,
                            col_on={c["key"]: c["on"] for c in colset}, rows=rows, total=total,
                            q=q, filters=filters, filter_fields=filter_fields, page=page,
-                           period=period, periods=PERIODS, search_hint=search_hint,
+                           period=period, periods=PERIODS, years=_year_options([screen["_id"]]),
+                           search_hint=search_hint, window=window, id_match=records.mode == "id",
+                           cap=SEARCH_CAP, capped=searching and total > SEARCH_CAP,
                            page_size=per_page, create_menu=create_menu, ranges=RANGES,
                            can_edit=menu_level(current_user, parent["_id"]) >= EDIT,
                            pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
@@ -276,8 +319,6 @@ def _list_filters(screen):
 @role_required(VIEWER)
 def export_list(slug):
     """Excel export of a list view: current search and filters, for the chosen time frame."""
-    from ..exports import records_xlsx
-
     item = _menu_or_404(slug)
     screen = ScreenRepository(get_db()).get(item.get("screen_id")) if item.get("screen_id") else None
     if item.get("parent_id") is None or item.get("view") != VIEW_LIST or screen is None:
@@ -289,14 +330,11 @@ def export_list(slug):
     except ValueError as exc:
         flash(str(exc), "error")
         return redirect(url_for("main.menu", slug=slug))
-    rows, _ = _records().search(screen, request.args.get("q", ""), _list_filters(screen),
-                                since=since, until=until, page_size=None)
-    data = records_xlsx(screen, rows, label, current_user.display_name,
-                        current_app.config["PULSE"]["app"]["name"])
-    stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
-    return send_file(io.BytesIO(data), as_attachment=True, download_name="%s_%s.xlsx" % (
-        screen["slug"].replace("-", "_"), stamp),
-        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    parent = MenuRepository(get_db()).get(item["parent_id"])
+    params = {"screen_id": screen["_id"], "q": request.args.get("q", ""),
+              "filters": _list_filters(screen), "since": since, "until": until, "label": label}
+    return _export("list", params, "%s · %s" % (item["name"], label),
+                   parent["name"] if parent else screen["name"], screen["slug"].replace("-", "_"))
 
 
 def _add_comment(screen, doc, records) -> bool:
@@ -552,38 +590,92 @@ def audit_trail():
     username = request.args.get("user", "")
     action = request.args.get("action", "")
     page, per_page = page_args()
-    rows, total = AuditRepository(get_db()).search(date_from, date_to, q, username, action, page,
-                                                   page_size=per_page,
-                                                   exclude_screens=_hidden_screen_ids())
-    users = sorted(get_db().audit.distinct("username"))
+    searching = bool(q.strip() or username or action or date_from or date_to)
+    window = bool(q.strip()) and not (date_from or date_to)
+    repo = AuditRepository(get_db())
+    rows, total = repo.search(date_from, date_to, q, username, action, page, page_size=per_page,
+                              exclude_screens=_hidden_screen_ids(),
+                              since=utcnow() - timedelta(days=TEXT_WINDOW_DAYS) if window else None,
+                              cap=SEARCH_CAP if searching else None)
+    users = sorted(u["username"] for u in get_db().users.find({}, {"username": 1}))
     colset = column_set("audit", [("user", "User", True), ("record", "Record", True),
                                   ("action", "Action", True), ("details", "Details", True)])
     return render_template("main/audit.html", colset=colset, rows=rows, total=total, page=page,
                            page_size=per_page, ranges=RANGES, q=q, user=username, action=action,
                            date_from=request.args.get("from", ""),
                            date_to=request.args.get("to", ""), users=users,
-                           action_labels=ACTION_LABELS, page_title="Audit Trail")
+                           action_labels=ACTION_LABELS, page_title="Audit Trail", cap=SEARCH_CAP,
+                           capped=searching and total > SEARCH_CAP, window=window)
 
 
 @bp.route("/audit/export.xlsx")
 @role_required(VIEWER)
 def export_audit():
-    from ..exports import audit_xlsx
-
     try:
         since, until, label = parse_range(request.args)
     except ValueError as exc:
         flash(str(exc), "error")
         return redirect(url_for("main.audit_trail"))
-    query = AuditRepository(get_db())
-    rows, _ = query.search(None, None, request.args.get("q", ""), request.args.get("user", ""),
-                           request.args.get("action", ""), page_size=None,
-                           since=since, until=until, exclude_screens=_hidden_screen_ids())
-    data = audit_xlsx(rows, label, current_user.display_name,
-                      current_app.config["PULSE"]["app"]["name"])
+    params = {"q": request.args.get("q", ""), "user": request.args.get("user", ""),
+              "action": request.args.get("action", ""), "since": since, "until": until, "label": label}
+    return _export("audit", params, "Audit trail · %s" % label, "Audit trail", "audit_trail")
+
+
+# ---------------- Excel exports (direct or background) ----------------
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _export(kind, params, name, ticket_type, file_base):
+    """Up to 100 days: download now. Longer (max 1 year): queue for the export worker."""
+    from .. import jobs
+
+    if jobs.needs_background(params.get("since"), params.get("until")):
+        jobs.queue(get_db(), current_user, kind, params, name, ticket_type)
+        flash("Your export is being prepared. You'll find it under My exports when it's ready "
+              "(you can keep working meanwhile).", "success")
+        return redirect(url_for("main.my_exports"))
+    data, _ = jobs.build(get_db(), kind, params, current_user.doc,
+                         current_app.config["PULSE"]["app"]["name"])
     stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
-    return send_file(io.BytesIO(data), as_attachment=True, download_name="audit_trail_%s.xlsx" % stamp,
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    return send_file(io.BytesIO(data), as_attachment=True, mimetype=XLSX,
+                     download_name="%s_%s.xlsx" % (file_base, stamp))
+
+
+@bp.route("/exports")
+@role_required(VIEWER)
+def my_exports():
+    from .. import jobs
+
+    rows = jobs.for_user(get_db(), current_user.doc["_id"])
+    get_db().exports.update_many({"user_id": current_user.doc["_id"], "status": "ready", "seen": False},
+                                 {"$set": {"seen": True}})
+    pending = any(j["status"] in ("queued", "running") for j in rows)
+    return render_template("main/exports.html", rows=rows, pending=pending,
+                           retention=jobs.RETENTION_DAYS, page_title="My exports")
+
+
+@bp.route("/exports/<export_id>/download")
+@role_required(VIEWER)
+def download_export(export_id):
+    from .. import jobs
+
+    job = jobs.get(get_db(), current_user.doc["_id"], export_id) or abort(404)
+    path = os.path.join(jobs.export_dir(current_app), job.get("file") or "")
+    if job["status"] != "ready" or not os.path.isfile(path):
+        abort(404)
+    return send_file(path, as_attachment=True, mimetype=XLSX, download_name=jobs.file_name(job))
+
+
+@bp.route("/exports/<export_id>/delete", methods=["POST"])
+@role_required(VIEWER)
+def delete_export(export_id):
+    from .. import jobs
+
+    job = jobs.get(get_db(), current_user.doc["_id"], export_id) or abort(404)
+    jobs.delete(get_db(), jobs.export_dir(current_app), job)
+    flash("Export deleted.", "success")
+    return redirect(url_for("main.my_exports"))
 
 
 # ---------------- Global search ----------------
@@ -620,7 +712,9 @@ def global_search():
     screens = _visible_screens()
     by_id = {sc["_id"]: sc for sc in screens}
     page, per_page = page_args()
-    rows, total = _records().global_search(screens, q, page, per_page)
+    repo = _records()
+    rows, total = repo.global_search(screens, q, page, per_page,
+                                     since=utcnow() - timedelta(days=TEXT_WINDOW_DAYS), cap=SEARCH_CAP)
     if total == 1 and page == 1 and rows[0].get("number", "").lower() == q.lower():
         sc = by_id.get(rows[0]["screen_id"])
         if sc:  # exact record number: open it straight away
@@ -638,7 +732,9 @@ def global_search():
                                    ("status", "Status", True), ("owner", "Owner", True),
                                    ("matched", "Matched in", True), ("created", "Created", True)])
     return render_template("main/search.html", colset=colset, q=q, results=results, total=total, page=page,
-                           page_size=per_page, page_title="Search")
+                           page_size=per_page, page_title="Search", id_match=repo.mode == "id",
+                           window=repo.mode == "text", cap=SEARCH_CAP, capped=total > SEARCH_CAP,
+                           ledgers=_ledger_links(q) if q and not total else [])
 
 
 # ---------------- My records ----------------
@@ -712,9 +808,11 @@ def my_records():
     by_id = {sc["_id"]: sc for sc in screens}
     screen, statuses, since, until = _my_query(screens)
     page, per_page = page_args()
+    searching = bool(screen or statuses or since or until)
     rows, total = _records().owned(current_user.username, since, until, statuses,
                                    screen["_id"] if screen else None, page, per_page,
-                                   screen_ids=[sc["_id"] for sc in screens])
+                                   screen_ids=[sc["_id"] for sc in screens],
+                                   cap=SEARCH_CAP if searching else None)
     from ..audit import record_title
 
     results = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
@@ -726,16 +824,14 @@ def my_records():
                            page_size=per_page, screens=screens, status_options=_status_options(screens),
                            f_type=request.args.get("type", ""), f_status=request.args.get("status", ""),
                            f_from=request.args.get("cfrom", ""), f_to=request.args.get("cto", ""),
-                           ranges=RANGES, page_title="My records")
+                           ranges=RANGES, page_title="My records", cap=SEARCH_CAP,
+                           capped=searching and total > SEARCH_CAP)
 
 
 @bp.route("/my/export.xlsx")
 @role_required(VIEWER)
 def export_my_records():
-    from ..exports import owned_xlsx
-
     screens = _visible_screens()
-    by_id = {sc["_id"]: sc for sc in screens}
     screen, statuses, since, until = _my_query(screens)
     try:
         r_since, r_until, label = parse_range(request.args)
@@ -744,19 +840,9 @@ def export_my_records():
         return redirect(url_for("main.my_records"))
     if r_since or r_until:
         since, until = r_since or since, r_until or until
-    rows, _ = _records().owned(current_user.username, since, until, statuses,
-                               screen["_id"] if screen else None, page_size=None,
-                               screen_ids=[sc["_id"] for sc in screens])
-    from ..audit import record_title
-
-    items = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
-              "status": (_status_of(by_id[r["screen_id"]], r) or ("",))[0]}
-             for r in rows if r["screen_id"] in by_id]
-    data = owned_xlsx(items, current_user.display_name, label,
-                      current_app.config["PULSE"]["app"]["name"])
-    stamp = timefmt.now_local().strftime("%Y%m%d_%H%M")
-    return send_file(io.BytesIO(data), as_attachment=True, download_name="my_records_%s.xlsx" % stamp,
-                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    params = {"since": since, "until": until, "statuses": statuses,
+              "screen_id": screen["_id"] if screen else None, "label": label}
+    return _export("my", params, "My records · %s" % label, "My records", "my_records")
 
 
 @bp.route("/healthz")

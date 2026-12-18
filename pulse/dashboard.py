@@ -21,6 +21,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from . import timefmt
+from .indexing import (CLOSED_RX, PENDING_RX, PROGRESS_RX, UAT_RX, status_field,  # noqa: F401
+                       status_group)
+from .paging import MAX_SPAN_DAYS
 from .records import display_value
 from .screens import OPTION_CONTROLS, ScreenRepository
 
@@ -33,38 +36,21 @@ TRACK_COLORS = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"
 OTHER_COLOR = "#8a94a8"
 HEAT = ["#f3f1ff", "#d9d2ff", "#b3a6ff", "#8b78fe", "#6a52f6", "#4434d4"]
 
-CLOSED_RX = re.compile(r"clos|resolv|complet|cancel|live in prod|went live|\bdone\b|reject", re.I)
-PENDING_RX = re.compile(r"pend|hold|block|postpon|wait|defer", re.I)
-PROGRESS_RX = re.compile(r"progress|monitor|\buat\b|approv|review|investigat|working|testing", re.I)
 REOPEN_RX = re.compile(r"re-?open", re.I)
-STATUS_RX = re.compile(r"\bstatus\b", re.I)
 DUE_RX = re.compile(r"expected|planned|planed|\bdue\b|go.?live|closure|\bend\b|endtime|deadline|target|next follow", re.I)
 ENTITY_RX = re.compile(r"(responsible|assigned)[\s_]*entity", re.I)
 PRIORITY_RX = re.compile(r"priority|severity", re.I)
 GOLIVE_RX = re.compile(r"go.?live", re.I)
-LIVE_RX = re.compile(r"\blive\b", re.I)
-UAT_RX = re.compile(r"\buat\b", re.I)
+LIVE_RX = re.compile(r"\blive\b|on.?boarded", re.I)
 NAME_RX = re.compile(r"provider name|\bname\b", re.I)
 DATE_CONTROLS = ("date", "datetime")
 
 
-def status_group(label: str) -> str:
-    if not label:
-        return "open"
-    if UAT_RX.search(label):
-        return "progress"  # "UAT Complete" is a stage, not the end
-    if CLOSED_RX.search(label):
-        return "closed"
-    if PENDING_RX.search(label):
-        return "pending"
-    if PROGRESS_RX.search(label):
-        return "progress"
-    return "open"
-
-
 # ---------------- periods ----------------
 
-PERIODS = {"day": ("Daily", 1), "week": ("Weekly", 7), "month": ("Monthly", 30), "custom": ("Custom", None)}
+PERIODS = {"day": ("Day", 1), "week": ("Week", 7), "month": ("Month", 30), "year": ("Year", 365),
+           "custom": ("Custom", None)}
+DEFAULT_PERIOD = "day"
 
 
 def _span_label(start: datetime, end: datetime) -> str:
@@ -81,7 +67,7 @@ def _span_label(start: datetime, end: datetime) -> str:
 
 def period(args) -> Dict:
     """The selected time frame and the one before it (same length), in local and UTC."""
-    kind = args.get("p") if args.get("p") in PERIODS else "week"
+    kind = args.get("p") if args.get("p") in PERIODS else DEFAULT_PERIOD
     today = timefmt.now_local().replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
     start = end = None
     error = ""
@@ -91,11 +77,12 @@ def period(args) -> Dict:
             end = datetime.strptime(args.get("to", ""), "%Y-%m-%d") + timedelta(days=1)
             if end <= start:
                 raise ValueError
-            if (end - start).days > 731:
-                start = end - timedelta(days=731)
+            if (end - start).days > MAX_SPAN_DAYS:
+                error = "A custom range can be at most 1 year; showing today."
+                kind, start, end = DEFAULT_PERIOD, None, None
         except ValueError:
-            error = "Pick a valid custom range; showing the last 7 days."
-            kind, start, end = "week", None, None
+            error = "Pick a valid custom range; showing today."
+            kind, start, end = DEFAULT_PERIOD, None, None
     if start is None:
         days = PERIODS[kind][1]
         end = today + timedelta(days=1)
@@ -131,13 +118,6 @@ def _wall(value) -> Optional[datetime]:
 
 
 # ---------------- schema helpers ----------------
-
-def status_field(screen: dict) -> Optional[dict]:
-    for f in ScreenRepository.fields(screen):
-        if f["control"] in ("dropdown", "radio") and (f["key"] == "status" or STATUS_RX.search(f["label"])):
-            return f
-    return None
-
 
 def find_field(screen: dict, pattern, controls=OPTION_CONTROLS + ("checkbox",)) -> Optional[dict]:
     for f in ScreenRepository.fields(screen):
@@ -189,7 +169,11 @@ def date_values(rec: dict, df: dict) -> List[datetime]:
 # ---------------- loading ----------------
 
 class Data:
-    """Tracks, screens and records the user may see, with each record's status group."""
+    """Tracks and screens the user may see; the records that are not closed (the live working
+    set, read once); and, on demand, light copies of records closed or created in a window.
+    Counts over long windows run in MongoDB, so the cost does not grow with history."""
+
+    LIGHT_SKIP = ("textarea", "markdown", "table", "file")
 
     def __init__(self, db, user):
         from .perms import NONE, hidden_screens, menu_level
@@ -202,10 +186,10 @@ class Data:
         parents = [m for m in menus if m.get("parent_id") is None and menu_level(user, m["_id"]) != NONE]
         pid = {p["_id"] for p in parents}
         self.menu_parent = {m["_id"]: m["parent_id"] for m in menus if m.get("parent_id") in pid}
-        screen_parent: Dict = {}
+        self.screen_parent: Dict = {}
         for m in menus:
             if m.get("parent_id") in pid and m.get("screen_id") in self.screens:
-                screen_parent.setdefault(m["screen_id"], m["parent_id"])
+                self.screen_parent.setdefault(m["screen_id"], m["parent_id"])
         self.tracks = []
         for i, p in enumerate(parents):
             self.tracks.append({"id": p["_id"], "name": p["name"], "emoji": p.get("emoji") or "•",
@@ -213,46 +197,69 @@ class Data:
                                 "color": TRACK_COLORS[i] if i < len(TRACK_COLORS) else OTHER_COLOR})
         self.track_by_id = {t["id"]: t for t in self.tracks}
         self.status_fields = {sid: status_field(s) for sid, s in self.screens.items()}
-        self.records = []
-        for r in db.records.find({"screen_id": {"$in": list(self.screens)}, "deleted": {"$ne": True}},
-                                 {"history": 0, "comments": 0}):
-            track = self.menu_parent.get(r.get("menu_id")) or screen_parent.get(r["screen_id"])
-            if track is None:
-                continue  # not reachable through any menu this user can open
-            sf = self.status_fields.get(r["screen_id"])
-            r["status_label"] = option_label(sf, r.get("data", {}).get(sf["key"])) if sf else ""
-            r["group"] = status_group(r["status_label"])
-            r["track"] = track
-            r["created_at"] = _aware(r.get("created_at"))
-            self.records.append(r)
+        self.match = {"screen_id": {"$in": list(self.screen_parent)}, "deleted": {"$ne": True}}
+        self.light = {"screen_id": 1, "menu_id": 1, "owner": 1, "created_by": 1, "created_at": 1,
+                      "closed_at": 1, "reopened_at": 1, "number": 1, "sgroup": 1}
+        for sc in self.screens.values():
+            for f in ScreenRepository.fields(sc):
+                if f["control"] not in self.LIGHT_SKIP:
+                    self.light["data." + f["key"]] = 1
+        self.records = [self._prep(r) for r in db.records.find(
+            dict(self.match, sgroup={"$ne": "closed"}), {"history": 0, "comments": 0})]
+        self.records = [r for r in self.records if r["track"] is not None]
         self.by_id = {r["_id"]: r for r in self.records}
-        self._closed_cache: Dict = {}
+        self._cache: Dict = {}
 
-    # status changes from the audit trail
-    def status_changes(self, since, until) -> List[dict]:
-        """[(record, old_group, new_group, at)] for status changes logged in [since, until)."""
-        key = (since, until)
-        if key in self._closed_cache:
-            return self._closed_cache[key]
-        out = []
-        q = {"at": {"$gte": since, "$lt": until}, "record_id": {"$in": list(self.by_id)},
-             "action": {"$in": ["created", "updated"]}}
-        for a in self.db.audit.find(q, {"record_id": 1, "changes": 1, "at": 1, "action": 1}):
-            rec = self.by_id.get(a["record_id"])
-            sf = self.status_fields.get(rec["screen_id"]) if rec else None
-            if not sf:
-                continue
-            for c in a.get("changes") or []:
-                if c.get("key") == sf["key"]:
-                    out.append({"rec": rec, "old": c.get("old") or "", "new": c.get("new") or "",
-                                "old_group": status_group(c.get("old") or "") if c.get("old") else None,
-                                "new_group": status_group(c.get("new") or ""), "at": _aware(a["at"])})
-        self._closed_cache[key] = out
-        return out
+    def _prep(self, r: dict) -> dict:
+        r["track"] = self.menu_parent.get(r.get("menu_id")) or self.screen_parent.get(r["screen_id"])
+        sf = self.status_fields.get(r["screen_id"])
+        r["status_label"] = option_label(sf, r.get("data", {}).get(sf["key"])) if sf else ""
+        r["group"] = status_group(r["status_label"])
+        r["created_at"] = _aware(r.get("created_at"))
+        r["closed_at"] = _aware(r.get("closed_at"))
+        return r
+
+    def restrict(self, track_id) -> None:
+        """Keep one track only (Overview's track filter)."""
+        menus = [m for m, p in self.menu_parent.items() if p == track_id]
+        screens = [sc for sc, p in self.screen_parent.items() if p == track_id]
+        self.match = dict(self.match, **{"$or": [
+            {"menu_id": {"$in": menus}},
+            {"menu_id": {"$nin": list(self.menu_parent)}, "screen_id": {"$in": screens}}]})
+        self.records = [r for r in self.records if r["track"] == track_id]
+        self.by_id = {r["_id"]: r for r in self.records}
+        self._cache = {}
+
+    # ---- windows ----
+    def _window(self, field, since, until, extra=None) -> dict:
+        return dict(self.match, **{field: {"$gte": since, "$lt": until}}, **(extra or {}))
+
+    def count(self, field, since, until, extra=None) -> int:
+        return self.db.records.count_documents(self._window(field, since, until, extra))
+
+    def fetch(self, field, since, until, extra=None) -> List[dict]:
+        """Light copies (no long text, tables or files) of records with <field> in the window."""
+        key = (field, since, until, repr(extra))
+        if key not in self._cache:
+            out = []
+            for r in self.db.records.find(self._window(field, since, until, extra), self.light):
+                r = self._prep(r)
+                if r["track"] is not None:
+                    out.append(r)
+            self._cache[key] = out
+        return self._cache[key]
+
+    def closed_in(self, since, until) -> List[dict]:
+        return self.fetch("closed_at", since, until, {"sgroup": "closed"})
 
     def closed_ids(self, since, until) -> set:
-        return {c["rec"]["_id"] for c in self.status_changes(since, until)
-                if c["new_group"] == "closed" and c["old_group"] != "closed"}
+        return {r["_id"] for r in self.closed_in(since, until)}
+
+    def reopened_in(self, since, until) -> List[dict]:
+        return self.fetch("reopened_at", since, until)
+
+    def created_count(self, since, until) -> int:
+        return self.count("created_at", since, until)
 
     def created_in(self, since, until, records=None) -> List[dict]:
         return [r for r in (self.records if records is None else records)
@@ -296,26 +303,15 @@ def _trend(data: Data, per: Dict) -> Dict:
             edges.append(max(t, start))
             t = (t.replace(day=28) + timedelta(days=4)).replace(day=1)
     edges_utc = [timefmt.local_day_start_utc(e) for e in edges] + [per["end_utc"]]
-    created = [0] * len(edges)
+    # created: one indexed count per bucket in MongoDB; closed: from the period's closed records
+    created = [data.created_count(edges_utc[i], edges_utc[i + 1]) for i in range(len(edges))]
     closed = [0] * len(edges)
-
-    def slot(at):
+    for r in data.closed_in(per["start_utc"], per["end_utc"]):
+        at = r["closed_at"]
         for i in range(len(edges)):
             if edges_utc[i] <= at < edges_utc[i + 1]:
-                return i
-        return None
-
-    for r in data.created_in(per["start_utc"], per["end_utc"]):
-        i = slot(r["created_at"])
-        if i is not None:
-            created[i] += 1
-    seen = set()
-    for c in data.status_changes(per["start_utc"], per["end_utc"]):
-        if c["new_group"] == "closed" and c["old_group"] != "closed" and c["rec"]["_id"] not in seen:
-            seen.add(c["rec"]["_id"])
-            i = slot(c["at"])
-            if i is not None:
                 closed[i] += 1
+                break
     return {"labels": [e.strftime(fmt) for e in edges], "created": created, "closed": closed,
             "max": max(created + closed + [1])}
 
@@ -369,6 +365,17 @@ def entity_screens(data: Data) -> List[dict]:
     return out
 
 
+def set_entity(r: dict, e: dict) -> None:
+    """r["entities"]: every entity label of the record (multi-select fields can hold several);
+    r["entity"]: them joined, for display."""
+    f = e["field"]
+    v = r.get("data", {}).get(f["key"])
+    vals = v if isinstance(v, list) else ([v] if v not in (None, "") else [])
+    labels = [option_label(f, x) for x in vals] or ["Not set"]
+    r["entities"] = labels
+    r["entity"] = ", ".join(labels)
+
+
 def entity_rows(data: Data, per: Dict, records_filter=None) -> Dict:
     """Entities (all lookup values, so new ones appear at once) with counts per status group:
     open groups as of now, closed = closed in the period."""
@@ -378,23 +385,19 @@ def entity_rows(data: Data, per: Dict, records_filter=None) -> Dict:
         for o in e["field"].get("options", []):
             if o.get("active", True) and o["label"] not in names:
                 names.append(o["label"])
-    closed = data.closed_ids(per["start_utc"], per["end_utc"])
     rows = {n: Counter() for n in names}
     recs = []
     sids = {e["screen"]["_id"]: e for e in es}
-    for r in data.records:
+    for r in data.records + data.closed_in(per["start_utc"], per["end_utc"]):
         e = sids.get(r["screen_id"])
         if not e:
             continue
-        name = option_label(e["field"], r.get("data", {}).get(e["field"]["key"])) or "Not set"
-        r["entity"] = name
+        set_entity(r, e)
         if records_filter and not records_filter(r, e):
             continue
         recs.append(r)
-        if r["group"] != "closed":
+        for name in r["entities"]:
             rows.setdefault(name, Counter())[r["group"]] += 1
-        elif r["_id"] in closed:
-            rows.setdefault(name, Counter())["closed"] += 1
     out = [{"name": n, "counts": [c.get(k, 0) for k, _, _ in GROUPS], "total": sum(c.values()),
             "open": sum(c.get(k, 0) for k in ("open", "progress", "pending"))} for n, c in rows.items()]
     out.sort(key=lambda x: (-x["open"], -x["total"], x["name"]))
@@ -416,8 +419,9 @@ def entity_insights(data: Data, per: Dict, ent: Dict, now_utc) -> List[Dict]:
         if r["group"] == "pending" and r["created_at"]:
             age = (now_utc - r["created_at"]).days
             if age > 7:
-                stale[r["entity"]] += 1
-                oldest[r["entity"]] = max(oldest.get(r["entity"], 0), age)
+                for name in r["entities"]:
+                    stale[name] += 1
+                    oldest[name] = max(oldest.get(name, 0), age)
     if stale:
         name, n = stale.most_common(1)[0]
         tips.append({"icon": "⏱", "html": "<b>%d %s issue%s</b> pending more than 7 days (oldest %d days)." % (
@@ -427,11 +431,11 @@ def entity_insights(data: Data, per: Dict, ent: Dict, now_utc) -> List[Dict]:
         tips.append({"icon": "✓", "html": "<b>%s</b> had the most issues closed in %s: %d." % (
             closers[0]["name"], per["label"], closers[0]["counts"][3])})
     reopened = Counter()
-    ids = {r["_id"] for r in ent["records"]}
-    for c in data.status_changes(per["start_utc"], per["end_utc"]):
-        if c["rec"]["_id"] in ids and (REOPEN_RX.search(c["new"]) or
-                                       (c["old_group"] == "closed" and c["new_group"] != "closed")):
-            reopened[c["rec"].get("entity", "")] += 1
+    by_id = {r["_id"]: r for r in ent["records"]}
+    for r in data.reopened_in(per["start_utc"], per["end_utc"]):
+        if r["_id"] in by_id:
+            for name in by_id[r["_id"]]["entities"]:
+                reopened[name] += 1
     if reopened:
         total = sum(reopened.values())
         tips.append({"icon": "↻", "html": "<b>%d issue%s reopened</b> in %s, most for %s." % (
@@ -449,14 +453,17 @@ def overview(db, user, args) -> Dict:
     now_local = timefmt.now_local().replace(tzinfo=None)
     today = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
     track_filter = args.get("track", "")
-    if track_filter:
-        data.records = [r for r in data.records if str(r["track"]) == track_filter]
-        data.by_id = {r["_id"]: r for r in data.records}
+    tid = next((t["id"] for t in data.tracks if str(t["id"]) == track_filter), None)
+    if tid is not None:
+        data.restrict(tid)
+    else:
+        track_filter = ""
     open_recs = [r for r in data.records if r["group"] != "closed"]
-    created = len(data.created_in(per["start_utc"], per["end_utc"]))
-    created_prev = len(data.created_in(per["prev_start_utc"], per["prev_end_utc"]))
-    closed = len(data.closed_ids(per["start_utc"], per["end_utc"]))
-    closed_prev = len(data.closed_ids(per["prev_start_utc"], per["prev_end_utc"]))
+    created = data.created_count(per["start_utc"], per["end_utc"])
+    created_prev = data.created_count(per["prev_start_utc"], per["prev_end_utc"])
+    closed_recs = data.closed_in(per["start_utc"], per["end_utc"])
+    closed = len(closed_recs)
+    closed_prev = data.count("closed_at", per["prev_start_utc"], per["prev_end_utc"], {"sgroup": "closed"})
     open_start = len(open_recs) - created + closed
     overdue = {r["_id"]: d for r in open_recs for d in [_overdue(data, r, today)] if d is not None}
     upcoming = _upcoming(data, now_local, 7)
@@ -465,10 +472,12 @@ def overview(db, user, args) -> Dict:
     owned = defaultdict(list)
     for r in open_recs:
         owned[r.get("owner")].append(r)
-    closed_ids = data.closed_ids(per["start_utc"], per["end_utc"])
+    closed_by = Counter(r.get("owner") or r.get("created_by") for r in closed_recs)
     last = {}
-    for a in db.audit.aggregate([{"$group": {"_id": "$username", "at": {"$max": "$at"}}}]):
-        last[a["_id"]] = _aware(a["at"])
+    for u in editors:  # latest audit entry per editor: one indexed lookup each
+        a = db.audit.find_one({"username": u["username"]}, {"at": 1}, sort=[("at", -1)])
+        if a:
+            last[u["username"]] = _aware(a["at"])
     hmax = 1
     for u in editors:
         mine = owned.get(u["username"], [])
@@ -477,7 +486,7 @@ def overview(db, user, args) -> Dict:
         hmax = max([hmax] + cells)
         heat.append({"user": u, "cells": cells, "open": len(mine),
                      "overdue": sum(1 for r in mine if r["_id"] in overdue),
-                     "closed": sum(1 for r in data.records if r["_id"] in closed_ids and r.get("owner") == u["username"]),
+                     "closed": closed_by.get(u["username"], 0),
                      "last": last.get(u["username"])})
     for row in heat:
         row["levels"] = [0 if v == 0 else min(5, 1 + int(4 * v / hmax)) for v in row["cells"]]
@@ -504,7 +513,11 @@ def sp_onboarding(db, user, args) -> Dict:
         return out
     golive = find_field(screen, GOLIVE_RX, DATE_CONTROLS)
     sf = data.status_fields.get(screen["_id"])
-    recs = [r for r in data.records if r["screen_id"] == screen["_id"]]
+    # one screen and a small track: its closed (live) providers are read too, for the pipeline
+    closed_all = [data._prep(r) for r in db.records.find(
+        dict(data.match, screen_id=screen["_id"], sgroup="closed"), data.light)]
+    recs = [r for r in data.records if r["screen_id"] == screen["_id"]] + \
+        [r for r in closed_all if r["track"] is not None]
     mix_fields = [f for f in ScreenRepository.fields(screen)
                   if f["control"] in ("dropdown", "radio", "checkbox", "multiselect", "multidropdown")
                   and f is not sf and not re.search(r"\bref", f["label"], re.I)
@@ -533,12 +546,12 @@ def sp_onboarding(db, user, args) -> Dict:
         r["golive"] = _wall(r.get("data", {}).get(golive["key"]))
     st = Counter(r["stage"] for r in recs)
     today = timefmt.now_local().replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
-    went_live = {c["rec"]["_id"] for c in data.status_changes(per["start_utc"], per["end_utc"])
-                 if LIVE_RX.search(c["new"]) and not LIVE_RX.search(c["old"] or "")}
-    went_live_prev = {c["rec"]["_id"] for c in data.status_changes(per["prev_start_utc"], per["prev_end_utc"])
-                      if LIVE_RX.search(c["new"]) and not LIVE_RX.search(c["old"] or "")}
-    went_live &= {r["_id"] for r in recs}
-    went_live_prev &= {r["_id"] for r in recs}
+    def live_between(since, until):
+        return {r["_id"] for r in recs if r["stage"] == "live" and r.get("closed_at")
+                and since <= r["closed_at"] < until}
+
+    went_live = live_between(per["start_utc"], per["end_utc"])
+    went_live_prev = live_between(per["prev_start_utc"], per["prev_end_utc"])
     upcoming = sorted([r for r in recs if r["stage"] != "live" and r["golive"] and today <= r["golive"] < today + timedelta(days=30)],
                       key=lambda r: r["golive"])
     # pipeline: every status option, in the admin's order, plus records with no status
@@ -621,7 +634,7 @@ def entity_tickets(db, user, args) -> Dict:
     def keep(r, e):
         if f_screen and str(r["screen_id"]) != f_screen:
             return False
-        if f_entity and r["entity"] != f_entity:
+        if f_entity and f_entity not in r["entities"]:
             return False
         if f_priority:
             pf = e["priority"]
@@ -630,15 +643,22 @@ def entity_tickets(db, user, args) -> Dict:
         return True
 
     ent = entity_rows(data, per, keep)
-    recs = ent["records"]
+    recs = ent["records"]  # open now + closed in the period, after the filters
+    sids = {e["screen"]["_id"]: e for e in es}
     closed_now = data.closed_ids(per["start_utc"], per["end_utc"])
-    closed_prev = data.closed_ids(per["prev_start_utc"], per["prev_end_utc"])
+    prev_closed = []
+    for r in data.closed_in(per["prev_start_utc"], per["prev_end_utc"]):
+        e = sids.get(r["screen_id"])
+        if e:
+            set_entity(r, e)
+            if keep(r, e):
+                prev_closed.append(r)
+    closed_prev = {r["_id"] for r in prev_closed}
     ids = {r["_id"] for r in recs}
+    # created in the period: still open or closed since, so all are in recs
     created_in = data.created_in(per["start_utc"], per["end_utc"], recs)
-    created_prev = data.created_in(per["prev_start_utc"], per["prev_end_utc"], recs)
-    reopened = {c["rec"]["_id"] for c in data.status_changes(per["start_utc"], per["end_utc"])
-                if c["rec"]["_id"] in ids and (REOPEN_RX.search(c["new"]) or
-                                                (c["old_group"] == "closed" and c["new_group"] != "closed"))}
+    created_prev = data.created_in(per["prev_start_utc"], per["prev_end_utc"], recs + prev_closed)
+    reopened = {r["_id"] for r in data.reopened_in(per["start_utc"], per["end_utc"]) if r["_id"] in ids}
     now_utc = datetime.now(timezone.utc)
     open_recs = [r for r in recs if r["group"] != "closed"]
     oldest = max(open_recs, key=lambda r: now_utc - (r["created_at"] or now_utc), default=None)
@@ -654,9 +674,10 @@ def entity_tickets(db, user, args) -> Dict:
     for r in recs:
         if r["group"] == "closed" and r["_id"] not in closed_now:
             continue
-        by_entity[r["entity"]][r["status_label"] or "No status"] += 1
-        if r["group"] != "closed" and r["created_at"]:
-            oldest_by[r["entity"]] = max(oldest_by.get(r["entity"], 0), (now_utc - r["created_at"]).days)
+        for name in r["entities"]:
+            by_entity[name][r["status_label"] or "No status"] += 1
+            if r["group"] != "closed" and r["created_at"]:
+                oldest_by[name] = max(oldest_by.get(name, 0), (now_utc - r["created_at"]).days)
     if any("No status" in c for c in by_entity.values()):
         statuses = ["No status"] + statuses
     table = []
@@ -677,7 +698,8 @@ def entity_tickets(db, user, args) -> Dict:
 
     sids = {e["screen"]["_id"]: e for e in es}
     tickets = []
-    for r in sorted((r for r in recs if in_group(r)), key=lambda r: r["created_at"] or now_utc):
+    chosen = sorted((r for r in recs if in_group(r)), key=lambda r: r["created_at"] or now_utc)
+    for r in chosen[:200]:
         e = sids[r["screen_id"]]
         pr = option_label(e["priority"], r.get("data", {}).get(e["priority"]["key"])) if e["priority"] else ""
         tickets.append({"rec": r, "screen": e["screen"], "refs": record_refs(e["screen"], r),
@@ -690,9 +712,13 @@ def entity_tickets(db, user, args) -> Dict:
             for o in e["priority"].get("options", []):
                 if o["label"] not in priorities:
                     priorities.append(o["label"])
-    entities = [row["name"] for row in entity_rows(data, per)["rows"]]
+    entities: List[str] = []
+    for e in es:
+        for o in e["field"].get("options", []):
+            if o.get("active", True) and o["label"] not in entities:
+                entities.append(o["label"])
     return {"per": per, "groups": GROUPS, "screens": es, "rows": ent["rows"], "emax": ent["max"],
-            "statuses": statuses, "table": table, "tickets": tickets[:200], "ticket_total": len(tickets),
+            "statuses": statuses, "table": table, "tickets": tickets, "ticket_total": len(chosen),
             "insights": entity_insights(data, per, ent, now_utc),
             "kpi": {"open": sum(1 for r in recs if r["group"] == "open"),
                     "progress": sum(1 for r in recs if r["group"] == "progress"),
@@ -709,3 +735,33 @@ def entity_tickets(db, user, args) -> Dict:
                                      ("pending", "Pending / On hold"), ("closed", "Closed in period"), ("all", "All")], f_group),
                 ("priority", "Priority", [("", "All priorities")] + [(n, n) for n in priorities], f_priority),
                 ("screen", "Track", [("", "All tracks")] + [(str(e["screen"]["_id"]), e["screen"]["name"]) for e in es], f_screen)]}
+
+
+# ---------------- cache ----------------
+
+CACHE_SECONDS = 120
+_CACHE: Dict = {}
+
+
+def cached(fn, db, user, args) -> Dict:
+    """fn(db, user, args), kept for CACHE_SECONDS per user and filter (per server process).
+    Not used in tests."""
+    import time
+
+    from flask import current_app
+
+    if current_app.config.get("TESTING"):
+        return fn(db, user, args)
+    pairs = args.items(multi=True) if hasattr(args, "getlist") else args.items()
+    key = (fn.__name__, str(user.doc["_id"]), user.doc.get("role"),
+           repr(sorted((user.doc.get("menu_access") or {}).items())), tuple(sorted(pairs)))
+    now = time.monotonic()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < CACHE_SECONDS:
+        return hit[1]
+    value = fn(db, user, args)
+    if len(_CACHE) > 200:
+        for k in [k for k, v in _CACHE.items() if now - v[0] >= CACHE_SECONDS] or list(_CACHE)[:100]:
+            _CACHE.pop(k, None)
+    _CACHE[key] = (now, value)
+    return value

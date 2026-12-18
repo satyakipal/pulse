@@ -681,3 +681,14 @@ html[data-sidebar="hidden"] .sidebar-toggle [data-chev] { transform: rotate(180d
 .dash-checks { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 6px 0 14px; }
 .sub-h { margin: 18px 0 4px; font-size: 15px; font-weight: 600; }
 .access-table th.dash-col, .access-table td.dash-col { text-align: center; white-space: nowrap; }
+
+/* ---- Scale: search notices ---- */
+.search-note { margin: 0 0 10px; padding: 8px 12px; border-radius: 10px; font-size: 13px;
+  background: var(--tab-bg, #f1edff); color: var(--color-ink-secondary); }
+.search-note.warn { background: #fff4e5; color: #8a4b00; }
+[data-mode="dark"] .search-note.warn { background: #3a2a12; color: #ffcf8a; }
+.ledger-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+.user-chip { position: relative; }
+.user-badge { position: absolute; left: 26px; top: -2px; }
+.exports-table .actions { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+.exports-table .actions form { margin: 0; }

@@ -24,7 +24,7 @@ def test_audit_shows_ref_id_and_type(seeded, client, app):
     with app.app_context():
         get_db().audit.update_many({}, {"$unset": {"ref_id": "", "ref_type": ""}})
     assert "Ref ID</span> CRC0005492" in client.get("/audit").get_data(as_text=True)
-    resp = client.get("/audit/export.xlsx?range=all")
+    resp = client.get("/audit/export.xlsx?range=7d")
     ws = load_workbook(io.BytesIO(resp.data)).active
     rows = [[c.value for c in r] for r in ws.iter_rows()]
     head = next(r for r in rows if r and r[0] and str(r[0]).startswith("Date"))

@@ -84,7 +84,7 @@ def test_excel_export_with_time_frames(seeded, client, app):
     body = values[values.index(header) + 1:]
     assert len(body) == 2
     # Search applies, and a custom range in the past finds nothing.
-    resp = client.get("/m/list-incident/export.xlsx?range=all&q=Payments")
+    resp = client.get("/m/list-incident/export.xlsx?range=3m&q=Payments")
     ws = load_workbook(io.BytesIO(resp.data)).active
     assert sum(1 for r in ws.iter_rows(values_only=True) if r[0] and re.match(r"\d\d-\d\d-IM", str(r[0]))) == 1
     resp = client.get("/m/list-incident/export.xlsx?range=custom&from=2020-01-01&to=2020-01-31")
@@ -108,7 +108,10 @@ def test_audit_export(seeded, client):
 def test_parse_range():
     since, until, label = parse_range({"range": "custom", "from": "2026-12-01", "to": "2026-12-01"})
     assert since.hour == 20 and (until - since).days == 1  # GST midnight is 20:00 UTC
-    assert parse_range({"range": "all"})[0] is None
+    import pytest
+
+    with pytest.raises(ValueError):
+        parse_range({"range": "all"})  # no "all time" export any more: at most 1 year
 
 
 def test_pdf_sections(seeded, client, app):

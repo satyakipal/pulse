@@ -69,6 +69,8 @@ def menu_form(menu_id=None):
                             active=form.get("active") == "1", view=view,
                             screen_id=screen_id, user=current_user.username,
                             acronym=form.get("acronym"))
+                if menu.get("parent_id") is None and "ledger_id" in form:
+                    repo.set_ledger(menu, form.get("ledger_id"), current_user.username)
                 flash("Menu updated.", "success")
             else:
                 repo.create(form.get("name"), form.get("emoji"), form.get("description"),
@@ -82,7 +84,12 @@ def menu_form(menu_id=None):
     values = dict(form.to_dict(), view=view, screen_id=screen_id) if request.method == "POST" \
         else (menu or {})
     parent = repo.get(parent_id) if parent_id else None
+    ledgers, ledger = [], None
+    if menu and not is_child:
+        ledgers = [c for c in repo.children(menu["_id"]) if c.get("view") == "list"]
+        ledger = repo.ledger_for(menu)
     return render_template("admin/menu_form.html", menu=menu, values=values, parent=parent,
+                           ledgers=ledgers, ledger=ledger,
                            is_child=is_child, emojis=EMOJI_CHOICES, view_labels=VIEW_LABELS,
                            screens=_screens().all(), admin_section="menus",
                            page_title=("Edit" if menu else "New") + (" sub menu" if is_child else " menu"))
@@ -218,6 +225,12 @@ def field_form(screen_id, field_id=None):
                                               request.form.getlist("col_options"),
                                               request.form.getlist("col_required"))
             saved = _screens().save_field(screen, values, field_id, user=current_user.username)
+            from ..indexing import status_field, sync_status_groups
+
+            fresh = _screens().get(screen["_id"])
+            sf = status_field(fresh)
+            if sf and sf["key"] == saved["key"]:
+                sync_status_groups(get_db(), fresh)  # option labels decide open / closed
             flash("Field %s saved." % saved["label"], "success")
             return redirect(url_for("admin.builder", screen_id=screen_id, tab=saved["tab_id"]))
         except SchemaError as exc:

@@ -92,6 +92,20 @@ class MenuRepository:
             return "REC"
         return parent.get("acronym") or default_acronym(parent["name"])
 
+    def ledger_for(self, parent: dict) -> Optional[dict]:
+        """The parent menu's ledger: the list sub menu the Super Admin picked, else its first
+        active list sub menu. Used to search older tickets by time frame."""
+        kids = [c for c in self.children(parent["_id"]) if c.get("active", True) and c.get("view") == VIEW_LIST]
+        chosen = parent.get("ledger_id")
+        return next((c for c in kids if c["_id"] == chosen), None) or (kids[0] if kids else None)
+
+    def set_ledger(self, parent: dict, ledger_id, user: str = "") -> None:
+        kid = self.get(ledger_id) if ledger_id else None
+        if kid is not None and (kid.get("parent_id") != parent["_id"] or kid.get("view") != VIEW_LIST):
+            raise MenuError("The ledger must be one of this menu's list sub menus.")
+        self.col.update_one({"_id": parent["_id"]}, {"$set": {
+            "ledger_id": kid["_id"] if kid else None, "updated_at": utcnow(), "updated_by": user}})
+
     def for_screen(self, screen_id, view: str) -> Optional[dict]:
         return self.col.find_one({"screen_id": screen_id, "view": view, "active": True})
 

@@ -81,6 +81,8 @@ def _prepare_storage(app: Flask, cfg: Dict[str, Any]) -> None:
     path.mkdir(parents=True, exist_ok=True)
     app.config["UPLOAD_PATH"] = str(path)
     app.logger.info("Attachment storage: %s", path)
+    exports = cfg["storage"].get("export_path") or str(path.parent / "exports")
+    app.config["EXPORT_PATH"] = str(Path(exports).expanduser().resolve())
 
 
 def _init_login(app: Flask) -> None:
@@ -116,6 +118,16 @@ def _register_blueprints(app: Flask) -> None:
         return None
 
 
+def _export_years() -> list:
+    """Years offered in the export window: this year back to the oldest record's year."""
+    from . import timefmt
+
+    this = timefmt.now_local().year
+    first = get_db().records.find_one({}, {"created_at": 1}, sort=[("created_at", 1)])
+    oldest = timefmt.to_local(first["created_at"]).year if first and first.get("created_at") else this
+    return list(range(this, max(oldest, this - 30) - 1, -1))
+
+
 def _register_template_helpers(app: Flask) -> None:
     @app.context_processor
     def inject():
@@ -129,19 +141,20 @@ def _register_template_helpers(app: Flask) -> None:
                     continue
                 kids = [c for c in node["children"] if level == EDIT or c.get("view") != VIEW_CREATE]
                 nav_tree.append({"menu": node["menu"], "children": kids})
-                for c in kids:
-                    if c.get("view") == "list" and c.get("screen_id"):
-                        nav_counts[c["_id"]] = get_db().records.count_documents(
-                            {"screen_id": c["screen_id"], "deleted": {"$ne": True}})
-        notice_count, notice_groups = 0, []
+        notice_count, notice_groups, exports_ready = 0, [], 0
         if current_user.is_authenticated:
             from .audit import AuditRepository
 
             audit = AuditRepository(get_db())
             notice_count = audit.unread_count(current_user.doc["_id"])
+            from .jobs import unseen_ready
+
+            exports_ready = unseen_ready(get_db(), current_user.doc["_id"])
             notice_groups = audit.recent_groups(current_user.doc["_id"], limit=25)
         return {
             "notice_count": notice_count,
+            "exports_ready": exports_ready,
+            "export_years": _export_years,
             "notice_groups": notice_groups,
             "app_name": app.config["PULSE"]["app"]["name"],
             "ui_theme": _theme(app),

@@ -111,6 +111,9 @@ def _can_see(user_doc: dict, db, record: dict) -> bool:
         return True
 
 
+NOTIFICATION_TTL_DAYS = 7
+
+
 class AuditRepository:
     def __init__(self, db):
         self.db = db
@@ -119,8 +122,12 @@ class AuditRepository:
     def ensure_indexes(db) -> None:
         db.audit.create_index([("at", DESCENDING)], name="at")
         db.audit.create_index([("record_id", ASCENDING), ("at", DESCENDING)], name="record_at")
+        db.audit.create_index([("username", ASCENDING), ("at", DESCENDING)], name="user_at")
         db.notifications.create_index([("user_id", ASCENDING), ("read", ASCENDING),
                                        ("at", DESCENDING)], name="user_read_at")
+        # Notifications (read and unread) are removed by MongoDB 7 days after they were made.
+        db.notifications.create_index([("at", ASCENDING)], name="ttl_7d",
+                                      expireAfterSeconds=NOTIFICATION_TTL_DAYS * 86400)
 
     # ---- writing ----
     def log(self, screen: dict, record: dict, user, action: str,
@@ -150,8 +157,8 @@ class AuditRepository:
     def search(self, date_from: Optional[datetime] = None, date_to: Optional[datetime] = None,
                q: str = "", username: str = "", action: str = "", page: int = 1,
                page_size: Optional[int] = PAGE_SIZE, since: Optional[datetime] = None,
-               until: Optional[datetime] = None, exclude_screens: Optional[List] = None
-               ) -> Tuple[List[dict], int]:
+               until: Optional[datetime] = None, exclude_screens: Optional[List] = None,
+               cap: Optional[int] = None, stream: bool = False) -> Tuple[List[dict], int]:
         """Audit entries, newest first. date_from/date_to are GST calendar days; since/until
         are exact UTC instants (exports). page_size=None returns every match."""
         query: Dict = {}
@@ -180,11 +187,13 @@ class AuditRepository:
             pattern = {"$regex": re.escape(q), "$options": "i"}
             query["$or"] = [{"number": pattern}, {"title": pattern}, {"ref_id": pattern}, {"user_name": pattern},
                             {"changes.label": pattern}, {"changes.new": pattern}]
-        total = self.db.audit.count_documents(query)
-        cursor = self.db.audit.find(query).sort("at", DESCENDING)
-        if page_size:
-            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
-        return add_refs(self.db, list(cursor)), total
+        from .paging import run_page
+
+        rows, total = run_page(self.db.audit, query, ("at", DESCENDING), page, page_size, cap,
+                               stream=stream)
+        if stream:
+            return rows, total  # entries since this version carry their refs
+        return add_refs(self.db, rows), total
 
     def for_record(self, record_id) -> List[dict]:
         return list(self.db.audit.find({"record_id": record_id}).sort("at", DESCENDING))

@@ -41,6 +41,9 @@ def ensure_indexes(db: Database) -> None:
     ScreenRepository.ensure_indexes(db)
     RecordRepository.ensure_indexes(db)
     AuditRepository.ensure_indexes(db)
+    from .jobs import ensure_indexes as export_indexes
+
+    export_indexes(db)
 
 
 def ping() -> bool:

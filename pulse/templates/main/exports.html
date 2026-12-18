@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block head %}{{ super() }}{% if pending %}<meta http-equiv="refresh" content="15">{% endif %}{% endblock %}
+{% block subtitle %}<p class="subtitle">Excel exports longer than 100 days are prepared in the background. Each file is kept for {{ retention }} days, then deleted.{% if pending %} This page refreshes every 15 seconds while an export is being prepared.{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table exports-table">
+    <thead><tr><th>Export name</th><th>Ticket type</th><th>Date of export ({{ tz_label() }})</th><th>Available till</th><th>Status</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for j in rows %}
+      <tr>
+        <td class="wrap"><b>{{ j.name }}</b>{% if j.rows is not none and j.status == "ready" %}<div class="caption muted">{{ "{:,}".format(j.rows) }} row{{ "" if j.rows == 1 else "s" }} · {{ (j.size / 1048576)|round(1) }} MB</div>{% endif %}</td>
+        <td>{{ j.ticket_type }}</td>
+        <td class="tnum">{{ j.created_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td class="tnum">{{ j.expires_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td>
+          {% if j.status == "ready" %}<span class="chip chip-resolved">Ready</span>
+          {% elif j.status == "running" %}<span class="chip chip-in_progress">Preparing…</span>
+          {% elif j.status == "queued" %}<span class="chip">Queued</span>
+          {% else %}<span class="chip chip-closed" title="{{ j.error }}">Failed</span><div class="caption muted">{{ j.error }}</div>{% endif %}
+        </td>
+        <td class="right">
+          <div class="actions">
+            {% if j.status == "ready" %}<a class="btn btn-primary btn-sm" href="{{ url_for('main.download_export', export_id=j._id) }}">Download</a>{% endif %}
+            <form method="post" action="{{ url_for('main.delete_export', export_id=j._id) }}" data-confirm="Delete this export?">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-outline btn-sm btn-danger-outline" type="submit">Delete</button>
+            </form>
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="empty-state"><h2>No exports</h2><p class="muted">Use Export on any list, My records or the Audit trail. Exports of more than 100 days show up here when they're ready.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

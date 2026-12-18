@@ -4,7 +4,7 @@
 {#- extra: [(name, label, [(value, text)], current)] dropdown filters kept with the period. -#}
 <form class="filter-strip dash-filters" method="get" data-dash-filters>
   <div class="seg" role="group" aria-label="Time frame">
-    {% for k, lab in [("day", "Daily"), ("week", "Weekly"), ("month", "Monthly"), ("custom", "Custom")] %}
+    {% for k, lab in [("day", "Day"), ("week", "Week"), ("month", "Month"), ("year", "Year"), ("custom", "Custom")] %}
     <label class="seg-opt {% if per.kind == k %}on{% endif %}"><input type="radio" name="p" value="{{ k }}" {% if per.kind == k %}checked{% endif %}>{{ lab }}</label>
     {% endfor %}
   </div>
@@ -13,6 +13,7 @@
     <span class="caption">to</span>
     <input class="input" type="date" name="to" value="{{ per.to }}" aria-label="To">
     <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+    <span class="caption muted">max 1 year</span>
   </span>
   <span class="dash-range tnum" title="Selected period">{{ per.label }}</span>
   {% for name, label, opts, current in extra %}

@@ -15,7 +15,10 @@
     <fieldset class="options">
       <legend class="label">Time frame</legend>
       {% for k, r in ranges.items() %}
-      <label class="check"><input type="radio" name="range" value="{{ k }}" {% if loop.first %}checked{% endif %}> {{ r[0] }}</label>
+      <label class="check"><input type="radio" name="range" value="{{ k }}" {% if k == "1m" %}checked{% endif %}> {{ r[0] }}</label>
+      {% if k == "year" %}
+      <div class="custom-range"><select class="input select" name="year" aria-label="Year">{% for y in export_years() %}<option value="{{ y }}">{{ y }}</option>{% endfor %}</select></div>
+      {% endif %}
       {% if k == "custom" %}
       <div class="custom-range">
         <input class="input" type="date" name="from" aria-label="From date">
@@ -25,9 +28,10 @@
       {% endif %}
       {% endfor %}
     </fieldset>
+    <p class="caption muted">At most 1 year per export. Exports longer than 100 days are prepared in the background: you'll find them under <b>My exports</b> (user menu), kept for 7 days.</p>
     <div class="modal-actions">
       <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
-      <button class="btn btn-primary" type="submit">Download .xlsx</button>
+      <button class="btn btn-primary" type="submit">Export .xlsx</button>
     </div>
   </form>
 </dialog>
@@ -55,10 +59,12 @@
 </dialog>
 {%- endmacro %}
 
-{% macro pager(page, total, per_page, noun="rows") -%}
-{% set pages = ((total - 1) // per_page) + 1 if total else 1 %}
+{% macro pager(page, total, per_page, noun="rows", cap=0) -%}
+{% set over = cap and total > cap %}
+{% set shown = cap if over else total %}
+{% set pages = ((shown - 1) // per_page) + 1 if shown else 1 %}
 <div class="pager">
-  <span class="caption muted tnum">{% if total %}{{ (page - 1) * per_page + 1 }}–{{ [page * per_page, total]|min }} of {{ total }} {{ noun }}{% else %}0 {{ noun }}{% endif %}</span>
+  <span class="caption muted tnum">{% if shown %}{{ (page - 1) * per_page + 1 }}–{{ [page * per_page, shown]|min }} of {{ shown }}{{ "+" if over else "" }} {{ noun }}{% else %}0 {{ noun }}{% endif %}</span>
   <span class="pager-nav">
     {% set args = request.args.to_dict() %}
     {% set va = request.view_args or {} %}
@@ -92,3 +98,10 @@
   </div>
 </details>
 {% endif %}{%- endmacro %}
+
+{#- Notices above a search result table. -#}
+{% macro search_notes(q, total, cap, capped, window, id_match, frame_hint="") -%}
+{% if capped %}<div class="search-note warn">⚠ More than {{ cap }} results. Only the first {{ cap }} are shown: add filters or a shorter time frame to narrow it down.</div>{% endif %}
+{% if id_match %}<div class="search-note">🔎 Ticket number / reference ID match: searched every year.</div>
+{% elif window and q %}<div class="search-note">🕑 Text search covers tickets created in the last 6 months.{% if frame_hint %} {{ frame_hint }}{% endif %}</div>{% endif %}
+{%- endmacro %}

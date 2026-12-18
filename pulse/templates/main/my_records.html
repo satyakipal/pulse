@@ -25,6 +25,7 @@
 </form>
 {% endblock %}
 {% block content %}
+{{ ui.search_notes(q|default(""), total, cap, capped, window|default(false), false, "Pick dates to search older entries.") }}
 <div class="card table-card">
   {% if results %}
   <div class="table-wrap">
@@ -45,7 +46,7 @@
     </tbody>
   </table>
   </div>
-  {{ ui.pager(page, total, page_size, "records") }}
+  {{ ui.pager(page, total, page_size, "records", cap if capped else 0) }}
   {% else %}
   <div class="empty-state"><h2>{% if f_type or f_status or f_from or f_to %}No matches{% else %}Nothing owned by you yet{% endif %}</h2>
     <p class="muted">Records you create are yours by default. An editor can change the owner on the record form.</p></div>

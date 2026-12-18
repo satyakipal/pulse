@@ -39,7 +39,6 @@
                  href="{{ url_for('main.menu', slug=c.slug) }}" title="{{ c.description }}"
                  {% if active_id == c._id %}aria-current="page"{% endif %}>
                 <span class="nav-emoji">{{ c.emoji or "◦" }}</span><span class="nav-text">{{ c.name }}</span>
-                {% if nav_counts.get(c._id) is not none %}<span class="nav-badge tnum">{{ nav_counts[c._id] }}</span>{% endif %}
               </a>
             {% else %}
               <span class="nav-empty caption">No sub menus yet</span>
@@ -108,7 +107,7 @@
 
       <details class="pop user-menu" data-pop>
         <summary class="user-chip">
-          <span class="avatar sm">{{ initials(current_user.display_name) }}</span>
+          <span class="avatar sm">{{ initials(current_user.display_name) }}</span>{% if exports_ready %}<span class="bell-badge tnum user-badge" title="{{ exports_ready }} export(s) ready">{{ exports_ready }}</span>{% endif %}
           <span class="user-chip-text"><span class="user-chip-name">{{ current_user.display_name }}</span><span class="user-chip-role">{{ current_user.role_label }}</span></span>
           <svg class="chev-down" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
         </summary>
@@ -116,6 +115,7 @@
           <div class="menu-who"><b>{{ current_user.display_name }}</b><span class="caption mono">{{ current_user.username }}</span><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
           <button class="menu-item" type="button" data-toggle-mode><span data-mode-label>🌙 Night mode</span></button>
           <a class="menu-item" href="{{ url_for('main.my_records') }}">🙋 My records</a>
+          <a class="menu-item" href="{{ url_for('main.my_exports') }}">📥 My exports{% if exports_ready %} <span class="chip chip-resolved">{{ exports_ready }} ready</span>{% endif %}</a>
           <a class="menu-item" href="{{ url_for('account.change_password') }}">🔑 Change password</a>
           <form method="post" action="{{ url_for('auth.logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

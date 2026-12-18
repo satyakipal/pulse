@@ -123,7 +123,7 @@ def register_cleanup(app: Flask) -> None:
         click.echo("Done.")
 
 
-RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications")
+RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications", "exports")
 
 
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "") -> dict:
@@ -178,6 +178,36 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
 
 
 def register_reset(app: Flask) -> None:
+    @app.cli.command("export-worker")
+    @click.option("--once", is_flag=True, help="Run the queued exports, then exit.")
+    def export_worker_command(once):
+        """Build queued Excel exports (longer than 100 days) and delete expired ones.
+
+        Keep it running as a service: deploy/pulse-worker.service."""
+        import logging
+
+        from .jobs import work
+
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        click.echo("Export worker started%s." % (" (once)" if once else ""))
+        n = work(app, once=once)
+        click.echo("Done: %d export(s)." % n)
+
+    @app.cli.command("reindex-records")
+    def reindex_records_command():
+        """Refresh the search keys, status group and closed date stored on every record.
+
+        Run once after upgrading to this version, and after renaming Status options or
+        adding an ID-like field (Ref ID, Jira ID...) to a screen with existing records."""
+        from .indexing import reindex_records
+        from .records import RecordRepository
+
+        db = get_db()
+        RecordRepository.ensure_indexes(db)
+        click.echo("Reindexing %d records…" % db.records.estimated_document_count())
+        n = reindex_records(db, echo=click.echo)
+        click.echo("Done: %d records updated." % n)
+
     @app.cli.command("reset-for-golive")
     @click.option("--clear-options", is_flag=True,
                   help="Also empty the value lists of dropdown, radio and multi-select fields.")

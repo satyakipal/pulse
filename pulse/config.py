@@ -28,7 +28,8 @@ DEFAULTS: Dict[str, Any] = {
         "db_name": "pulse",
         "server_selection_timeout_ms": 5000,
     },
-    "storage": {"upload_path": "./storage/uploads", "max_upload_mb": 25},
+    "storage": {"upload_path": "./storage/uploads", "export_path": "",
+                "max_upload_mb": 25},
     "bootstrap_admin": {"username": None, "password": None, "display_name": "Super Admin"},
     "logging": {"level": "INFO"},
 }

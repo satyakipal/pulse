@@ -324,10 +324,14 @@
   // Custom range: enable date inputs only when "Custom" is picked.
   document.querySelectorAll("[data-range-form]").forEach(function (form) {
     function sync() {
-      var custom = form.querySelector("input[name=range][value=custom]");
-      form.querySelectorAll(".custom-range input").forEach(function (i) {
-        i.disabled = !(custom && custom.checked);
-        i.required = !!(custom && custom.checked);
+      form.querySelectorAll(".custom-range").forEach(function (div) {
+        var label = div.previousElementSibling;
+        var radio = label && label.querySelector("input[type=radio]");
+        var on = !!(radio && radio.checked);
+        div.querySelectorAll("input, select").forEach(function (i) {
+          i.disabled = !on;
+          i.required = on && i.name !== "to";
+        });
       });
     }
     form.addEventListener("change", sync);

@@ -25,6 +25,9 @@ mongo:
 storage:
   # Directory where uploaded attachments are written. Created on startup if missing.
   upload_path: ./storage/uploads
+  # Background Excel exports (kept 7 days, then deleted by the export worker).
+  # Leave empty to use an "exports" folder next to upload_path.
+  export_path: ""
   max_upload_mb: 25
 
 bootstrap_admin:

@@ -102,7 +102,10 @@ def test_audit_trail_search_by_date_user_and_text(seeded, client, app):
     assert "1 entry" in jan and old["number"] in jan
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     assert "1 entry" in viewer.get("/audit?from=%s&to=%s" % (today, today)).get_data(as_text=True)
-    assert "1 entry" in viewer.get("/audit?q=Old+outage").get_data(as_text=True)
+    # text searches cover the last 6 months unless dates are picked
+    recent = viewer.get("/audit?q=Old+outage").get_data(as_text=True)
+    assert "No audit entries" in recent and "last 6 months" in recent
+    assert "1 entry" in viewer.get("/audit?q=Old+outage&from=2026-01-01").get_data(as_text=True)
     assert "0 entries" in viewer.get("/audit?user=viewer1").get_data(as_text=True)
     assert "2 entries" in viewer.get("/audit?user=editor1").get_data(as_text=True)
     assert "Dates must look like" in viewer.get("/audit?from=31-12-2026").get_data(as_text=True)

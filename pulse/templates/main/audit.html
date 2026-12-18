@@ -28,6 +28,7 @@
 </form>
 {% endblock %}
 {% block content %}
+{{ ui.search_notes(q|default(""), total, cap, capped, window|default(false), false, "Pick dates to search older entries.") }}
 <div class="card table-card">
   {% if rows %}
   <div class="table-wrap">
@@ -51,7 +52,7 @@
     </tbody>
   </table>
   </div>
-  {{ ui.pager(page, total, page_size, "entries") }}
+  {{ ui.pager(page, total, page_size, "entries", cap if capped else 0) }}
   {% else %}
   <div class="empty-state"><h2>No audit entries</h2><p class="muted">{% if q or date_from or date_to or user or action %}Try a wider date range or fewer filters.{% else %}Activity appears here as soon as records are created or changed.{% endif %}</p></div>
   {% endif %}

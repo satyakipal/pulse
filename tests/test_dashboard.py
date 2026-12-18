@@ -73,11 +73,14 @@ def test_status_groups():
                            "Live in Production", "")] == \
         ["open", "open", "progress", "progress", "pending", "pending", "pending", "closed", "closed",
          "closed", "closed", "closed", "open"]
+    assert g("On boarded") == "closed" and g("Onboarding") == "open"
 
 
 def test_period_defaults_and_custom():
     per = dashboard.period({})
-    assert per["kind"] == "week" and per["days"] == 7
+    assert per["kind"] == "day" and per["days"] == 1
+    assert dashboard.period({"p": "year"})["days"] == 365
+    assert "at most 1 year" in dashboard.period({"p": "custom", "from": "2025-01-01", "to": "2026-06-30"})["error"]
     assert per["prev_end_utc"] == per["start_utc"]
     per = dashboard.period({"p": "custom", "from": "2026-12-01", "to": "2026-12-10"})
     assert per["days"] == 10 and per["label"] == "01–10 Dec 2026" and per["prev_label"] == "21–30 Nov 2026"
@@ -92,7 +95,7 @@ def test_overview_is_landing_page(app, client):
     assert "vs start of period" in html and "Upcoming activity" in html
     assert "Closure Date" in html  # upcoming lists the date field it came from
     assert "Issues by responsible entity" in html and "Fednet</span>" in html
-    assert 'class="seg-opt on"><input type="radio" name="p" value="week" checked>' in html
+    assert 'class="seg-opt on"><input type="radio" name="p" value="day" checked>' in html
     assert client.get("/?p=month").status_code == 200
     assert client.get("/?p=custom&from=2026-12-01&to=2026-12-10").status_code == 200
 
@@ -104,10 +107,10 @@ def test_overview_numbers(app):
         d = dashboard.overview(get_db(), user, {})
     k = d["kpi"]
     assert k["open"] == 5  # 3 open problems + UAT and no-status providers (live one is closed)
-    assert k["closed"] == 1 and k["created"] == 7
+    assert k["closed"] == 2 and k["created"] == 7  # Visa check and the live provider, closed today
     assert k["overdue"] == 1
     row = next(r for r in d["heat"] if r["user"]["username"] == "ed1")
-    assert row["open"] == 5 and row["overdue"] == 1 and row["closed"] == 1
+    assert row["open"] == 5 and row["overdue"] == 1 and row["closed"] == 2
     ents = {r["name"]: r["counts"] for r in d["entities"]}
     assert ents["Fednet"] == [1, 0, 1, 0] and ents["DDA"] == [1, 0, 0, 1]
     # a lookup value added later shows up at once

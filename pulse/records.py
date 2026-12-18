@@ -8,6 +8,8 @@ from typing import Dict, List, Optional, Tuple
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from werkzeug.utils import secure_filename
 
+from .indexing import derived, norm_key
+from .paging import run_page
 from .screens import MULTI_CONTROLS, OPTION_CONTROLS, ScreenRepository
 from .util import new_id, oid, utcnow
 
@@ -279,6 +281,12 @@ class RecordRepository:
         db.records.create_index([("screen_id", ASCENDING), ("created_at", DESCENDING)],
                                 name="screen_created")
         db.records.create_index([("screen_id", ASCENDING), ("number", ASCENDING)], name="screen_number")
+        # Scale indexes (see docs/capacity.md): ID lookups, time windows, status groups, owners.
+        db.records.create_index([("keys", ASCENDING)], name="id_keys")
+        db.records.create_index([("created_at", DESCENDING)], name="created")
+        db.records.create_index([("closed_at", DESCENDING)], name="closed", sparse=True)
+        db.records.create_index([("sgroup", ASCENDING), ("screen_id", ASCENDING)], name="sgroup_screen")
+        db.records.create_index([("owner", ASCENDING), ("created_at", DESCENDING)], name="owner_created")
         db.counters.create_index([("screen_id", ASCENDING), ("field", ASCENDING),
                                   ("period", ASCENDING)], unique=True, name="uniq_counter")
 
@@ -435,6 +443,7 @@ class RecordRepository:
         apply_calculated(screen, data)
         doc = {"screen_id": screen["_id"], "screen_version": screen.get("version", 1),
                "menu_id": menu_id, "number": number, "data": data,
+               **derived(screen, number, data, None, now),
                "created_at": now, "updated_at": now,
                "created_by": user.username, "updated_by": user.username,
                "owner": owner or user.username,
@@ -456,9 +465,11 @@ class RecordRepository:
         self._store_files(screen, record, uploads, user)
         changes = {k: [before.get(k), v] for k, v in record["data"].items() if before.get(k) != v}
         changed_keys = sorted(changes)
+        extra = derived(screen, record.get("number"), record["data"], record, now)
+        record.update(extra)
         self.col.update_one({"_id": record["_id"]}, {
-            "$set": {"data": record["data"], "updated_at": now, "updated_by": user.username,
-                     "screen_version": screen.get("version", 1)},
+            "$set": dict(extra, data=record["data"], updated_at=now, updated_by=user.username,
+                         screen_version=screen.get("version", 1)),
             "$push": {"history": {"at": now, "by": user.username, "action": "updated",
                                   "fields": changed_keys}}})
 
@@ -530,7 +541,8 @@ class RecordRepository:
     def owned(self, username: str, since: Optional[datetime] = None,
               until: Optional[datetime] = None, statuses: Optional[List[Dict]] = None,
               screen_id=None, page: int = 1, page_size: Optional[int] = PAGE_SIZE,
-              screen_ids: Optional[List] = None) -> Tuple[List[dict], int]:
+              screen_ids: Optional[List] = None, cap: Optional[int] = None,
+              stream: bool = False) -> Tuple[List[dict], int]:
         """Records owned by a user, across screens, newest first.
 
         statuses: [{"data.<key>": value}, ...] alternatives (status keys differ by screen).
@@ -550,20 +562,37 @@ class RecordRepository:
         if screen_ids is not None:
             clauses.append({"screen_id": {"$in": list(screen_ids)}})
         query = {"$and": clauses}
-        total = self.col.count_documents(query)
-        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
-        if page_size:
-            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
-        return list(cursor), total
+        return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
+                        {"history": 0}, stream)
+
+    # ---- ID lookups (indexed, every year) ----
+    def id_query(self, q: str, screen_ids: List) -> Optional[Dict]:
+        """Query for records whose ticket number or an ID field equals or starts with q,
+        or None when nothing matches. Uses the "keys" index, so it is fast at any size."""
+        key = norm_key(q)
+        if len(key) < 2:
+            return None
+        query = {"keys": {"$regex": "^" + re.escape(key)}, "deleted": {"$ne": True},
+                 "screen_id": {"$in": list(screen_ids)}}
+        return query if self.col.find_one(query, {"_id": 1}) else None
 
     # ---- global search ----
     def global_search(self, screens: List[dict], q: str, page: int = 1,
-                      page_size: Optional[int] = PAGE_SIZE) -> Tuple[List[dict], int]:
-        """Records in any screen whose number, any text field, option label, owner,
-        creator or comment matches q (case-insensitive substring)."""
+                      page_size: Optional[int] = PAGE_SIZE, since: Optional[datetime] = None,
+                      cap: Optional[int] = None) -> Tuple[List[dict], int]:
+        """Records in any screen whose ticket number or ID field equals or starts with q (every
+        year, indexed); otherwise whose text, option label, owner, creator or comment contains
+        q, created since `since`. self.mode tells which: "id" or "text"."""
         q = (q or "").strip()
+        self.mode = ""
         if not q:
             return [], 0
+        idq = self.id_query(q, [sc["_id"] for sc in screens])
+        if idq:
+            self.mode = "id"
+            return run_page(self.col, idq, ("created_at", DESCENDING), page, page_size, cap,
+                            {"history": 0})
+        self.mode = "text"
         pattern = {"$regex": re.escape(q), "$options": "i"}
         ors: List[Dict] = [{"number": pattern}, {"owner": pattern}, {"created_by": pattern},
                            {"comments.text": pattern}]
@@ -590,11 +619,10 @@ class RecordRepository:
         ors.extend({"data.%s" % k: pattern} for k in sorted(keys))
         query = {"deleted": {"$ne": True}, "$or": ors,
                  "screen_id": {"$in": [sc["_id"] for sc in screens]}}
-        total = self.col.count_documents(query)
-        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
-        if page_size:
-            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
-        return list(cursor), total
+        if since is not None:
+            query["created_at"] = {"$gte": since}
+        return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
+                        {"history": 0})
 
     # ---- comments ----
     COMMENT_MAX = 5000
@@ -639,10 +667,25 @@ class RecordRepository:
     # ---- search ----
     def search(self, screen: dict, q: str = "", filters: Optional[Dict[str, str]] = None,
                page: int = 1, since: Optional[datetime] = None,
-               until: Optional[datetime] = None, page_size: Optional[int] = PAGE_SIZE
-               ) -> Tuple[List[dict], int]:
-        """Matching records, newest first. page_size=None returns every match (exports)."""
+               until: Optional[datetime] = None, page_size: Optional[int] = PAGE_SIZE,
+               cap: Optional[int] = None, stream: bool = False) -> Tuple[List[dict], int]:
+        """Matching records, newest first. stream=True returns (cursor, count) of every match.
+
+        A q that equals or starts a ticket number / ID value finds those records in every
+        year (indexed) and ignores since/until; self.mode is then "id", else "text"."""
+        self.mode = ""
         query: Dict = {"screen_id": screen["_id"], "deleted": {"$ne": True}}
+        q = (q or "").strip()
+        idq = self.id_query(q, [screen["_id"]]) if q else None
+        if idq:
+            self.mode = "id"
+            clauses = [{"data.%s" % k: v} for k, v in (filters or {}).items() if v]
+            if clauses:
+                idq["$and"] = clauses
+            return run_page(self.col, idq, ("created_at", DESCENDING), page, page_size, cap,
+                            {"history": 0}, stream)
+        if q:
+            self.mode = "text"
         if since is not None or until is not None:
             query["created_at"] = {}
             if since is not None:
@@ -650,7 +693,6 @@ class RecordRepository:
             if until is not None:
                 query["created_at"]["$lt"] = until
         clauses = []
-        q = (q or "").strip()
         if q:
             pattern = {"$regex": re.escape(q), "$options": "i"}
             ors = [{"number": pattern}]
@@ -677,11 +719,8 @@ class RecordRepository:
                 clauses.append({"data.%s" % key: value})
         if clauses:
             query["$and"] = clauses
-        total = self.col.count_documents(query)
-        cursor = self.col.find(query, {"history": 0}).sort("created_at", DESCENDING)
-        if page_size:
-            cursor = cursor.skip((max(page, 1) - 1) * page_size).limit(page_size)
-        return list(cursor), total
+        return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
+                        {"history": 0}, stream)
 
 
 def file_suffix(field: dict) -> str:

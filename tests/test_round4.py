@@ -59,7 +59,7 @@ def test_my_records_filters_and_export(seeded, client, app):
     assert "Mine resolved" in html and "Mine open" not in html
     html = client.get("/my?cfrom=2020-01-01&cto=2020-01-02").get_data(as_text=True)
     assert "Mine open" not in html and "No matches" in html
-    resp = client.get("/my/export.xlsx?range=all&status=open")
+    resp = client.get("/my/export.xlsx?range=1m&status=open")
     rows = list(load_workbook(io.BytesIO(resp.data)).active.iter_rows(values_only=True))
     titles = [r[2] for r in rows if r and len(r) > 2]
     assert "Mine open" in titles and "Mine resolved" not in titles
