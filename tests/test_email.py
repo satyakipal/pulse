@@ -125,3 +125,26 @@ def test_admin_email_template(seeded, client, app):
     assert [f["key"] for f in ScreenRepository.email_fields(s)] == ["severity", "title"]
     assert s["email"]["subject"] == "{number} - {track}"
     assert "Maintained by DV Operation Team" in client.get(page + "/preview").get_data(as_text=True)
+
+
+def test_subject_builder_renders_text_and_field_values(seeded, app):
+    from pulse.mailer import render_subject, subject_for
+
+    assert render_subject("INC  - {severity} | {title}{missing}", {"severity": "P1", "title": "DB down"}) == "INC - P1 | DB down"
+    with app.app_context():
+        s = ScreenRepository(get_db()).by_slug("incident")
+        s.setdefault("email", {})["subject"] = "Alert: {severity} / {number}"
+        rec = {"number": "12-26-INC-001", "data": {"severity": "P1"}}
+        assert subject_for(s, rec, "DB down", "Incidents") == "Alert: P1 / 12-26-INC-001"
+        s["email"]["subject"] = "{nothing}"
+        assert subject_for(s, rec, "DB down", "Incidents") == "12-26-INC-001 · DB down"
+
+
+def test_email_template_page_has_subject_builder(seeded, client, app):
+    from .conftest import change_admin_password
+
+    change_admin_password(client)
+    with app.app_context():
+        sid = ScreenRepository(get_db()).by_slug("incident")["_id"]
+    html = client.get("/admin/screens/%s/email" % sid).get_data(as_text=True)
+    assert "data-subject-builder" in html and "+ Insert field value" in html and "Severity" in html

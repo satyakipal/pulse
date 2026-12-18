@@ -177,8 +177,23 @@ def email_template(screen_id):
                                       user=current_user.username)
         flash("Email template saved.", "success")
         return redirect(url_for("admin.email_template", screen_id=screen_id))
+    from .. import mailer
+    from ..audit import record_title
+
+    sample = get_db().records.find_one({"screen_id": screen["_id"], "deleted": {"$ne": True}},
+                                       sort=[("created_at", -1)])
+    menus = MenuRepository(get_db())
+    item = menus.for_screen(screen["_id"], "list") or menus.for_screen(screen["_id"], "create")
+    parent = menus.get(item["parent_id"]) if item else None
+    placeholders = mailer.subject_placeholders(screen)
+    if sample:
+        samples = mailer.subject_values(screen, sample, record_title(screen, sample),
+                                        parent["name"] if parent else screen["name"])
+    else:
+        samples = {k: "[%s]" % label for k, label in placeholders}
     return render_template("admin/email_template.html", screen=screen, fields=ScreenRepository.fields(screen),
                            tabs={t["id"]: t["name"] for t in ScreenRepository.tabs(screen)},
+                           placeholders=placeholders, samples=samples, sample_number=(sample or {}).get("number"),
                            subject=ScreenRepository.email_settings(screen)["subject"],
                            admin_section="screens", page_title="Email template · %s" % screen["name"])
 

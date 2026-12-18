@@ -976,3 +976,73 @@ var pulsePlace = (function () {
   }
   selects.forEach(function (sel) { sel.addEventListener("change", function () { update(sel); }); });
 })();
+
+/* Email template: subject builder. The subject is a row of parts, free text and field values,
+   kept in sync with the saved pattern ("Text {field_key} text ..."), with a live preview. */
+(function () {
+  "use strict";
+  var box = document.querySelector("[data-subject-builder]");
+  if (!box) return;
+  var raw = document.querySelector("[data-subject-raw]");
+  var partsEl = box.querySelector("[data-parts]");
+  var preview = box.querySelector("[data-preview]");
+  var labels = {}, samples = JSON.parse(box.getAttribute("data-samples") || "{}");
+  JSON.parse(box.getAttribute("data-labels") || "[]").forEach(function (p) { labels[p[0]] = p[1]; });
+  var parts = [];
+  function parse(text) {
+    var out = [], rx = /\{([A-Za-z0-9_]+)\}/g, last = 0, m;
+    while ((m = rx.exec(text))) {
+      if (m.index > last) out.push({ t: "text", v: text.slice(last, m.index) });
+      out.push({ t: "field", v: m[1] });
+      last = rx.lastIndex;
+    }
+    if (last < text.length) out.push({ t: "text", v: text.slice(last) });
+    return out;
+  }
+  function pattern() { return parts.map(function (p) { return p.t === "field" ? "{" + p.v + "}" : p.v; }).join(""); }
+  function sync() {
+    raw.value = pattern();
+    preview.textContent = parts.map(function (p) { return p.t === "field" ? (samples[p.v] || "") : p.v; })
+      .join("").replace(/\s+/g, " ").trim() || "(empty)";
+  }
+  function button(label, title, fn) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "subj-btn"; b.textContent = label; b.title = title; b.setAttribute("aria-label", title);
+    b.addEventListener("click", fn);
+    return b;
+  }
+  function render() {
+    partsEl.innerHTML = "";
+    parts.forEach(function (p, i) {
+      var el = document.createElement("span");
+      el.className = "subj-part " + (p.t === "field" ? "is-field" : "is-text");
+      if (p.t === "field") {
+        var tag = document.createElement("span");
+        tag.textContent = labels[p.v] || p.v;
+        el.appendChild(tag);
+      } else {
+        var input = document.createElement("input");
+        input.className = "subj-text"; input.value = p.v; input.placeholder = "text";
+        input.size = Math.max(4, p.v.length + 1);
+        input.addEventListener("input", function () { p.v = input.value; input.size = Math.max(4, input.value.length + 1); sync(); });
+        el.appendChild(input);
+      }
+      if (i > 0) el.appendChild(button("‹", "Move left", function () { parts.splice(i - 1, 0, parts.splice(i, 1)[0]); render(); }));
+      if (i < parts.length - 1) el.appendChild(button("›", "Move right", function () { parts.splice(i + 1, 0, parts.splice(i, 1)[0]); render(); }));
+      el.appendChild(button("×", "Remove", function () { parts.splice(i, 1); render(); }));
+      partsEl.appendChild(el);
+    });
+    sync();
+  }
+  box.querySelector("[data-add-text]").addEventListener("click", function () {
+    parts.push({ t: "text", v: " " }); render();
+    var inputs = partsEl.querySelectorAll(".subj-text"); if (inputs.length) inputs[inputs.length - 1].focus();
+  });
+  box.querySelector("[data-add-part]").addEventListener("change", function (e) {
+    if (!e.target.value) return;
+    parts.push({ t: "field", v: e.target.value }); e.target.value = ""; render();
+  });
+  raw.addEventListener("change", function () { parts = parse(raw.value); render(); });
+  parts = parse(raw.value);
+  render();
+})();

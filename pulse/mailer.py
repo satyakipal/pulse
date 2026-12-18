@@ -6,6 +6,7 @@ details; it never describes a change. The logo travels as an inline image (cid:p
 so mail clients that block data: URLs still show it.
 """
 import os
+import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -69,14 +70,39 @@ def email_rows(screen: dict, record: dict) -> List[Dict]:
     return out
 
 
-def subject_for(screen: dict, record: dict, title: str, track: str) -> str:
-    pattern = ScreenRepository.email_settings(screen)["subject"]
+PLACEHOLDER_RX = re.compile(r"\{([A-Za-z0-9_]+)\}")
+BUILTIN_PLACEHOLDERS = [("number", "Ticket number"), ("title", "Ticket title"), ("track", "Track (parent menu)"),
+                        ("screen", "Screen name")]
+
+
+def subject_placeholders(screen: dict) -> List:
+    """(key, label) of everything a subject can show: the built-ins, then every field."""
+    fields = [(f["key"], f["label"]) for f in ScreenRepository.fields(screen)
+              if f["control"] not in ("file", "table") and f["key"] not in dict(BUILTIN_PLACEHOLDERS)]
+    return BUILTIN_PLACEHOLDERS + fields
+
+
+def subject_values(screen: dict, record: dict, title: str, track: str) -> Dict[str, str]:
     values = {"number": record.get("number") or "", "title": title or screen["record_label"],
               "track": track or screen["name"], "screen": screen["name"]}
-    try:
-        return pattern.format(**values)[:250]
-    except (KeyError, IndexError, ValueError):
-        return "%s · %s" % (values["number"], values["title"])
+    data = record.get("data") or {}
+    for f in ScreenRepository.fields(screen):
+        if f["control"] in ("file", "table") or f["key"] in values:
+            continue
+        values[f["key"]] = re.sub(r"\s+", " ", display_value(f, data.get(f["key"])) or "").strip()
+    return values
+
+
+def render_subject(pattern: str, values: Dict[str, str]) -> str:
+    """Fill {placeholders} in order; free text stays as typed. Unknown names become empty."""
+    text = PLACEHOLDER_RX.sub(lambda m: str(values.get(m.group(1), "")), pattern or "")
+    return re.sub(r"\s+", " ", text).strip()[:250]
+
+
+def subject_for(screen: dict, record: dict, title: str, track: str) -> str:
+    pattern = ScreenRepository.email_settings(screen)["subject"]
+    values = subject_values(screen, record, title, track)
+    return render_subject(pattern, values) or "%s · %s" % (values["number"], values["title"])
 
 
 def build(screen: dict, record: dict, *, title: str, track: str, track_emoji: str, sender: str,
