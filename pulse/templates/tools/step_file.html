@@ -1,0 +1,42 @@
+{% extends "tools/_base.html" %}
+{% block content %}
+<form method="post" enctype="multipart/form-data" class="bu-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="bu-grid2">
+    <div class="card">
+      <h2>What are you uploading?</h2>
+      <p class="muted">Pick a saved template (fills the mapping for you), or a ticket category to map a new file.</p>
+      <div class="field"><label for="template">Saved template</label>
+        <select class="input select" id="template" name="template" data-combo>
+          <option value="">— none, start fresh —</option>
+          {% for t in templates %}<option value="{{ t._id }}" {% if picked_template == t._id|string %}selected{% endif %}>{{ t.category }} · {{ t.name }}</option>{% endfor %}
+        </select>
+        <span class="caption">{% if templates %}Shared by everyone allowed to upload. <a href="{{ url_for('tools.templates') }}">See all templates →</a>{% else %}No templates yet. Save one on the mapping or validate step.{% endif %}</span>
+      </div>
+      <div class="bu-or caption muted">— or —</div>
+      <div class="field"><label for="menu">Ticket category</label>
+        <select class="input select" id="menu" name="menu">
+          <option value="">Choose a category…</option>
+          {% for c in cats %}<option value="{{ c.menu._id }}" {% if picked_menu == c.menu._id|string %}selected{% endif %}>{{ c.label }}</option>{% endfor %}
+        </select>
+        <span class="caption">Tickets are created through the category's create screen and get its numbers. A template picks its own category.</span>
+      </div>
+      {% if not cats %}<p class="bu-note">You can't edit any ticket category, so there is nothing to upload into. Ask a Super Admin for edit access.</p>{% endif %}
+    </div>
+    <div class="card">
+      <h2>Excel file</h2>
+      <p class="muted">.xlsx, at most {{ "{:,}".format(max_rows) }} rows. The first row must hold the column names. Attachments and comments aren't uploaded.</p>
+      <label class="bu-drop">
+        <span class="bu-drop-icon" aria-hidden="true">📄</span>
+        <b>Choose the Excel file</b>
+        <span class="caption muted">or drop it here</span>
+        <input type="file" name="file" accept=".xlsx,.xlsm" required>
+      </label>
+    </div>
+  </div>
+  <div class="bu-foot">
+    <span class="caption muted">Nothing is saved until the last step.</span>
+    <button class="btn btn-primary" type="submit">Next: check the file →</button>
+  </div>
+</form>
+{% endblock %}

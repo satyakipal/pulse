@@ -1,0 +1,22 @@
+{% extends "layout.html" %}
+{% block header %}<h1 class="title-line"><span class="t-parent">🛠️ Tools</span><span class="t-sep" aria-hidden="true">/</span><span class="t-page">{% block page_name %}Bulk upload{% endblock %}</span></h1>{% block subtitle %}{% endblock %}{% endblock %}
+{% block strip %}
+{% if step %}
+{% set order = steps|map(attribute=0)|list %}
+{% set cur = order.index(step) %}
+<nav class="bu-steps" aria-label="Upload steps">
+  {% for key, label in steps %}
+    {% set i = loop.index0 %}
+    {% set done = i < cur or (upload and upload.status == "imported") %}
+    {% set href = None %}
+    {% if upload and upload.status not in ("imported", "importing") and i <= 3 %}
+      {% set href = url_for({"file": "tools.upload", "map": "tools.map_columns", "values": "tools.lookup_values", "validate": "tools.validate"}[key], upload_id=upload._id) %}
+    {% endif %}
+    {% if href and i != cur %}<a class="bu-step {% if done %}done{% endif %}" href="{{ href }}">{% else %}<span class="bu-step {% if i == cur %}cur{% elif done %}done{% endif %}" {% if i == cur %}aria-current="step"{% endif %}>{% endif %}
+      {% if done and i != cur %}✓ {% endif %}{{ loop.index }}. {{ label }}
+    {% if href and i != cur %}</a>{% else %}</span>{% endif %}
+  {% endfor %}
+  {% if upload %}<span class="bu-file caption muted">{{ upload.category }} · <span class="mono">{{ upload.filename }}</span>{% if upload.template_name %} · template “{{ upload.template_name }}”{% endif %}</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

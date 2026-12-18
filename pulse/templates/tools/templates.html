@@ -1,0 +1,37 @@
+{% extends "tools/_base.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block page_name %}Upload templates{% endblock %}
+{% block subtitle %}<p class="subtitle">Saved column mappings, shared with every Editor allowed to upload. Save one from the mapping or validate step of an upload.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table bu-table bu-compact">
+    <thead><tr><th>Template</th><th>Ticket category</th><th class="right">Columns</th><th>Primary field</th><th>Ticket month from</th><th>Saved by</th><th>Updated ({{ tz_label() }})</th><th>Last used</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for t in rows %}
+      <tr>
+        <td><b>{{ t.name }}</b></td><td>{{ t.category }}</td><td class="right tnum">{{ t.column_count }}</td>
+        <td>{{ t.primary_label }}</td><td>“{{ t.mapping.date_column }}”</td>
+        <td>{{ t.updated_by_name or t.created_by_name }}</td>
+        <td class="tnum">{{ t.updated_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td class="tnum">{{ t.last_used_at|gst('%d %b %Y', false) if t.last_used_at else "—" }}</td>
+        <td class="right"><div class="actions">
+          <a class="btn btn-primary btn-sm" href="{{ url_for('tools.new_upload', template=t._id) }}">Use</a>
+          {% if t.can_delete %}
+          <form method="post" action="{{ url_for('tools.delete_template', template_id=t._id) }}" data-confirm="Delete the template “{{ t.name }}”? Uploads already done aren't affected.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-outline btn-sm btn-danger-outline" type="submit">Delete</button>
+          </form>{% endif %}
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "templates") }}
+  {% else %}
+  <div class="empty-state"><h2>No templates yet</h2><p class="muted">Start an upload, map the columns, then use <b>Save template</b>.</p><a class="btn btn-primary" href="{{ url_for('tools.new_upload') }}">Initiate upload</a></div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,39 @@
+{% extends "tools/_base.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block page_name %}Upload history{% endblock %}
+{% block subtitle %}<p class="subtitle">Every finished bulk upload in the categories you can edit, plus your own uploads still in progress.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table bu-table bu-compact">
+    <thead><tr><th>Upload</th><th>Date ({{ tz_label() }})</th><th>Uploaded by</th><th>Ticket category</th><th>File</th><th>Rows · result</th><th>Status</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for u in rows %}
+      {% set c = u.counts or {} %}
+      <tr>
+        <td class="mono">{{ u.ref or "—" }}</td>
+        <td class="tnum">{{ (u.imported_at or u.created_at)|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td>{{ u.user_name }}</td><td>{{ u.category }}</td>
+        <td class="mono wrap">{{ u.filename }}</td>
+        <td class="tnum"><b>{{ "{:,}".format(u.row_count or 0) }}</b> rows{% if c %}<div class="caption">{% if u.status == "imported" %}<span class="bu-ok">{{ "{:,}".format(c.ok) }} created</span>{% else %}{{ "{:,}".format(c.ok) }} pass{% endif %} · <span class="bu-dup">{{ "{:,}".format(c.dups) }} dup</span> · <span class="bu-bad">{{ "{:,}".format(c.fails) }} failed</span></div>{% endif %}</td>
+        <td>{% if u.status == "imported" %}<span class="chip chip-resolved">Imported</span>{% elif u.status == "importing" %}<span class="chip chip-in_progress">Importing…</span>{% elif u.status == "validated" %}<span class="chip chip-open">Validated · not imported</span>{% else %}<span class="chip">Draft</span>{% endif %}</td>
+        <td class="right"><div class="actions">
+          {% if u.status == "imported" %}
+            <a class="btn btn-outline btn-sm" href="{{ url_for('tools.upload', upload_id=u._id) }}">Open</a>
+            <a class="btn btn-outline btn-sm" href="{{ url_for('tools.report', upload_id=u._id) }}">⬇ Result</a>
+          {% else %}
+            <a class="btn btn-primary btn-sm" href="{{ url_for('tools.validate' if u.status == 'validated' else 'tools.upload', upload_id=u._id) }}">Continue</a>
+          {% endif %}
+        </div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "uploads") }}
+  {% else %}
+  <div class="empty-state"><h2>No uploads yet</h2><a class="btn btn-primary" href="{{ url_for('tools.new_upload') }}">Initiate upload</a></div>
+  {% endif %}
+</div>
+{% endblock %}

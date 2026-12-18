@@ -12,7 +12,7 @@ from flask_wtf.csrf import CSRFError, CSRFProtect
 from .config import load_config
 from .db import get_db, init_db
 from .menus import VIEW_CREATE, MenuRepository
-from .perms import allowed_dashboards
+from .perms import allowed_dashboards, can_bulk_upload
 from .rbac import ROLE_LABELS, can_edit, is_super_admin
 from .users import UserRepository, seed_bootstrap_admin
 
@@ -103,8 +103,9 @@ def _register_blueprints(app: Flask) -> None:
     from .admin import bp as admin_bp
     from .auth import bp as auth_bp
     from .main import bp as main_bp
+    from .tools import bp as tools_bp
 
-    for bp in (auth_bp, account_bp, main_bp, admin_bp):
+    for bp in (auth_bp, account_bp, main_bp, admin_bp, tools_bp):
         app.register_blueprint(bp)
 
     @app.before_request
@@ -165,6 +166,7 @@ def _register_template_helpers(app: Flask) -> None:
             "is_super_admin": is_super_admin(current_user),
             "role_labels": ROLE_LABELS,
             "my_dashboards": allowed_dashboards(current_user),
+            "can_bulk": can_bulk_upload(current_user),
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,

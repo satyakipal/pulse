@@ -345,9 +345,16 @@ class RecordRepository:
     def _number(local, acronym: str, seq: int) -> str:
         return "%s-%s-%s-%03d" % (local.strftime("%m"), local.strftime("%y"), acronym, seq)
 
-    def next_number(self, acronym: str) -> str:
+    def next_number(self, acronym: str, at: Optional[datetime] = None) -> str:
+        """Next number of the month of `at` (UTC; default now) in the portal time zone."""
         acronym = (acronym or "REC").upper()
-        local, period = self._period()
+        if at is not None:
+            from .timefmt import to_local
+
+            local = to_local(at)
+            period = local.strftime("%Y-%m")
+        else:
+            local, period = self._period()
         doc = self.db.counters.find_one_and_update(
             {"screen_id": None, "field": "record_no:" + acronym, "period": period},
             {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
@@ -472,21 +479,28 @@ class RecordRepository:
 
     # ---- writes ----
     def create(self, screen: dict, data: Dict, uploads: Dict, user, acronym: str = "",
-               menu_id=None, owner: Optional[str] = None) -> dict:
+               menu_id=None, owner: Optional[str] = None, at: Optional[datetime] = None,
+               via: Optional[dict] = None) -> dict:
+        """Save a new record. Bulk uploads pass `at`, the ticket's own date (UTC), which sets
+        its number month and created date, and `via`, where it came from."""
         now = utcnow()
-        number = self.next_number(acronym)
+        when = at or now
+        number = self.next_number(acronym, at)
         for field in ScreenRepository.fields(screen):
             if field["control"] == "auto_number":
                 data[field["key"]] = number  # auto-number fields show the record number
         apply_calculated(screen, data)
         doc = {"screen_id": screen["_id"], "screen_version": screen.get("version", 1),
                "menu_id": menu_id, "number": number, "data": data,
-               **derived(screen, number, data, None, now),
-               "created_at": now, "updated_at": now,
+               **derived(screen, number, data, None, when),
+               "created_at": when, "updated_at": now,
                "created_by": user.username, "updated_by": user.username,
                "owner": owner or user.username,
-               "history": [{"at": now, "by": user.username, "action": "created"}],
+               "history": [dict({"at": now, "by": user.username, "action": "created"},
+                                **({"via": "bulk upload"} if via else {}))],
                "comments": []}
+        if via:
+            doc.update(bulk_id=via.get("bulk_id"), bulk_row=via.get("row"), imported_at=now)
         doc["_id"] = self.col.insert_one(doc).inserted_id
         if uploads:
             self._store_files(screen, doc, uploads, user)

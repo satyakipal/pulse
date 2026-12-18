@@ -44,6 +44,9 @@ def ensure_indexes(db: Database) -> None:
     from .jobs import ensure_indexes as export_indexes
 
     export_indexes(db)
+    from .bulk import BulkRepository
+
+    BulkRepository.ensure_indexes(db)
 
 
 def ping() -> bool:

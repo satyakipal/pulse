@@ -609,6 +609,13 @@ def open_notification(record_id):
     if rid is None:
         abort(404)
     audit.mark_record_read(current_user.doc["_id"], rid)
+    upload = get_db().bulk_uploads.find_one({"_id": rid}, {"ref": 1})
+    if upload:
+        from ..perms import can_bulk_upload
+
+        if can_bulk_upload(current_user):
+            return redirect(url_for("tools.upload", upload_id=record_id))
+        return redirect(url_for("main.audit_trail", q=upload.get("ref", "")))
     rec = get_db().records.find_one({"_id": rid})
     screen = ScreenRepository(get_db()).get(rec["screen_id"]) if rec else None
     if rec is None or screen is None or rec.get("deleted"):

@@ -377,7 +377,8 @@ def users():
         try:
             u = repo.admin_create(request.form.get("username"), request.form.get("display_name"),
                                   request.form.get("role"), request.form.get("password"),
-                                  created_by=current_user.username, email=request.form.get("email", ""))
+                                  created_by=current_user.username, email=request.form.get("email", ""),
+                                  bulk_upload=request.form.get("bulk_upload") == "1")
             flash("User %s created. They'll set their own password at first sign-in." % u.username,
                   "success")
             return redirect(url_for("admin.users"))
@@ -421,7 +422,8 @@ def user_edit(user_id):
             else:
                 repo.admin_update(user, request.form.get("display_name"), request.form.get("role"),
                                   request.form.get("active") == "1", acting=current_user,
-                                  email=request.form.get("email", ""))
+                                  email=request.form.get("email", ""),
+                                  bulk_upload=request.form.get("bulk_upload") == "1")
                 flash("User %s updated." % user.username, "success")
             return redirect(url_for("admin.users"))
         except UserError as exc:

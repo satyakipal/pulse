@@ -13,6 +13,8 @@
         {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if user.role == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></div>
     <label class="check"><input type="checkbox" name="active" value="1" {% if user.is_active %}checked{% endif %}><span>Account enabled</span></label>
+    <label class="check"><input type="checkbox" name="bulk_upload" value="1" {% if user.doc.bulk_upload or user.role == "super_admin" %}checked{% endif %} {% if user.role == "super_admin" %}disabled{% endif %}><span>📤 Bulk upload allowed</span></label>
+    <p class="caption">{% if user.role == "super_admin" %}Super Admins can always bulk upload.{% else %}Editors only, and only into ticket categories they can edit. Viewers can't upload.{% endif %}</p>
     <p class="caption">Disabling an account or changing its role signs it out everywhere.</p>
     <div class="form-buttons"><button class="btn btn-primary" type="submit">Save</button><a class="btn btn-outline" href="{{ url_for('admin.users') }}">Cancel</a></div>
   </form>

@@ -97,3 +97,13 @@ def allowed_dashboards(user) -> list:
 def clean_dashboard_off(form, prefix: str = "") -> list:
     """Dashboards left unticked on the form (checkboxes named <prefix>dash_<key>)."""
     return [k for k in DASHBOARD_KEYS if form.get("%sdash_%s" % (prefix, k)) != "1"]
+
+
+# ---- Bulk upload: a Super Admin allows it per user (users.bulk_upload). ----
+def can_bulk_upload(user) -> bool:
+    """Super Admins always; Editors when allowed on their user page. Viewers never."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return False
+    if is_super_admin(user):
+        return True
+    return can_edit(user) and bool(user.doc.get("bulk_upload"))

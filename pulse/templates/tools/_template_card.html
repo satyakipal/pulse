@@ -1,0 +1,9 @@
+{#- "Save as template" card: its own button, posts with the page's form (action=save_template). -#}
+<div class="card bu-tpl">
+  <h2>Save this mapping as a template</h2>
+  <div class="field"><label for="template_name">Template name</label>
+    <input class="input" id="template_name" name="template_name" form="{{ form_id }}" maxlength="80" value="{{ upload.template_name or '' }}" placeholder="{{ ctx.acronym }} · Daily ticket dump">
+    <span class="caption">Saves the category, column mapping, primary field, ticket-month column, lookup values and fixed values. Shared with every Editor allowed to upload.{% if upload.template_name %} Saving under the same name updates “{{ upload.template_name }}”.{% endif %}</span>
+  </div>
+  <button class="btn btn-outline" type="submit" form="{{ form_id }}" name="action" value="save_template">💾 Save template</button>
+</div>

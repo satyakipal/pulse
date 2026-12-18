@@ -25,7 +25,9 @@
         </div>
       </details>
       {% endif %}
-      {% if nav_tree %}<div class="nav-label">Menus</div>{% endif %}
+      {% if nav_tree %}
+      <details class="nav-sec" data-remember="nav-menus" open>
+        <summary class="nav-label">Menus <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
       {% for node in nav_tree %}
         {% set m = node.menu %}
         <details class="nav-group" {% if active_parent == m._id %}open{% endif %}>
@@ -46,21 +48,35 @@
           </div>
         </details>
       {% endfor %}
+      </details>
+      {% endif %}
 
-      {% if is_super_admin %}
-        <div class="nav-label">Administration</div>
-        <details class="nav-group" {% if admin_section is defined %}open{% endif %}>
-          <summary class="nav-link"><span class="nav-emoji">⚙️</span><span class="nav-text">Portal Management</span>
-            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-          </summary>
+      {% set tools_on = tools_section if tools_section is defined else "" %}
+      {% if can_bulk %}
+      <details class="nav-sec" data-remember="nav-tools" open>
+        <summary class="nav-label">Tools <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <details class="nav-group" {% if tools_on %}open{% endif %}>
+          <summary class="nav-link {% if tools_on %}has-active{% endif %}"><span class="nav-emoji">📤</span><span class="nav-text">Bulk upload</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
           <div class="nav-children">
-            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'home' %}active{% endif %}" href="{{ url_for('admin.index') }}"><span class="nav-emoji">🏠</span><span class="nav-text">Overview</span></a>
-            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'menus' %}active{% endif %}" href="{{ url_for('admin.menus') }}"><span class="nav-emoji">🧭</span><span class="nav-text">Menus</span></a>
-            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'screens' %}active{% endif %}" href="{{ url_for('admin.screens') }}"><span class="nav-emoji">🧩</span><span class="nav-text">Screens &amp; fields</span></a>
-            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'users' %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">👥</span><span class="nav-text">Users &amp; access</span></a>
-            <a class="nav-link nav-child {% if admin_section is defined and admin_section == 'access' %}active{% endif %}" href="{{ url_for('admin.menu_access') }}"><span class="nav-emoji">🔐</span><span class="nav-text">Menu access</span></a>
+            <a class="nav-link nav-child {% if tools_on == 'upload' %}active{% endif %}" href="{{ url_for('tools.new_upload') }}"><span class="nav-emoji">🚀</span><span class="nav-text">Initiate upload</span></a>
+            <a class="nav-link nav-child {% if tools_on == 'templates' %}active{% endif %}" href="{{ url_for('tools.templates') }}"><span class="nav-emoji">🗂️</span><span class="nav-text">Upload templates</span></a>
+            <a class="nav-link nav-child {% if tools_on == 'history' %}active{% endif %}" href="{{ url_for('tools.history') }}"><span class="nav-emoji">🕘</span><span class="nav-text">Upload history</span></a>
           </div>
         </details>
+      </details>
+      {% endif %}
+
+      {% if is_super_admin %}
+      <details class="nav-sec" data-remember="nav-admin" {% if admin_section is defined %}open{% endif %}>
+        <summary class="nav-label">Portal Management <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <div class="nav-sec-body">
+            <a class="nav-link {% if admin_section is defined and admin_section == 'home' %}active{% endif %}" href="{{ url_for('admin.index') }}"><span class="nav-emoji">🏠</span><span class="nav-text">Overview</span></a>
+            <a class="nav-link {% if admin_section is defined and admin_section == 'menus' %}active{% endif %}" href="{{ url_for('admin.menus') }}"><span class="nav-emoji">🧭</span><span class="nav-text">Menus</span></a>
+            <a class="nav-link {% if admin_section is defined and admin_section == 'screens' %}active{% endif %}" href="{{ url_for('admin.screens') }}"><span class="nav-emoji">🧩</span><span class="nav-text">Screens &amp; fields</span></a>
+            <a class="nav-link {% if admin_section is defined and admin_section == 'users' %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">👥</span><span class="nav-text">Users &amp; access</span></a>
+            <a class="nav-link {% if admin_section is defined and admin_section == 'access' %}active{% endif %}" href="{{ url_for('admin.menu_access') }}"><span class="nav-emoji">🔐</span><span class="nav-text">Menu access</span></a>
+        </div>
+      </details>
       {% endif %}
     </nav>
     <div class="nav-bottom">

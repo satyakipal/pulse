@@ -12,7 +12,7 @@
       {% for u in users %}
         <tr>
           <td><div class="user-cell"><span class="avatar sm">{{ initials(u.display_name) }}</span><div><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</div></div></div></td>
-          <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span></td>
+          <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span>{% if u.role == "editor" and u.doc.bulk_upload %} <span class="pill-tag" title="Bulk upload allowed">📤</span>{% endif %}</td>
           <td>{% if not u.is_active %}<span class="chip">Disabled</span>{% elif u.must_change_password %}<span class="chip chip-in_progress">Must set password</span>{% else %}<span class="chip chip-resolved">Active</span>{% endif %}</td>
           <td class="tnum muted">{{ u.doc.last_login_at|gst if u.doc.last_login_at else "Never" }}</td>
           <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.user_edit', user_id=u.id) }}">Edit</a></td>
@@ -33,6 +33,7 @@
       <select class="input select" id="role" name="role">
         {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if values.get('role', 'viewer') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select></div>
+    <label class="check"><input type="checkbox" name="bulk_upload" value="1" {% if values.get('bulk_upload') %}checked{% endif %}><span>📤 Bulk upload allowed (Editors)</span></label>
     <div class="field"><label for="password">Temporary password <span class="req">*</span></label><input class="input" id="password" name="password" type="text" required minlength="10" autocomplete="new-password">
       <span class="caption">At least 10 characters with letters and numbers or symbols. They must change it at first sign-in.</span></div>
     <button class="btn btn-primary" type="submit">Add user</button>

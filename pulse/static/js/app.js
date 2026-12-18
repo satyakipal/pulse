@@ -859,3 +859,68 @@ var pulsePlace = (function () {
     });
   });
 })();
+
+/* Sidebar sections (Menus, Tools, Portal Management) remember whether they were open. */
+(function () {
+  "use strict";
+  document.querySelectorAll(".sidebar details[data-remember]").forEach(function (d) {
+    var key = "pulse:" + d.getAttribute("data-remember");
+    var saved = null;
+    try { saved = window.localStorage.getItem(key); } catch (e) { /* storage off */ }
+    var holdsActive = !!d.querySelector(".nav-link.active, .nav-link.has-active");
+    if (saved === "0" && !holdsActive) d.open = false;
+    if (saved === "1") d.open = true;
+    d.addEventListener("toggle", function () {
+      try { window.localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) { /* storage off */ }
+    });
+  });
+})();
+
+/* Bulk upload, Map columns: add or remove the fields an Excel column fills. Each chosen
+   field is a chip carrying a hidden input map_<column index>. The primary radio is only
+   offered on a column that fills a text field. */
+(function () {
+  "use strict";
+  var table = document.querySelector("[data-bulk-map]");
+  if (!table) return;
+  function refresh(row) {
+    var chips = row.querySelectorAll(".map-chip");
+    var hasText = Array.prototype.some.call(chips, function (c) { return c.getAttribute("data-text") === "1"; });
+    var radio = row.querySelector("input[name=primary]");
+    if (radio) { radio.disabled = !hasText; if (!hasText) radio.checked = false; }
+    var state = row.querySelector("[data-map-state]");
+    if (state) {
+      state.textContent = chips.length ? "Mapped" : "Skipped";
+      state.className = "chip " + (chips.length ? "chip-resolved" : "chip-in_progress");
+    }
+    var none = row.querySelector("[data-map-none]");
+    if (none) none.hidden = chips.length > 0;
+  }
+  table.addEventListener("change", function (e) {
+    var sel = e.target.closest("select[data-add-field]");
+    if (!sel || !sel.value) return;
+    var row = sel.closest("[data-map-row]");
+    var opt = sel.options[sel.selectedIndex];
+    if (!row.querySelector('.map-chip input[value="' + sel.value + '"]')) {
+      var chip = document.createElement("span");
+      chip.className = "map-chip";
+      chip.setAttribute("data-text", opt.getAttribute("data-text") || "0");
+      chip.innerHTML = '<span></span> <span class="caption"></span><input type="hidden"><button type="button" class="chip-x" aria-label="Remove">×</button>';
+      chip.children[0].textContent = opt.getAttribute("data-label");
+      chip.children[1].textContent = opt.getAttribute("data-type");
+      chip.querySelector("input").name = "map_" + row.getAttribute("data-map-row");
+      chip.querySelector("input").value = sel.value;
+      row.querySelector("[data-chips]").appendChild(chip);
+    }
+    sel.value = "";
+    refresh(row);
+  });
+  table.addEventListener("click", function (e) {
+    var x = e.target.closest(".chip-x");
+    if (!x) return;
+    var row = x.closest("[data-map-row]");
+    x.closest(".map-chip").remove();
+    refresh(row);
+  });
+  table.querySelectorAll("[data-map-row]").forEach(refresh);
+})();
