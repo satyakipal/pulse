@@ -422,3 +422,30 @@ def test_import_numbers_follow_ticket_months(seeded, client, app):
         nums = sorted(r["number"] for r in get_db().records.find({"bulk_id": {"$exists": True}}))
         assert [n[:5] for n in nums].count("10-26") == 3 and [n[:5] for n in nums].count("11-26") == 3
         assert {n.split("-")[-1] for n in nums if n.startswith("12-26")} == {"001", "002", "003"}
+
+
+def test_calculated_fields_filled_from_imported_data(seeded, client, app):
+    with app.app_context():
+        sr = ScreenRepository(get_db())
+        s = sr.by_slug("incident")
+        sr.save_field(s, {"tab_id": s["tabs"][0]["id"], "label": "Time to Resolve", "control": "calculated",
+                          "calc_a": "resolved_at", "calc_op": "-", "calc_b": "detected_at", "calc_unit": "minutes"})
+        s = sr.by_slug("incident")
+        assert "time_to_resolve" not in bulk.field_map(s)  # never mapped from Excel
+    _allow(app)
+    login(client, *EDITOR)
+    head = ["Ticket Ref", "Prio", "Issue", "Logged On", "Resolved On"]
+    rows = [["SD-1", "P1", "Card auth failing", "14/11/2026 09:00", "14/11/2026 10:30"],
+            ["SD-2", "P1", "Still open", "15/11/2026 09:00", None]]
+    data = {"menu": _menu_id(app), "file": (_xlsx(rows, head=head), "calc.xlsx")}
+    uid = post(client, "/tools/bulk/new", data, page="/tools/bulk/new",
+               content_type="multipart/form-data").headers["Location"].split("/")[-1]
+    page = "/tools/bulk/%s/map" % uid
+    post(client, page, {"map_0": "ref_no", "map_1": "severity", "map_2": "title", "map_3": "detected_at",
+                        "map_4": "resolved_at", "primary": "0", "date_column": "3", "date_format": "dmy",
+                        "action": "save"}, page=page)
+    post(client, "/tools/bulk/%s/validate" % uid, {"action": "validate"}, page="/my")
+    post(client, "/tools/bulk/%s/import" % uid, {}, page="/my")
+    with app.app_context():
+        got = {r["data"]["ref_no"]: r["data"].get("time_to_resolve") for r in get_db().records.find({"bulk_id": {"$exists": True}})}
+    assert got == {"SD-1": 90, "SD-2": None}
