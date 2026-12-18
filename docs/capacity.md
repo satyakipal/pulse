@@ -24,19 +24,6 @@ Run `flask reindex-records` once after upgrading, and after renaming Status opti
 adding an ID-like field to a screen that already has tickets. Saving the Status field in the
 screen builder re-groups that screen's tickets automatically.
 
-## Load test
-
-`scripts/load_test.py` copies menus and screens into a separate database (`pulse_loadtest`),
-creates 1,000,000 fake tickets over 10 years with your real dropdown values, and prints how
-long each main page takes. It refuses to write to the portal's own database.
-
-```bash
-cd /opt/pulse
-PULSE_CONFIG=/etc/pulse/config.yaml .venv/bin/python scripts/load_test.py --records 1000000
-PULSE_CONFIG=/etc/pulse/config.yaml .venv/bin/python scripts/load_test.py --skip-generate   # timings again
-PULSE_CONFIG=/etc/pulse/config.yaml .venv/bin/python scripts/load_test.py --drop            # remove it
-```
-
 ## Server sizing (1M tickets)
 
 - MongoDB data ~5–10 GB plus indexes: 16 GB RAM, SSD.

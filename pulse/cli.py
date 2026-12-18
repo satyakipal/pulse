@@ -85,22 +85,27 @@ CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments",
                        "notifications")
 
 
-def cleanup_test_data(db, upload_root: str) -> dict:
-    """Delete menus, screens, records, audit, notifications and uploaded files. Keeps users."""
+def _empty_dir(root: str) -> int:
+    """Delete everything inside root (not root itself); returns the number of entries."""
     import os
     import shutil
 
-    counts = {name: db[name].delete_many({}).deleted_count for name in CLEANUP_COLLECTIONS}
     removed = 0
-    if os.path.isdir(upload_root):
-        for entry in os.listdir(upload_root):
-            path = os.path.join(upload_root, entry)
+    if root and os.path.isdir(root):
+        for entry in os.listdir(root):
+            path = os.path.join(root, entry)
             if os.path.isdir(path) and not os.path.islink(path):
                 shutil.rmtree(path)
             else:
                 os.remove(path)
             removed += 1
-    counts["upload_entries"] = removed
+    return removed
+
+
+def cleanup_test_data(db, upload_root: str) -> dict:
+    """Delete menus, screens, records, audit, notifications and uploaded files. Keeps users."""
+    counts = {name: db[name].delete_many({}).deleted_count for name in CLEANUP_COLLECTIONS}
+    counts["upload_entries"] = _empty_dir(upload_root)
     return counts
 
 
@@ -126,18 +131,18 @@ def register_cleanup(app: Flask) -> None:
 RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications", "exports")
 
 
-def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "") -> dict:
+def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "",
+                     export_root: str = "") -> dict:
     """Remove test data before go-live. Keeps users, menus, screens, tabs and fields.
 
     Deletes records, record-number counters (numbering restarts at 001), attachments,
-    audit trail, notifications and uploaded files. With clear_options, also empties the
+    audit trail, notifications, uploaded files and export files. With clear_options, also empties the
     option list of every dropdown, radio and multi-select field (table columns keep theirs),
     ready to be filled again with "Paste values". With backup_dir, everything removed is
     first written there as JSON.
     """
     import json
     import os
-    import shutil
 
     from bson import json_util
 
@@ -163,16 +168,9 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
             if touched:
                 db.screens.update_one({"_id": screen["_id"]}, {"$set": {"fields": fields}})
     counts["option_lists_cleared"] = cleared
-    removed = 0
-    if os.path.isdir(upload_root):
-        for entry in os.listdir(upload_root):
-            path = os.path.join(upload_root, entry)
-            if os.path.isdir(path) and not os.path.islink(path):
-                shutil.rmtree(path)
-            else:
-                os.remove(path)
-            removed += 1
-    counts["upload_entries"] = removed
+    counts["upload_entries"] = _empty_dir(upload_root)
+    if export_root and os.path.abspath(export_root) != os.path.abspath(upload_root):
+        counts["export_files"] = _empty_dir(export_root)
     db.users.update_many({}, {"$unset": {"list_columns": ""}})
     return counts
 
@@ -223,7 +221,7 @@ def register_reset(app: Flask) -> None:
         backup_dir = backup_dir or "backup_before_golive_%s" % datetime.now().strftime("%Y%m%d_%H%M")
         click.echo("Database: %s on %s" % (cfg["mongo"]["db_name"], cfg["mongo"]["uri"]))
         click.echo("Uploads:  %s" % upload_root)
-        click.echo("Will delete: %d records, %d audit entries, %d notifications, record counters, uploaded files." % (
+        click.echo("Will delete: %d records, %d audit entries, %d notifications, record counters, uploaded files, Excel exports." % (
             db.records.count_documents({}), db.audit.count_documents({}), db.notifications.count_documents({})))
         if clear_options:
             click.echo("Will also EMPTY the value lists of every dropdown, radio and multi-select field.")
@@ -232,7 +230,8 @@ def register_reset(app: Flask) -> None:
         if not yes and not click.confirm("Continue?", default=False):
             click.echo("Cancelled; nothing deleted.")
             return
-        counts = reset_for_golive(db, upload_root, clear_options, backup_dir)
+        counts = reset_for_golive(db, upload_root, clear_options, backup_dir,
+                                  app.config.get("EXPORT_PATH", ""))
         for name, n in counts.items():
             click.echo("  %-22s %d" % (name, n))
         click.echo("Done. Record numbers restart at 001.")
