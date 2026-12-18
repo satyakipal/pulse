@@ -285,6 +285,7 @@ class RecordRepository:
         db.records.create_index([("keys", ASCENDING)], name="id_keys")
         db.records.create_index([("created_at", DESCENDING)], name="created")
         db.records.create_index([("closed_at", DESCENDING)], name="closed", sparse=True)
+        db.records.create_index([("reopened_at", DESCENDING)], name="reopened", sparse=True)
         db.records.create_index([("sgroup", ASCENDING), ("screen_id", ASCENDING)], name="sgroup_screen")
         db.records.create_index([("owner", ASCENDING), ("created_at", DESCENDING)], name="owner_created")
         db.counters.create_index([("screen_id", ASCENDING), ("field", ASCENDING),

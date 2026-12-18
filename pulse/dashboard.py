@@ -209,6 +209,14 @@ class Data:
         self.records = [r for r in self.records if r["track"] is not None]
         self.by_id = {r["_id"]: r for r in self.records}
         self._cache: Dict = {}
+        self._dfs: Dict = {}
+
+    def date_fields(self, rec: dict) -> List[dict]:
+        """date_fields() of the record's screen, worked out once per screen."""
+        sid = rec["screen_id"]
+        if sid not in self._dfs:
+            self._dfs[sid] = date_fields(self.screens[sid])
+        return self._dfs[sid]
 
     def _prep(self, r: dict) -> dict:
         r["track"] = self.menu_parent.get(r.get("menu_id")) or self.screen_parent.get(r["screen_id"])
@@ -255,6 +263,65 @@ class Data:
     def closed_ids(self, since, until) -> set:
         return {r["_id"] for r in self.closed_in(since, until)}
 
+    # ---- counts in MongoDB (long windows hold ~100k closed records a year) ----
+    def closed_query(self, since, until, extra=None) -> dict:
+        q = self._window("closed_at", since, until, {"sgroup": "closed"})
+        return {"$and": [q, extra]} if extra else q
+
+    def closed_count(self, since, until, extra=None) -> int:
+        return self.db.records.count_documents(self.closed_query(since, until, extra))
+
+    def group_counts(self, query: dict, by: dict, unwind=()) -> List[dict]:
+        """[{<name>: value, ..., "n": count}] grouped in MongoDB; fields in unwind may hold lists
+        (each item counts once)."""
+        pipe: List[dict] = [{"$match": query}] + _group_stages(by, unwind)
+        out = []
+        for row in self.db.records.aggregate(pipe):
+            ids = row["_id"] if isinstance(row["_id"], dict) else {}
+            item = {k: ids.get(k) for k in by}
+            item["n"] = row["n"]
+            out.append(item)
+        return out
+
+    def closed_summary(self, since, until, filt: Optional[dict] = None, es=(), edges_utc=None,
+                       counts: Optional[Dict[str, dict]] = None) -> Dict:
+        """Everything the dashboards need about records closed in [since, until), from ONE pass
+        over them in MongoDB ($facet): total, per owner, per trend bucket (edges_utc), per entity
+        and status for each entity screen in es, and counts[name] = extra filters to count."""
+        key = (since, until, repr(filt), tuple(id(e) for e in es), tuple(edges_utc or ()), repr(counts))
+        if key in self._cache:
+            return self._cache[key]
+        facets: Dict[str, list] = {"total": [{"$count": "n"}],
+                                   "owners": _group_stages({"o": "owner", "c": "created_by"})}
+        if edges_utc:
+            facets["buckets"] = [{"$bucket": {"groupBy": "$closed_at", "boundaries": _naive(edges_utc),
+                                              "default": "other", "output": {"n": {"$sum": 1}}}}]
+        for i, e in enumerate(es):
+            facets["e%d" % i] = [{"$match": {"screen_id": e["screen"]["_id"]}}] + _entity_stages(e)
+        for name, q in (counts or {}).items():
+            facets["c_" + name] = [{"$match": q}, {"$count": "n"}]
+        row = next(iter(self.db.records.aggregate([{"$match": self.closed_query(since, until, filt)},
+                                                   {"$facet": facets}])), {})
+        first = lambda rows: rows[0]["n"] if rows else 0  # noqa: E731
+        out = {"total": first(row.get("total", [])), "owners": Counter(), "buckets": None, "entity": {},
+               "counts": {name: first(row.get("c_" + name, [])) for name in (counts or {})}}
+        for g in row.get("owners", []):
+            ids = g["_id"] if isinstance(g["_id"], dict) else {}
+            out["owners"][ids.get("o") or ids.get("c")] += g["n"]
+        if edges_utc:
+            out["buckets"] = _bucket_counts(row.get("buckets", []), edges_utc)
+        for i, e in enumerate(es):
+            out["entity"][e["screen"]["_id"]] = _entity_rows_from(e, row.get("e%d" % i, []))
+        self._cache[key] = out
+        return out
+
+    def buckets(self, field, edges_utc, extra=None) -> List[int]:
+        """Records with <field> in each [edges[i], edges[i+1]) bucket, counted in MongoDB."""
+        q = self._window(field, edges_utc[0], edges_utc[-1], extra)
+        pipe = [{"$match": q}, {"$bucket": {"groupBy": "$" + field, "boundaries": _naive(edges_utc),
+                                            "default": "other", "output": {"n": {"$sum": 1}}}}]
+        return _bucket_counts(self.db.records.aggregate(pipe), edges_utc)
+
     def reopened_in(self, since, until) -> List[dict]:
         return self.fetch("reopened_at", since, until)
 
@@ -269,6 +336,45 @@ class Data:
         return self.screens[rec["screen_id"]]
 
 
+def _naive(edges_utc) -> list:
+    """MongoDB stores naive UTC; $bucket boundaries must compare with it."""
+    return [_aware(e).astimezone(timezone.utc).replace(tzinfo=None) for e in edges_utc]
+
+
+def _bucket_counts(rows, edges_utc) -> List[int]:
+    counts = [0] * (len(edges_utc) - 1)
+    index = {_aware(e).replace(microsecond=0): i for i, e in enumerate(edges_utc[:-1])}
+    for row in rows:
+        if isinstance(row["_id"], datetime):
+            i = index.get(_aware(row["_id"]).replace(microsecond=0))
+            if i is not None:
+                counts[i] += row["n"]
+    return counts
+
+
+def _group_stages(by: dict, unwind=()) -> List[dict]:
+    stages = [{"$unwind": {"path": "$" + p, "preserveNullAndEmptyArrays": True}} for p in unwind]
+    return stages + [{"$group": {"_id": {k: "$" + v for k, v in by.items()}, "n": {"$sum": 1}}}]
+
+
+def _entity_stages(e: dict) -> List[dict]:
+    by = {"e": "data." + e["field"]["key"]}
+    if e["status"]:
+        by["s"] = "data." + e["status"]["key"]
+    return _group_stages(by, unwind=[by["e"]])
+
+
+def _entity_rows_from(e: dict, rows) -> List[dict]:
+    """[{"entity": label, "status": label, "n"}] from _entity_stages() output."""
+    f, sf = e["field"], e["status"]
+    out = []
+    for row in rows:
+        ids = row["_id"] if isinstance(row["_id"], dict) else {}
+        out.append({"entity": option_label(f, ids.get("e")) or "Not set",
+                    "status": option_label(sf, ids.get("s")) if sf else "", "n": row["n"]})
+    return out
+
+
 def _editors(db) -> List[dict]:
     return sorted(db.users.find({"active": True, "role": "editor"}, {"username": 1, "display_name": 1}),
                   key=lambda u: (u.get("display_name") or u["username"]).lower())
@@ -280,8 +386,9 @@ def _delta(now: int, before: int) -> Dict:
             "text": ("%+d" % d) if d else "no change"}
 
 
-def _trend(data: Data, per: Dict) -> Dict:
-    """Created vs closed per bucket: hours for one day, days up to 31, weeks up to 120, months."""
+def _trend_edges(per: Dict):
+    """(local bucket starts, label format): hours for one day, days up to 31, weeks up to 120,
+    months beyond."""
     start, end, days = per["start"], per["end"], per["days"]
     if days <= 1:
         step, fmt = timedelta(hours=3), "%H:%M"
@@ -302,16 +409,13 @@ def _trend(data: Data, per: Dict) -> Dict:
         while t < end:
             edges.append(max(t, start))
             t = (t.replace(day=28) + timedelta(days=4)).replace(day=1)
-    edges_utc = [timefmt.local_day_start_utc(e) for e in edges] + [per["end_utc"]]
-    # created: one indexed count per bucket in MongoDB; closed: from the period's closed records
-    created = [data.created_count(edges_utc[i], edges_utc[i + 1]) for i in range(len(edges))]
-    closed = [0] * len(edges)
-    for r in data.closed_in(per["start_utc"], per["end_utc"]):
-        at = r["closed_at"]
-        for i in range(len(edges)):
-            if edges_utc[i] <= at < edges_utc[i + 1]:
-                closed[i] += 1
-                break
+    return edges, fmt, [timefmt.local_day_start_utc(e) for e in edges] + [per["end_utc"]]
+
+
+def _trend(data: Data, per: Dict, closed: List[int]) -> Dict:
+    """Created vs closed per bucket; closed comes from Data.closed_summary."""
+    edges, fmt, edges_utc = _trend_edges(per)
+    created = data.buckets("created_at", edges_utc)
     return {"labels": [e.strftime(fmt) for e in edges], "created": created, "closed": closed,
             "max": max(created + closed + [1])}
 
@@ -323,7 +427,7 @@ def _upcoming(data: Data, now: datetime, days: int, limit: int = 40) -> List[dic
         if r["group"] == "closed":
             continue
         screen = data.screen(r)
-        for df in date_fields(screen):
+        for df in data.date_fields(r):
             for v in date_values(r, df):
                 if now <= v < until or (v.date() == now.date() and v.hour == 0 and v.minute == 0):
                     items.append({"when": v, "field": df["label"], "rec": r, "screen": screen,
@@ -337,7 +441,7 @@ def _overdue(data: Data, rec: dict, today: datetime) -> Optional[int]:
     if rec["group"] == "closed":
         return None
     worst = None
-    for df in date_fields(data.screen(rec)):
+    for df in data.date_fields(rec):
         if not df["due"]:
             continue
         for v in date_values(rec, df):
@@ -376,10 +480,19 @@ def set_entity(r: dict, e: dict) -> None:
     r["entity"] = ", ".join(labels)
 
 
-def entity_rows(data: Data, per: Dict, records_filter=None) -> Dict:
+def _labels_to_values(field: Optional[dict], label: str) -> list:
+    """Stored values whose option label is <label> ("Not set" = empty)."""
+    if label == "Not set":
+        return [None, "", []]
+    return [o["value"] for o in (field or {}).get("options", []) if o["label"] == label]
+
+
+def entity_rows(data: Data, per: Dict, records_filter=None, summary=None, es=None) -> Dict:
     """Entities (all lookup values, so new ones appear at once) with counts per status group:
-    open groups as of now, closed = closed in the period."""
-    es = entity_screens(data)
+    open groups as of now (from the open records in memory), closed = closed in the period
+    (counted in MongoDB by Data.closed_summary; pass the summary when the caller already has one).
+    records_filter(r, e) keeps open records; the summary must use the same filter."""
+    es = entity_screens(data) if es is None else es
     names: List[str] = []
     for e in es:
         for o in e["field"].get("options", []):
@@ -388,7 +501,7 @@ def entity_rows(data: Data, per: Dict, records_filter=None) -> Dict:
     rows = {n: Counter() for n in names}
     recs = []
     sids = {e["screen"]["_id"]: e for e in es}
-    for r in data.records + data.closed_in(per["start_utc"], per["end_utc"]):
+    for r in data.records:
         e = sids.get(r["screen_id"])
         if not e:
             continue
@@ -398,10 +511,18 @@ def entity_rows(data: Data, per: Dict, records_filter=None) -> Dict:
         recs.append(r)
         for name in r["entities"]:
             rows.setdefault(name, Counter())[r["group"]] += 1
+    if summary is None:
+        summary = data.closed_summary(per["start_utc"], per["end_utc"], es=es)
+    closed = []
+    for e in es:
+        for c in summary["entity"].get(e["screen"]["_id"], []):
+            closed.append(c)
+            rows.setdefault(c["entity"], Counter())["closed"] += c["n"]
     out = [{"name": n, "counts": [c.get(k, 0) for k, _, _ in GROUPS], "total": sum(c.values()),
             "open": sum(c.get(k, 0) for k in ("open", "progress", "pending"))} for n, c in rows.items()]
     out.sort(key=lambda x: (-x["open"], -x["total"], x["name"]))
-    return {"rows": out, "max": max([x["total"] for x in out] + [1]), "screens": es, "records": recs}
+    return {"rows": out, "max": max([x["total"] for x in out] + [1]), "screens": es, "records": recs,
+            "closed": closed, "keep": records_filter}
 
 
 def entity_insights(data: Data, per: Dict, ent: Dict, now_utc) -> List[Dict]:
@@ -431,11 +552,14 @@ def entity_insights(data: Data, per: Dict, ent: Dict, now_utc) -> List[Dict]:
         tips.append({"icon": "✓", "html": "<b>%s</b> had the most issues closed in %s: %d." % (
             closers[0]["name"], per["label"], closers[0]["counts"][3])})
     reopened = Counter()
-    by_id = {r["_id"]: r for r in ent["records"]}
+    sids = {e["screen"]["_id"]: e for e in ent["screens"]}
     for r in data.reopened_in(per["start_utc"], per["end_utc"]):
-        if r["_id"] in by_id:
-            for name in by_id[r["_id"]]["entities"]:
-                reopened[name] += 1
+        e = sids.get(r["screen_id"])
+        if e:
+            set_entity(r, e)
+            if not ent["keep"] or ent["keep"](r, e):
+                for name in r["entities"]:
+                    reopened[name] += 1
     if reopened:
         total = sum(reopened.values())
         tips.append({"icon": "↻", "html": "<b>%d issue%s reopened</b> in %s, most for %s." % (
@@ -461,9 +585,10 @@ def overview(db, user, args) -> Dict:
     open_recs = [r for r in data.records if r["group"] != "closed"]
     created = data.created_count(per["start_utc"], per["end_utc"])
     created_prev = data.created_count(per["prev_start_utc"], per["prev_end_utc"])
-    closed_recs = data.closed_in(per["start_utc"], per["end_utc"])
-    closed = len(closed_recs)
-    closed_prev = data.count("closed_at", per["prev_start_utc"], per["prev_end_utc"], {"sgroup": "closed"})
+    es = entity_screens(data)
+    summary = data.closed_summary(per["start_utc"], per["end_utc"], es=es, edges_utc=_trend_edges(per)[2])
+    closed = summary["total"]
+    closed_prev = data.closed_count(per["prev_start_utc"], per["prev_end_utc"])
     open_start = len(open_recs) - created + closed
     overdue = {r["_id"]: d for r in open_recs for d in [_overdue(data, r, today)] if d is not None}
     upcoming = _upcoming(data, now_local, 7)
@@ -472,7 +597,7 @@ def overview(db, user, args) -> Dict:
     owned = defaultdict(list)
     for r in open_recs:
         owned[r.get("owner")].append(r)
-    closed_by = Counter(r.get("owner") or r.get("created_by") for r in closed_recs)
+    closed_by = summary["owners"]
     last = {}
     for u in editors:  # latest audit entry per editor: one indexed lookup each
         a = db.audit.find_one({"username": u["username"]}, {"at": 1}, sort=[("at", -1)])
@@ -490,7 +615,7 @@ def overview(db, user, args) -> Dict:
                      "last": last.get(u["username"])})
     for row in heat:
         row["levels"] = [0 if v == 0 else min(5, 1 + int(4 * v / hmax)) for v in row["cells"]]
-    ent = entity_rows(data, per)
+    ent = entity_rows(data, per, summary=summary, es=es)
     return {"per": per, "tracks": data.tracks, "track_filter": track_filter,
             "track_opts": [("", "All tracks")] + [(str(t["id"]), t["name"]) for t in data.tracks],
             "kpi": {"open": len(open_recs), "open_d": _delta(len(open_recs), open_start),
@@ -498,7 +623,7 @@ def overview(db, user, args) -> Dict:
                     "closed": closed, "closed_d": _delta(closed, closed_prev),
                     "overdue": len(overdue), "overdue_max": max(overdue.values()) if overdue else 0,
                     "due7": len(upcoming), "due_today": sum(1 for u in upcoming if u["when"].date() == today.date())},
-            "heat": heat, "heat_colors": HEAT, "upcoming": upcoming[:20], "today": today, "trend": _trend(data, per),
+            "heat": heat, "heat_colors": HEAT, "upcoming": upcoming[:20], "today": today, "trend": _trend(data, per, summary["buckets"]),
             "entities": ent["rows"], "entity_max": ent["max"], "has_entities": bool(ent["screens"]),
             "insights": entity_insights(data, per, ent, datetime.now(timezone.utc)),
             "groups": GROUPS}
@@ -622,6 +747,9 @@ def _stage_color(group: str, label: str) -> str:
     return GROUP_COLOR[group]
 
 
+TICKET_LIMIT = 200
+
+
 def entity_tickets(db, user, args) -> Dict:
     per = period(args)
     data = Data(db, user)
@@ -642,23 +770,42 @@ def entity_tickets(db, user, args) -> Dict:
                 return False
         return True
 
-    ent = entity_rows(data, per, keep)
-    recs = ent["records"]  # open now + closed in the period, after the filters
+    def mongo_keep(e):
+        """keep() as a MongoDB query for one entity screen; None leaves the screen out."""
+        if f_screen and str(e["screen"]["_id"]) != f_screen:
+            return None
+        q = {}
+        if f_entity:
+            q["data." + e["field"]["key"]] = {"$in": _labels_to_values(e["field"], f_entity)}
+        if f_priority:
+            if not e["priority"]:
+                return None
+            q["data." + e["priority"]["key"]] = {"$in": _labels_to_values(e["priority"], f_priority)}
+        return q
+
+    kept = [(e, q) for e in es for q in [mongo_keep(e)] if q is not None]
+    closed_filter = {"$or": [dict(q, screen_id=e["screen"]["_id"]) for e, q in kept]} if kept else {"_id": None}
+    s_utc, e_utc, ps_utc, pe_utc = per["start_utc"], per["end_utc"], per["prev_start_utc"], per["prev_end_utc"]
+    in_now = {"created_at": {"$gte": s_utc, "$lt": e_utc}}
+    in_prev = {"created_at": {"$gte": ps_utc, "$lt": pe_utc}}
+    summary = data.closed_summary(s_utc, e_utc, closed_filter, es=[e for e, _ in kept],
+                                  counts={"created_now": in_now, "created_prev": in_prev})
+    prev = data.closed_summary(ps_utc, pe_utc, closed_filter, counts={"created_prev": in_prev})
+    ent = entity_rows(data, per, keep, summary=summary, es=es)
+    recs = ent["records"]  # open now, after the filters; closed ones are counted in MongoDB
     sids = {e["screen"]["_id"]: e for e in es}
-    closed_now = data.closed_ids(per["start_utc"], per["end_utc"])
-    prev_closed = []
-    for r in data.closed_in(per["prev_start_utc"], per["prev_end_utc"]):
+    closed_n, closed_prev_n = summary["total"], prev["total"]
+    # created in the period and still open, or closed since
+    created_n = len(data.created_in(s_utc, e_utc, recs)) + summary["counts"]["created_now"]
+    created_prev_n = (len(data.created_in(ps_utc, pe_utc, recs)) + summary["counts"]["created_prev"]
+                      + prev["counts"]["created_prev"])
+    reopened = set()
+    for r in data.reopened_in(s_utc, e_utc):
         e = sids.get(r["screen_id"])
         if e:
             set_entity(r, e)
             if keep(r, e):
-                prev_closed.append(r)
-    closed_prev = {r["_id"] for r in prev_closed}
-    ids = {r["_id"] for r in recs}
-    # created in the period: still open or closed since, so all are in recs
-    created_in = data.created_in(per["start_utc"], per["end_utc"], recs)
-    created_prev = data.created_in(per["prev_start_utc"], per["prev_end_utc"], recs + prev_closed)
-    reopened = {r["_id"] for r in data.reopened_in(per["start_utc"], per["end_utc"]) if r["_id"] in ids}
+                reopened.add(r["_id"])
     now_utc = datetime.now(timezone.utc)
     open_recs = [r for r in recs if r["group"] != "closed"]
     oldest = max(open_recs, key=lambda r: now_utc - (r["created_at"] or now_utc), default=None)
@@ -672,12 +819,12 @@ def entity_tickets(db, user, args) -> Dict:
     by_entity: Dict = defaultdict(Counter)
     oldest_by: Dict = {}
     for r in recs:
-        if r["group"] == "closed" and r["_id"] not in closed_now:
-            continue
         for name in r["entities"]:
             by_entity[name][r["status_label"] or "No status"] += 1
-            if r["group"] != "closed" and r["created_at"]:
+            if r["created_at"]:
                 oldest_by[name] = max(oldest_by.get(name, 0), (now_utc - r["created_at"]).days)
+    for c in ent["closed"]:
+        by_entity[c["entity"]][c["status"] or "No status"] += c["n"]
     if any("No status" in c for c in by_entity.values()):
         statuses = ["No status"] + statuses
     table = []
@@ -685,21 +832,21 @@ def entity_tickets(db, user, args) -> Dict:
         c = by_entity.get(row["name"], Counter())
         table.append({"name": row["name"], "cells": [{"n": c.get(s, 0), "group": status_group(s if s != "No status" else "")} for s in statuses],
                       "open": row["open"], "total": sum(c.values()), "oldest": oldest_by.get(row["name"])})
-    # ticket list
-    def in_group(r):
-        if f_group == "all":
-            return r["group"] != "closed" or r["_id"] in closed_now
-        if f_group == "active":
-            return r["group"] != "closed"
-        if f_group == "closed":
-            return r["_id"] in closed_now
-        return r["group"] == f_group
+    # ticket list: oldest first, at most TICKET_LIMIT shown
     from .audit import record_refs
 
-    sids = {e["screen"]["_id"]: e for e in es}
+    chosen = sorted((r for r in recs if f_group in ("all", "active") or r["group"] == f_group),
+                    key=lambda r: r["created_at"] or now_utc)
+    ticket_total = len(chosen)
+    if f_group in ("all", "closed"):
+        closed_docs = [data._prep(r) for r in db.records.find(data.closed_query(s_utc, e_utc, closed_filter))
+                       .hint("closed").sort("created_at", 1).limit(TICKET_LIMIT)]
+        for r in closed_docs:
+            set_entity(r, sids[r["screen_id"]])
+        chosen = sorted(chosen + closed_docs, key=lambda r: r["created_at"] or now_utc)
+        ticket_total += closed_n
     tickets = []
-    chosen = sorted((r for r in recs if in_group(r)), key=lambda r: r["created_at"] or now_utc)
-    for r in chosen[:200]:
+    for r in chosen[:TICKET_LIMIT]:
         e = sids[r["screen_id"]]
         pr = option_label(e["priority"], r.get("data", {}).get(e["priority"]["key"])) if e["priority"] else ""
         tickets.append({"rec": r, "screen": e["screen"], "refs": record_refs(e["screen"], r),
@@ -718,14 +865,14 @@ def entity_tickets(db, user, args) -> Dict:
             if o.get("active", True) and o["label"] not in entities:
                 entities.append(o["label"])
     return {"per": per, "groups": GROUPS, "screens": es, "rows": ent["rows"], "emax": ent["max"],
-            "statuses": statuses, "table": table, "tickets": tickets, "ticket_total": len(chosen),
+            "statuses": statuses, "table": table, "tickets": tickets, "ticket_total": ticket_total,
             "insights": entity_insights(data, per, ent, now_utc),
             "kpi": {"open": sum(1 for r in recs if r["group"] == "open"),
                     "progress": sum(1 for r in recs if r["group"] == "progress"),
                     "pending": sum(1 for r in recs if r["group"] == "pending"),
                     "reopened": len(reopened),
-                    "closed": len(closed_now & ids), "closed_d": _delta(len(closed_now & ids), len(closed_prev & ids)),
-                    "created": len(created_in), "created_d": _delta(len(created_in), len(created_prev)),
+                    "closed": closed_n, "closed_d": _delta(closed_n, closed_prev_n),
+                    "created": created_n, "created_d": _delta(created_n, created_prev_n),
                     "oldest": oldest, "oldest_days": (now_utc - oldest["created_at"]).days if oldest and oldest["created_at"] else None},
             "filters": {"entity": f_entity, "group": f_group, "priority": f_priority, "screen": f_screen},
             "entities": entities, "priorities": priorities,
