@@ -52,6 +52,7 @@ def _hidden(db, user_doc):
 
 def build(db, kind: str, params: Dict, user_doc: dict, app_name: str, out=None):
     """Write the export for `params` (bytes, or into the file object `out`). Returns (data, rows)."""
+    from .indexing import hide_cancelled, status_field
     from .records import RecordRepository
     from .screens import ScreenRepository
 
@@ -60,9 +61,12 @@ def build(db, kind: str, params: Dict, user_doc: dict, app_name: str, out=None):
         from .exports import records_xlsx
 
         screen = ScreenRepository(db).get(params["screen_id"])
+        sf = status_field(screen)
+        exclude = None if params.get("show_cancelled", True) or (sf and (params.get("filters") or {}).get(sf["key"])) \
+            else hide_cancelled([screen])
         cursor, count = RecordRepository(db, "").search(
             screen, params.get("q", ""), params.get("filters") or {}, since=params.get("since"),
-            until=params.get("until"), stream=True)
+            until=params.get("until"), stream=True, exclude=exclude)
         return records_xlsx(screen, cursor, params["label"], name, app_name, count, out), count
     if kind == "audit":
         from .audit import AuditRepository, add_refs
@@ -84,14 +88,14 @@ def build(db, kind: str, params: Dict, user_doc: dict, app_name: str, out=None):
         from .audit import record_title
         from .exports import owned_xlsx
         from .records import display_value
-        from .indexing import status_field
 
         screens = {s["_id"]: s for s in ScreenRepository(db).all()}
         hidden = _hidden(db, user_doc)
         visible = [sid for sid in screens if sid not in hidden]
         cursor, count = RecordRepository(db, "").owned(
             user_doc["username"], params.get("since"), params.get("until"), params.get("statuses"),
-            params.get("screen_id"), screen_ids=visible, page_size=None, stream=True)
+            params.get("screen_id"), screen_ids=visible, page_size=None, stream=True,
+            exclude=None if params.get("show_cancelled", True) else hide_cancelled([screens[sid] for sid in visible]))
 
         def items():
             for r in cursor:
@@ -195,8 +199,40 @@ def cleanup(db, folder: str) -> int:
     return gone
 
 
-def work(app, once: bool = False, idle_seconds: float = 3.0) -> int:
-    """Run queued exports one at a time. once=True drains the queue and returns."""
+HEARTBEAT_ID = "export_worker"
+HEARTBEAT_SECONDS = 120
+
+
+def beat(db) -> None:
+    db.settings.update_one({"_id": HEARTBEAT_ID}, {"$set": {"at": utcnow(), "pid": os.getpid()}}, upsert=True)
+
+
+def worker_alive(db) -> bool:
+    """True when the export-worker service has checked in during the last two minutes."""
+    doc = db.settings.find_one({"_id": HEARTBEAT_ID}) or {}
+    at = doc.get("at")
+    if at is None:
+        return False
+    if at.tzinfo is None:
+        from datetime import timezone
+
+        at = at.replace(tzinfo=timezone.utc)
+    return (utcnow() - at).total_seconds() < HEARTBEAT_SECONDS
+
+
+def run_in_background(app) -> None:
+    """Fallback when the worker service is not running: drain the queue in a thread of the web
+    process, so the export still completes. Jobs are claimed atomically, so a worker that
+    starts meanwhile never builds the same export twice."""
+    import threading
+
+    threading.Thread(target=work, args=(app,), kwargs={"once": True, "service": False},
+                     daemon=True, name="pulse-export").start()
+
+
+def work(app, once: bool = False, idle_seconds: float = 3.0, service: bool = True) -> int:
+    """Run queued exports one at a time. once=True drains the queue and returns. service=True
+    (the export-worker command) records a heartbeat so the portal knows a worker is running."""
     from .db import get_db
 
     done = 0
@@ -206,8 +242,13 @@ def work(app, once: bool = False, idle_seconds: float = 3.0) -> int:
         with app.app_context():
             db = get_db()
             folder = export_dir(app)
+            if service:
+                beat(db)
             if time.time() - last_cleanup > 60:
-                cleanup(db, folder)
+                try:
+                    cleanup(db, folder)
+                except OSError:
+                    log.exception("Export cleanup failed")
                 last_cleanup = time.time()
             job = claim(db)
             if job:

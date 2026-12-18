@@ -58,7 +58,7 @@
         {% set stored = record.data.get(f.key) if record else None %}
         {% set value = values.get(f.key, '') if values else (field_value(f, stored) if record else field_value(f, f.default)) %}
         {% set dl = url_for('main.download', screen_slug=screen.slug, record_id=record._id, key=f.key) if record and stored else None %}
-        {{ render(f, value, stored, errors.get(f.key), disabled, number, dl) }}
+        {{ render(f, value, stored, errors.get(f.key), disabled or (record and f.locked), number, dl) }}
       {% else %}
         <p class="muted ff-full">No fields on this tab yet.</p>
       {% endfor %}

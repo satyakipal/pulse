@@ -76,7 +76,7 @@
 <div class="ff ff-{{ 'full' if f.control == 'table' else (f.width or 'third') }} {% if error %}has-error{% endif %} ff-{{ f.control }}">
 {%- if f.control == "table" and f.transpose -%}
   {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
-  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}{% if f.locked %} <span class="lock" title="{{ "Unique identifier: " if f.unique else "" }}Cannot be changed after the record is created">🔒</span>{% endif %}</div>
   <div class="grid-wrap" data-grid-t data-grid-next="{{ rows|length }}">
     <div class="grid-t-scroll">
     <table class="table grid-table grid-table-t">
@@ -102,7 +102,7 @@
   {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
 {%- elif f.control == "table" -%}
   {% set rows = value if value is iterable and value is not string and value|length else [{}] %}
-  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+  <div class="grid-title">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}{% if f.locked %} <span class="lock" title="{{ "Unique identifier: " if f.unique else "" }}Cannot be changed after the record is created">🔒</span>{% endif %}</div>
   <div class="grid-wrap" data-grid data-grid-next="{{ rows|length }}">
     <table class="table grid-table">
       <thead><tr><th class="grid-n">#</th>{% for col in f.columns %}<th>{{ col.label }}{% if col.required %} <span class="req">*</span>{% endif %}</th>{% endfor %}{% if not disabled %}<th class="grid-act"></th>{% endif %}</tr></thead>
@@ -121,7 +121,7 @@
   {% set metas = file_metas(stored) %}
   <div class="file-card file-card-multi">
     <div class="file-card-head">
-      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}{% if f.locked %} <span class="lock" title="{{ "Unique identifier: " if f.unique else "" }}Cannot be changed after the record is created">🔒</span>{% endif %}</label>
       <span class="caption muted">{{ metas|length }} file{{ "" if metas|length == 1 else "s" }}</span>
     </div>
     {% if metas %}
@@ -147,7 +147,7 @@
   {% if stored is iterable and stored is not mapping and stored is not string %}{% set stored = file_metas(stored)|last %}{% endif %}
   <div class="file-card">
     <div class="file-card-head">
-      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+      <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}{% if f.locked %} <span class="lock" title="{{ "Unique identifier: " if f.unique else "" }}Cannot be changed after the record is created">🔒</span>{% endif %}</label>
       {% if stored and download_url %}<a class="link-sm" href="{{ download_url }}">↓ Download Current File</a>{% endif %}
     </div>
     <div class="file-pick">
@@ -162,7 +162,7 @@
     {% if error %}<div class="ff-error">{{ error }}</div>{% endif %}
   </div>
 {%- else -%}
-  <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+  <label class="ff-label" for="{{ fid }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}{% if f.locked %} <span class="lock" title="{{ "Unique identifier: " if f.unique else "" }}Cannot be changed after the record is created">🔒</span>{% endif %}</label>
   {%- if f.control == "auto_number" -%}
     <input class="input mono" id="{{ fid }}" value="{{ value or number or '' }}" readonly tabindex="-1">
   {%- elif f.control == "calculated" -%}

@@ -48,6 +48,26 @@ def status_field(screen: dict) -> Optional[dict]:
     return None
 
 
+CANCEL_RX = re.compile(r"cancel", re.I)
+
+
+def cancelled_values(screen: dict) -> List:
+    """Stored values of the screen's Status options that mean cancelled."""
+    sf = status_field(screen)
+    return [o["value"] for o in (sf or {}).get("options", []) if CANCEL_RX.search(o["label"])]
+
+
+def hide_cancelled(screens: List[dict]) -> Optional[Dict]:
+    """A query clause that leaves out cancelled records of these screens, or None if none of
+    them has a cancelled status."""
+    nor = []
+    for sc in screens:
+        values = cancelled_values(sc)
+        if values:
+            nor.append({"screen_id": sc["_id"], "data." + status_field(sc)["key"]: {"$in": values}})
+    return {"$nor": nor} if nor else None
+
+
 def status_label(field: Optional[dict], value) -> str:
     if field is None or value in (None, "", []):
         return ""

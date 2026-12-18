@@ -258,7 +258,7 @@ class ScreenRepository:
 
     def set_field_flag(self, screen: dict, field_id: str, flag: str, value: bool,
                        user: str = "") -> None:
-        if flag not in ("active", "required", "show_in_list", "searchable", "fit"):
+        if flag not in ("active", "required", "show_in_list", "searchable", "fit", "locked", "upcoming"):
             raise SchemaError("Unknown setting.")
         fields = screen["fields"]
         for f in fields:
@@ -284,6 +284,8 @@ def _swap(items: List[dict], item_id: str, direction: int) -> List[dict]:
 def _bool(v) -> bool:
     return str(v).lower() in ("1", "true", "on", "yes")
 
+
+UNIQUE_CONTROLS = ("text", "dropdown", "radio", "date", "datetime", "user")
 
 OPTION_COLORS = ("grey", "red", "amber", "green", "blue", "indigo", "pink")
 
@@ -347,7 +349,7 @@ def column_type(col: dict) -> str:
 
 
 def clean_columns(labels: List[str], keys: List[str], types: List[str], options: List[str],
-                  required: List[str]) -> List[dict]:
+                  required: List[str], upcoming: Optional[List[str]] = None) -> List[dict]:
     """Build a table field's columns from parallel form lists. Keys are kept for existing
     columns so stored rows keep their meaning."""
     out, seen = [], set()
@@ -367,7 +369,8 @@ def clean_columns(labels: List[str], keys: List[str], types: List[str], options:
         col = {"key": key, "label": label[:MAX_LABEL], "control": control, "data_type": data_type,
                "required": (required[i] if i < len(required) else "0") == "1" and control != "checkbox",
                "max_char": default_max_char(control) if data_type == "string" else None,
-               "options": []}
+               "options": [],
+               "upcoming": control in ("date", "datetime") and (upcoming or [])[i:i + 1] == ["1"]}
         if control in OPTION_CONTROLS:
             raw = options[i] if i < len(options) else ""
             labels_ = [o.strip() for o in raw.split(",") if o.strip()]
@@ -456,8 +459,16 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         "fit": _bool(values.get("fit")),
         "transpose": _bool(values.get("transpose")) and control == "table",
         "multiple": _bool(values.get("multiple")) and control == "file",
+        # fixed once the record is created
+        "locked": _bool(values.get("locked")) and control not in ("auto_number", "calculated"),
+        # part of the screen's unique identifier (e.g. Ref ID + Ref Type); always locked too
+        "unique": _bool(values.get("unique")) and control in UNIQUE_CONTROLS,
+        # dates shown under Upcoming activity on the dashboard
+        "upcoming": _bool(values.get("upcoming")) and control in ("date", "datetime"),
         "options": [], "prefix": None, "accept": None, "default": None, "columns": [],
     }
+    if field["unique"]:
+        field["locked"] = True
     if control == "table":
         field["columns"] = values.get("columns") or []
         if not field["columns"]:

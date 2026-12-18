@@ -19,10 +19,9 @@ def test_create_update_delete_are_audited_with_user_and_changes(seeded, client, 
     post(client, url, {"severity": "p1", "status": "resolved", "title": "Card auth failing",
                        "ref_type": "jira", "detected_at": "2026-12-16T09:30"}, page=url,
          content_type="multipart/form-data")
-    post(client, url + "/delete", page="/m/list-incident")
     with app.app_context():
         entries = list(get_db().audit.find({"record_id": rec["_id"]}).sort("at", 1))
-    assert [e["action"] for e in entries] == ["created", "updated", "deleted"]
+    assert [e["action"] for e in entries] == ["created", "updated"]
     assert all(e["username"] == "editor1" and e["number"] == rec["number"] for e in entries)
     assert entries[0]["title"] == "Card auth failing"
     assert entries[1]["changes"] == [{"key": "status", "label": "Status", "old": "Open",
@@ -79,7 +78,8 @@ def test_deleted_record_notification_goes_to_audit_trail(seeded, client, app):
     login(client, *EDITOR)
     _create(client)
     rec = _record(app)
-    post(client, "/s/incident/r/%s/delete" % rec["_id"], page="/m/list-incident")
+    with app.app_context():  # deleted outside the portal (records cannot be deleted in it)
+        get_db().records.update_one({"_id": rec["_id"]}, {"$set": {"deleted": True}})
     viewer = app.test_client()
     login(viewer, "viewer1", "Viewer#2026x")
     resp = viewer.get("/notifications/open/%s" % rec["_id"])

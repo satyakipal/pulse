@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 {% import "partials/modals.html" as ui with context %}
 {% block subtitle %}<p class="subtitle">{% if q %}Results for “{{ q }}”: ticket numbers and reference IDs in every year; other text in the last 6 months.{% else %}Type a record number or any word in the search box above.{% endif %}</p>{% endblock %}
-{% block actions %}{% if results %}{{ ui.column_picker("search", colset) }}{% endif %}{% endblock %}
+{% block actions %}{% if q %}<form method="get" class="inline-form"><input type="hidden" name="q" value="{{ q }}">{{ ui.cancel_toggle(show_cancelled, has_cancelled) }}</form>{% endif %}{% if results %}{{ ui.column_picker("search", colset) }}{% endif %}{% endblock %}
 {% block content %}
 {{ ui.search_notes(q, total, cap, capped, window, id_match, "Use a ledger menu to search older tickets.") }}
 <div class="card table-card">

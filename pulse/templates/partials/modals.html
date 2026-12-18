@@ -59,6 +59,10 @@
 </dialog>
 {%- endmacro %}
 
+{% macro cancel_toggle(show, has) -%}
+{% if has or show %}<label class="check cancel-toggle" title="Cancelled records are hidden unless this is ticked"><input type="checkbox" name="cancelled" value="1" {% if show %}checked{% endif %} onchange="this.form.submit()"><span>Show cancelled</span></label>{% endif %}
+{%- endmacro %}
+
 {% macro pager(page, total, per_page, noun="rows", cap=0) -%}
 {% set over = cap and total > cap %}
 {% set shown = cap if over else total %}

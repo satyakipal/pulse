@@ -28,8 +28,9 @@
     {% for o in f.options %}<option value="{{ o.value }}" {% if filters[f.key] == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
   </select>
   {% endfor %}
+  {{ ui.cancel_toggle(show_cancelled, has_cancelled) }}
   <button class="btn btn-secondary" type="submit">Search</button>
-  {% if q or filters.values()|select|list or period != 'all' %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
+  {% if q or filters.values()|select|list or period != 'all' or show_cancelled %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
   {{ ui.column_picker("list:" ~ screen._id, colset) }}
   <span class="count tnum">Showing {{ cap ~ "+" if capped else total }} {{ screen.record_label }}{{ "" if total == 1 else "s" }}</span>
 </form>
@@ -60,12 +61,6 @@
             <a class="act" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
                data-modal-open="pdf-modal" data-action="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
                data-subject="{{ r.number }}" title="Download PDF report" aria-label="Download PDF report">{{ icon("download") }}</a>
-            {% if can_edit %}
-            <form method="post" action="{{ url_for('main.delete_record', screen_slug=screen.slug, record_id=r._id) }}" data-confirm="Delete {{ r.number }}? It will be hidden from the portal.">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button class="act danger" type="submit" title="Delete" aria-label="Delete">{{ icon("delete") }}</button>
-            </form>
-            {% endif %}
           </div>
         </td>
       </tr>
@@ -81,6 +76,6 @@
   </div>
   {% endif %}
 </div>
-{{ ui.export_modal(url_for('main.export_list', slug=menu.slug), ranges, dict(filters, q=q), screen.name ~ ": every field of each " ~ screen.record_label|lower) }}
+{{ ui.export_modal(url_for('main.export_list', slug=menu.slug), ranges, dict(filters, q=q, cancelled="1" if show_cancelled else ""), screen.name ~ ": every field of each " ~ screen.record_label|lower) }}
 {{ ui.pdf_modal(pdf_tabs) }}
 {% endblock %}

@@ -134,8 +134,9 @@ def test_list_actions_view_delete_and_zip(seeded, client, app):
         plain = get_db().records.find_one({"data.title": "No files here"})
     html = client.get("/m/list-incident").get_data(as_text=True)
     base = "/s/incident/r/%s" % with_files["_id"]
-    for href in (base + "?mode=view", base + "/report.pdf", base + "/delete"):
+    for href in (base + "?mode=view", base + "/report.pdf"):
         assert href in html
+    assert base + "/delete" not in html and 'title="Delete"' not in html
     # Read-only view for an editor who clicks the eye icon.
     view = client.get(base + "?mode=view").get_data(as_text=True)
     assert "Save Incident" not in view
@@ -147,16 +148,13 @@ def test_list_actions_view_delete_and_zip(seeded, client, app):
                                            "%s_Report.pdf" % with_files["number"]])
     assert client.get("/s/incident/r/%s/files.zip" % plain["_id"]).status_code == 404
 
-    resp = post(client, base + "/delete", page="/m/list-incident")
-    assert resp.status_code == 302
-    listing = client.get("/m/list-incident").get_data(as_text=True)
-    assert "Showing 1 Incident<" in listing and "Card auth failing" not in listing
-    assert client.get(base).status_code == 404
+    # records cannot be deleted in the portal
+    assert post(client, base + "/delete", page="/m/list-incident").status_code in (404, 405)
     with app.app_context():
-        assert get_db().records.find_one({"_id": with_files["_id"]})["deleted"] is True
+        assert not get_db().records.find_one({"_id": with_files["_id"]}).get("deleted")
 
 
-def test_viewer_cannot_delete(seeded, client, app):
+def test_nobody_can_delete(seeded, client, app):
     login(client, *EDITOR)
     _create(client)
     with app.app_context():
@@ -165,7 +163,7 @@ def test_viewer_cannot_delete(seeded, client, app):
     login(viewer, "viewer1", "Viewer#2026x")
     url = "/s/incident/r/%s" % rec["_id"]
     assert url + "/delete" not in viewer.get("/m/list-incident").get_data(as_text=True)
-    assert post(viewer, url + "/delete", page="/m/list-incident").status_code == 403
+    assert post(viewer, url + "/delete", page="/m/list-incident").status_code in (403, 404, 405)
 
 
 def test_period_filter(seeded, client, app):

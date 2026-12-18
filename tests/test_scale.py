@@ -130,7 +130,7 @@ def test_exports_one_year_and_background(seeded, client, app):
     assert "List Incident" in html and "Queued" in html and "Available till" in html
     assert jobs.work(app, once=True) == 1
     html = client.get("/exports").get_data(as_text=True)
-    assert "Ready" in html and "Download" in html
+    assert "Completed" in html and "Download" in html
     with app.app_context():
         job = get_db().exports.find_one()
     assert job["ticket_type"] and job["rows"] == 1

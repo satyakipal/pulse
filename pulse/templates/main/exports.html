@@ -15,7 +15,7 @@
         <td class="tnum">{{ j.created_at|gst('%d %b %Y %I:%M %p', false) }}</td>
         <td class="tnum">{{ j.expires_at|gst('%d %b %Y %I:%M %p', false) }}</td>
         <td>
-          {% if j.status == "ready" %}<span class="chip chip-resolved">Ready</span>
+          {% if j.status == "ready" %}<span class="chip chip-resolved">Completed · ready</span>
           {% elif j.status == "running" %}<span class="chip chip-in_progress">Preparing…</span>
           {% elif j.status == "queued" %}<span class="chip">Queued</span>
           {% else %}<span class="chip chip-closed" title="{{ j.error }}">Failed</span><div class="caption muted">{{ j.error }}</div>{% endif %}

@@ -91,15 +91,16 @@
 {% for u in items %}
 {% set href = url_for('main.record', screen_slug=u.screen.slug, record_id=u.rec._id, mode='view') %}
 <a class="ag-row" href="{{ href }}">
+  <span class="ag-sl tnum">{{ loop.index }}</span>
   <span class="ag-date"><b>{{ u.when.strftime('%d') }}</b>{{ u.when.strftime('%b')|upper }}</span>
   <span class="ag-body">
     <span class="ag-title"><i style="background:{{ u.track.color if u.track else '#8a94a8' }}"></i>{{ u.rec.number }} · {{ dash_title(u.screen, u.rec)|truncate(60) }}</span>
-    <span class="ag-sub">{{ u.track.name if u.track else "" }} · <em>{{ u.field }}</em>{% if u.when.hour or u.when.minute %} · {{ u.when.strftime('%H:%M') }}{% endif %} · {{ owner_name(u.rec.owner) }}</span>
+    <span class="ag-sub">{{ u.track.name if u.track else "" }} · <em>{{ u.field }}</em>{% if u.when.hour or u.when.minute %} · {{ u.when.strftime('%I:%M %p') }}{% endif %}{% if u.more %} · +{{ u.more }} more date{{ "" if u.more == 1 else "s" }}{% endif %} · {{ owner_name(u.rec.owner) }}</span>
   </span>
   {% set days = (u.when.date() - today.date()).days %}
   <span class="pill">{{ "Today" if days == 0 else ("Tomorrow" if days == 1 else u.when.strftime('%a')) }}</span>
 </a>
 {% else %}
-<div class="empty-note">Nothing scheduled in the next 7 days.</div>
+<div class="empty-note">Nothing scheduled in the next 7 days. Tick "Track as upcoming activity" on date fields (or the Upcoming box of table date columns) in the screen builder to list them here.</div>
 {% endfor %}
 {%- endmacro %}

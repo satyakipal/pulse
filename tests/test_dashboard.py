@@ -34,7 +34,7 @@ def _build(app):
             {"label": "Responsible Entity", "control": "dropdown", "options": opts("Fednet", "DDA")},
             {"label": "Issue Priority", "control": "dropdown", "options": opts("P1", "P2")},
             {"label": "Status", "control": "dropdown", "options": opts("Created", "Pending", "Closed")},
-            {"label": "Closure Date", "control": "datetime"}])
+            {"label": "Closure Date", "control": "datetime", "upcoming": "1"}])
         sp = screen("SP Onboarding", "Provider", [
             {"label": "Service Provider Name", "control": "text"},
             {"label": "Go Live Date", "control": "date"},

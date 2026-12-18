@@ -18,8 +18,9 @@
   <input class="input" type="date" id="cfrom" name="cfrom" value="{{ f_from }}">
   <label class="caption" for="cto">to</label>
   <input class="input" type="date" id="cto" name="cto" value="{{ f_to }}">
+  {{ ui.cancel_toggle(show_cancelled, has_cancelled) }}
   <button class="btn btn-secondary" type="submit">Apply</button>
-  {% if f_type or f_status or f_from or f_to %}<a class="btn btn-ghost" href="{{ url_for('main.my_records') }}">Clear</a>{% endif %}
+  {% if f_type or f_status or f_from or f_to or show_cancelled %}<a class="btn btn-ghost" href="{{ url_for('main.my_records') }}">Clear</a>{% endif %}
   {{ ui.column_picker("my", colset) }}
   <span class="count tnum">{{ total }} record{{ "" if total == 1 else "s" }}</span>
 </form>
@@ -52,5 +53,5 @@
     <p class="muted">Records you create are yours by default. An editor can change the owner on the record form.</p></div>
   {% endif %}
 </div>
-{{ ui.export_modal(url_for('main.export_my_records'), ranges, {"type": f_type, "status": f_status, "cfrom": f_from, "cto": f_to}, "Records you own") }}
+{{ ui.export_modal(url_for('main.export_my_records'), ranges, {"type": f_type, "status": f_status, "cfrom": f_from, "cto": f_to, "cancelled": "1" if show_cancelled else ""}, "Records you own") }}
 {% endblock %}

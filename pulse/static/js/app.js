@@ -254,7 +254,7 @@
     });
     if (cols) cols.addEventListener("change", function (e) {
       if (e.target.matches("[data-col-req-toggle]")) {
-        e.target.closest("tr").querySelector("[data-col-req]").value = e.target.checked ? "1" : "0";
+        e.target.previousElementSibling.value = e.target.checked ? "1" : "0";
       }
     });
     if (cols && !cols.children.length && colAdd) colAdd.click();

@@ -223,7 +223,8 @@ def field_form(screen_id, field_id=None):
                                               request.form.getlist("col_key"),
                                               request.form.getlist("col_type"),
                                               request.form.getlist("col_options"),
-                                              request.form.getlist("col_required"))
+                                              request.form.getlist("col_required"),
+                                              request.form.getlist("col_upcoming"))
             saved = _screens().save_field(screen, values, field_id, user=current_user.username)
             from ..indexing import status_field, sync_status_groups
 
@@ -231,6 +232,10 @@ def field_form(screen_id, field_id=None):
             sf = status_field(fresh)
             if sf and sf["key"] == saved["key"]:
                 sync_status_groups(get_db(), fresh)  # option labels decide open / closed
+            if saved.get("unique"):
+                from ..records import RecordRepository
+
+                RecordRepository.index_unique(get_db(), fresh)
             flash("Field %s saved." % saved["label"], "success")
             return redirect(url_for("admin.builder", screen_id=screen_id, tab=saved["tab_id"]))
         except SchemaError as exc:

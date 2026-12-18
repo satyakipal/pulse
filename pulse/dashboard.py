@@ -6,7 +6,7 @@ lookup values show up without code changes:
 * status:  the screen's dropdown/radio field called "Status"; each option's label is put in
            a group (open / in progress / pending / closed) by its wording.
 * busy:    the record owner; only active editors are shown.
-* upcoming: every date or datetime field (and date columns of table fields) with a value
+* upcoming: date or datetime fields (and table date columns) ticked "Track as upcoming", with a value
            in the coming days, on records that are not closed.
 * overdue: not closed and a due-like date (expected, planned, go live, due, closure, end,
            next follow up...) already passed.
@@ -138,17 +138,19 @@ def option_label(field: Optional[dict], value) -> str:
 
 
 def date_fields(screen: dict) -> List[dict]:
-    """[{key, label, column(optional), due}] for every date/datetime field and table date column."""
+    """[{key, label, column(optional), due, track}] for every date/datetime field and table date
+    column. track: the admin ticked "Track as upcoming activity" for it."""
     out = []
     for f in ScreenRepository.fields(screen):
         if f["control"] in DATE_CONTROLS:
             out.append({"key": f["key"], "label": f["label"], "column": None,
-                        "due": bool(DUE_RX.search(f["label"]))})
+                        "due": bool(DUE_RX.search(f["label"])), "track": bool(f.get("upcoming"))})
         elif f["control"] == "table":
             for c in f.get("columns", []):
                 if c.get("control") in DATE_CONTROLS:
                     out.append({"key": f["key"], "label": "%s (%s)" % (c["label"], f["label"]),
-                                "column": c["key"], "due": bool(DUE_RX.search(c["label"]))})
+                                "column": c["key"], "due": bool(DUE_RX.search(c["label"])),
+                                "track": bool(c.get("upcoming"))})
     return out
 
 
@@ -420,20 +422,31 @@ def _trend(data: Data, per: Dict, closed: List[int]) -> Dict:
             "max": max(created + closed + [1])}
 
 
-def _upcoming(data: Data, now: datetime, days: int, limit: int = 40) -> List[dict]:
+UPCOMING_LIMIT = 300
+
+
+def _upcoming(data: Data, now: datetime, days: int) -> List[dict]:
+    """One row per open ticket: its next tracked date in the coming <days> (today included),
+    with how many more tracked dates it has in that window."""
     until = now + timedelta(days=days)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     items = []
     for r in data.records:
         if r["group"] == "closed":
             continue
-        screen = data.screen(r)
+        hits = []
         for df in data.date_fields(r):
+            if not df["track"]:
+                continue
             for v in date_values(r, df):
-                if now <= v < until or (v.date() == now.date() and v.hour == 0 and v.minute == 0):
-                    items.append({"when": v, "field": df["label"], "rec": r, "screen": screen,
-                                  "track": data.track_by_id.get(r["track"])})
+                if now <= v < until or (v.date() == today.date() and v.hour == 0 and v.minute == 0):
+                    hits.append((v, df["label"]))
+        if hits:
+            hits.sort(key=lambda h: h[0])
+            items.append({"when": hits[0][0], "field": hits[0][1], "more": len(hits) - 1, "rec": r,
+                          "screen": data.screen(r), "track": data.track_by_id.get(r["track"])})
     items.sort(key=lambda x: x["when"])
-    return items[:limit]
+    return items
 
 
 def _overdue(data: Data, rec: dict, today: datetime) -> Optional[int]:
@@ -623,7 +636,7 @@ def overview(db, user, args) -> Dict:
                     "closed": closed, "closed_d": _delta(closed, closed_prev),
                     "overdue": len(overdue), "overdue_max": max(overdue.values()) if overdue else 0,
                     "due7": len(upcoming), "due_today": sum(1 for u in upcoming if u["when"].date() == today.date())},
-            "heat": heat, "heat_colors": HEAT, "upcoming": upcoming[:20], "today": today, "trend": _trend(data, per, summary["buckets"]),
+            "heat": heat, "heat_colors": HEAT, "upcoming": upcoming[:UPCOMING_LIMIT], "upcoming_total": len(upcoming), "today": today, "trend": _trend(data, per, summary["buckets"]),
             "entities": ent["rows"], "entity_max": ent["max"], "has_entities": bool(ent["screens"]),
             "insights": entity_insights(data, per, ent, datetime.now(timezone.utc)),
             "groups": GROUPS}

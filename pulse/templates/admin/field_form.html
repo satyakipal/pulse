@@ -78,7 +78,7 @@
     <label class="ff-label">Table columns</label>
     <p class="caption">The field label above is the table's name. Each column can use any field type except file upload and record number. For dropdown, radio and multi-select columns, list the options separated by commas. Forms start with one empty row; users add, edit and delete rows.</p>
     <table class="table options-table">
-      <thead><tr><th></th><th>Column name</th><th>Type</th><th>Options (comma separated)</th><th>Mandatory</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Column name</th><th>Type</th><th>Options (comma separated)</th><th>Mandatory</th><th title="Date columns: show on the dashboard's Upcoming activity">Upcoming</th><th></th></tr></thead>
       <tbody data-columns>
         {% for c in values.columns or [] %}
         <tr data-col-row>
@@ -87,6 +87,7 @@
           <td><select class="input input-sm select" name="col_type" aria-label="Column type">{% for k, t in column_types.items() %}<option value="{{ k }}" {% if column_type(c) == k %}selected{% endif %}>{{ t[0] }}</option>{% endfor %}</select></td>
           <td><input class="input input-sm" name="col_options" value="{{ c.options|map(attribute='label')|join(', ') }}" placeholder="Only for option types"></td>
           <td><input type="hidden" name="col_required" value="{{ '1' if c.required else '0' }}" data-col-req><input type="checkbox" {% if c.required %}checked{% endif %} data-col-req-toggle aria-label="Mandatory"></td>
+          <td><input type="hidden" name="col_upcoming" value="{{ '1' if c.upcoming else '0' }}" data-col-req><input type="checkbox" {% if c.upcoming %}checked{% endif %} data-col-req-toggle aria-label="Track as upcoming (date columns)" title="Date columns only"></td>
           <td><button type="button" class="icon-btn danger" data-col-remove title="Delete column" aria-label="Delete column">×</button></td>
         </tr>
         {% endfor %}
@@ -99,6 +100,7 @@
         <td><select class="input input-sm select" name="col_type" aria-label="Column type">{% for k, t in column_types.items() %}<option value="{{ k }}">{{ t[0] }}</option>{% endfor %}</select></td>
         <td><input class="input input-sm" name="col_options" placeholder="Only for option types"></td>
         <td><input type="hidden" name="col_required" value="0" data-col-req><input type="checkbox" data-col-req-toggle aria-label="Mandatory"></td>
+        <td><input type="hidden" name="col_upcoming" value="0" data-col-req><input type="checkbox" data-col-req-toggle aria-label="Track as upcoming (date columns)" title="Date columns only"></td>
         <td><button type="button" class="icon-btn danger" data-col-remove title="Delete column" aria-label="Delete column">×</button></td>
       </tr>
     </template>
@@ -152,6 +154,9 @@
     <label class="check" data-hide-for="file"><input type="checkbox" name="searchable" value="1" {% if values.searchable in (True, '1') %}checked{% endif %}><span>Searchable (dropdowns become list filters)</span></label>
     <label class="check" data-show-for="table"><input type="checkbox" name="transpose" value="1" {% if values.transpose in (True, '1') %}checked{% endif %}><span>Transpose (column names down the left, each entry as a column)</span></label>
     <label class="check" data-show-for="file"><input type="checkbox" name="multiple" value="1" {% if values.multiple in (True, '1') %}checked{% endif %}><span>Allow multiple files</span></label>
+    <label class="check" data-hide-for="auto_number calculated"><input type="checkbox" name="locked" value="1" {% if values.locked in (True, '1') %}checked{% endif %}><span>Lock after creation (cannot be edited once saved)</span></label>
+    <label class="check" data-show-for="text dropdown radio date datetime user"><input type="checkbox" name="unique" value="1" {% if values.unique in (True, '1') %}checked{% endif %}><span>Part of the unique identifier (with the other ticked fields, e.g. Ref ID + Ref Type; also locked)</span></label>
+    <label class="check" data-show-for="date datetime"><input type="checkbox" name="upcoming" value="1" {% if values.upcoming in (True, '1') %}checked{% endif %}><span>Track as upcoming activity on the dashboard</span></label>
     <label class="check" data-hide-for="file auto_number checkbox"><input type="checkbox" name="fit" value="1" {% if values.fit in (True, '1') %}checked{% endif %}><span>Fit data in table space (list shows the full value, rows grow to fit)</span></label>
   </div>
 

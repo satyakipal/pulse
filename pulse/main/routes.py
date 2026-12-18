@@ -219,6 +219,23 @@ def _create_view(item, parent, screen):
                            mode="create", page_title=item["name"])
 
 
+def _show_cancelled() -> bool:
+    return request.args.get("cancelled") == "1"
+
+
+def _cancel_clause(screens, status_filtered=False):
+    """Clause hiding cancelled records unless "Show cancelled" is on (or a status is picked)."""
+    from ..indexing import hide_cancelled
+
+    return None if (_show_cancelled() or status_filtered) else hide_cancelled(screens)
+
+
+def _has_cancelled(screens) -> bool:
+    from ..indexing import cancelled_values
+
+    return any(cancelled_values(sc) for sc in screens)
+
+
 def _list_view(item, parent, screen):
     shown = {f["key"] for f in ScreenRepository(get_db()).list_columns(screen)}
     # Every field can be added to the list; the admin's list columns are shown by default.
@@ -236,8 +253,13 @@ def _list_view(item, parent, screen):
         since, window = utcnow() - timedelta(days=TEXT_WINDOW_DAYS), True
     searching = bool(q or any(filters.values()))
     records = _records()
+    from ..indexing import status_field
+
+    sf = status_field(screen)
+    exclude = _cancel_clause([screen], bool(sf and filters.get(sf["key"])))
     rows, total = records.search(screen, q, filters, page, since=since, until=until,
-                                 page_size=per_page, cap=SEARCH_CAP if searching else None)
+                                 page_size=per_page, cap=SEARCH_CAP if searching else None,
+                                 exclude=exclude)
     window = window and records.mode == "text"
     hint_fields = [f["label"] for f in ScreenRepository.fields(screen)
                    if f.get("searchable") and f["control"] not in OPTION_CONTROLS + ("file", "user", "table")][:2]
@@ -251,6 +273,7 @@ def _list_view(item, parent, screen):
                            search_hint=search_hint, window=window, id_match=records.mode == "id",
                            cap=SEARCH_CAP, capped=searching and total > SEARCH_CAP,
                            page_size=per_page, create_menu=create_menu, ranges=RANGES,
+                           show_cancelled=_show_cancelled(), has_cancelled=_has_cancelled([screen]),
                            can_edit=menu_level(current_user, parent["_id"]) >= EDIT,
                            pdf_tabs=ScreenRepository.tabs(screen), page_title=item["name"])
 
@@ -332,7 +355,8 @@ def export_list(slug):
         return redirect(url_for("main.menu", slug=slug))
     parent = MenuRepository(get_db()).get(item["parent_id"])
     params = {"screen_id": screen["_id"], "q": request.args.get("q", ""),
-              "filters": _list_filters(screen), "since": since, "until": until, "label": label}
+              "filters": _list_filters(screen), "since": since, "until": until, "label": label,
+              "show_cancelled": _show_cancelled()}
     return _export("list", params, "%s · %s" % (item["name"], label),
                    parent["name"] if parent else screen["name"], screen["slug"].replace("-", "_"))
 
@@ -473,15 +497,8 @@ def report_pdf(screen_slug, record_id):
                      download_name="%s_Report.pdf" % doc["number"])
 
 
-@bp.route("/s/<screen_slug>/r/<record_id>/delete", methods=["POST"])
-@role_required(VIEWER)
-def delete_record(screen_slug, record_id):
-    screen, doc = _record_or_404(screen_slug, record_id, need=EDIT)
-    _records().delete(doc, current_user)
-    AuditRepository(get_db()).log(screen, doc, current_user, "deleted")
-    flash("%s %s deleted." % (screen["record_label"], doc["number"]), "success")
-    list_menu = MenuRepository(get_db()).for_screen(screen["_id"], VIEW_LIST)
-    return redirect(url_for("main.menu", slug=list_menu["slug"]) if list_menu else url_for("main.home"))
+# Records are never deleted from the portal: set their Status to Cancelled instead. Lists hide
+# cancelled records unless "Show cancelled" is ticked.
 
 
 @bp.route("/s/<screen_slug>/r/<record_id>/comment", methods=["POST"])
@@ -632,6 +649,8 @@ def _export(kind, params, name, ticket_type, file_base):
 
     if jobs.needs_background(params.get("since"), params.get("until")):
         jobs.queue(get_db(), current_user, kind, params, name, ticket_type)
+        if not jobs.worker_alive(get_db()) and not current_app.config.get("TESTING"):
+            jobs.run_in_background(current_app._get_current_object())
         flash("Your export is being prepared. You'll find it under My exports when it's ready "
               "(you can keep working meanwhile).", "success")
         return redirect(url_for("main.my_exports"))
@@ -651,6 +670,8 @@ def my_exports():
     get_db().exports.update_many({"user_id": current_user.doc["_id"], "status": "ready", "seen": False},
                                  {"$set": {"seen": True}})
     pending = any(j["status"] in ("queued", "running") for j in rows)
+    if pending and not jobs.worker_alive(get_db()) and not current_app.config.get("TESTING"):
+        jobs.run_in_background(current_app._get_current_object())  # picks up anything left queued
     return render_template("main/exports.html", rows=rows, pending=pending,
                            retention=jobs.RETENTION_DAYS, page_title="My exports")
 
@@ -714,7 +735,8 @@ def global_search():
     page, per_page = page_args()
     repo = _records()
     rows, total = repo.global_search(screens, q, page, per_page,
-                                     since=utcnow() - timedelta(days=TEXT_WINDOW_DAYS), cap=SEARCH_CAP)
+                                     since=utcnow() - timedelta(days=TEXT_WINDOW_DAYS), cap=SEARCH_CAP,
+                                     exclude=_cancel_clause(screens))
     if total == 1 and page == 1 and rows[0].get("number", "").lower() == q.lower():
         sc = by_id.get(rows[0]["screen_id"])
         if sc:  # exact record number: open it straight away
@@ -734,7 +756,8 @@ def global_search():
     return render_template("main/search.html", colset=colset, q=q, results=results, total=total, page=page,
                            page_size=per_page, page_title="Search", id_match=repo.mode == "id",
                            window=repo.mode == "text", cap=SEARCH_CAP, capped=total > SEARCH_CAP,
-                           ledgers=_ledger_links(q) if q and not total else [])
+                           ledgers=_ledger_links(q) if q and not total else [],
+                           show_cancelled=_show_cancelled(), has_cancelled=_has_cancelled(screens))
 
 
 # ---------------- My records ----------------
@@ -812,7 +835,8 @@ def my_records():
     rows, total = _records().owned(current_user.username, since, until, statuses,
                                    screen["_id"] if screen else None, page, per_page,
                                    screen_ids=[sc["_id"] for sc in screens],
-                                   cap=SEARCH_CAP if searching else None)
+                                   cap=SEARCH_CAP if searching else None,
+                                   exclude=_cancel_clause(screens, bool(statuses)))
     from ..audit import record_title
 
     results = [{"rec": r, "screen": by_id[r["screen_id"]], "title": record_title(by_id[r["screen_id"]], r),
@@ -825,6 +849,7 @@ def my_records():
                            f_type=request.args.get("type", ""), f_status=request.args.get("status", ""),
                            f_from=request.args.get("cfrom", ""), f_to=request.args.get("cto", ""),
                            ranges=RANGES, page_title="My records", cap=SEARCH_CAP,
+                           show_cancelled=_show_cancelled(), has_cancelled=_has_cancelled(screens),
                            capped=searching and total > SEARCH_CAP)
 
 
@@ -841,7 +866,8 @@ def export_my_records():
     if r_since or r_until:
         since, until = r_since or since, r_until or until
     params = {"since": since, "until": until, "statuses": statuses,
-              "screen_id": screen["_id"] if screen else None, "label": label}
+              "screen_id": screen["_id"] if screen else None, "label": label,
+              "show_cancelled": _show_cancelled() or bool(statuses)}
     return _export("my", params, "My records · %s" % label, "My records", "my_records")
 
 

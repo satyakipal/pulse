@@ -10,7 +10,7 @@ from werkzeug.utils import secure_filename
 
 from .indexing import derived, norm_key
 from .paging import run_page
-from .screens import MULTI_CONTROLS, OPTION_CONTROLS, ScreenRepository
+from .screens import MULTI_CONTROLS, OPTION_CONTROLS, UNIQUE_CONTROLS, ScreenRepository
 from .util import new_id, oid, utcnow
 
 PAGE_SIZE = 25
@@ -290,6 +290,15 @@ class RecordRepository:
         db.records.create_index([("owner", ASCENDING), ("created_at", DESCENDING)], name="owner_created")
         db.counters.create_index([("screen_id", ASCENDING), ("field", ASCENDING),
                                   ("period", ASCENDING)], unique=True, name="uniq_counter")
+        for screen in db.screens.find({"fields.unique": True}, {"fields": 1}):
+            RecordRepository.index_unique(db, screen)
+
+    @staticmethod
+    def index_unique(db, screen: dict) -> None:
+        """Index the unique-identifier fields, so the duplicate check stays fast."""
+        for f in screen.get("fields", []):
+            if f.get("unique"):
+                db.records.create_index([("data." + f["key"], ASCENDING)], name="u_" + f["key"], sparse=True)
 
     def get(self, screen: dict, record_id) -> Optional[dict]:
         _id = oid(record_id)
@@ -361,6 +370,8 @@ class RecordRepository:
             key, control = field["key"], field["control"]
             if control in ("auto_number", "calculated"):
                 continue
+            if record is not None and field.get("locked"):
+                continue  # fixed once the record is created
             if control == "file" and field.get("multiple"):
                 picked = [u for u in (files.getlist(key) if files else []) if u and u.filename]
                 bad = [u.filename for u in picked if field.get("accept") and
@@ -431,7 +442,33 @@ class RecordRepository:
                 errors[key] = "This field is required."
             else:
                 data[key] = value
+        if not errors:
+            self._check_unique(screen, data, record, errors)
         return data, errors, uploads
+
+    def _check_unique(self, screen: dict, data: Dict, record: Optional[dict], errors: Dict) -> None:
+        """The fields flagged "unique" together identify a record: no two records of the screen
+        may share all their values (case and spaces ignored for text)."""
+        fields = unique_fields(screen)
+        if not fields:
+            return
+        current = (record or {}).get("data", {})
+        query: Dict = {"screen_id": screen["_id"], "deleted": {"$ne": True}}
+        for f in fields:
+            v = data.get(f["key"], current.get(f["key"]))
+            if v in (None, "", []):
+                return  # incomplete key: nothing to compare
+            if isinstance(v, str):
+                query["data." + f["key"]] = {"$regex": "^%s$" % re.escape(v.strip()), "$options": "i"}
+            else:
+                query["data." + f["key"]] = v
+        if record is not None:
+            query["_id"] = {"$ne": record["_id"]}
+        clash = self.col.find_one(query, {"number": 1})
+        if clash:
+            names = " + ".join(f["label"] for f in fields)
+            for f in fields:
+                errors[f["key"]] = "This %s is already used by %s." % (names, clash.get("number") or "another record")
 
     # ---- writes ----
     def create(self, screen: dict, data: Dict, uploads: Dict, user, acronym: str = "",
@@ -543,7 +580,7 @@ class RecordRepository:
               until: Optional[datetime] = None, statuses: Optional[List[Dict]] = None,
               screen_id=None, page: int = 1, page_size: Optional[int] = PAGE_SIZE,
               screen_ids: Optional[List] = None, cap: Optional[int] = None,
-              stream: bool = False) -> Tuple[List[dict], int]:
+              stream: bool = False, exclude: Optional[Dict] = None) -> Tuple[List[dict], int]:
         """Records owned by a user, across screens, newest first.
 
         statuses: [{"data.<key>": value}, ...] alternatives (status keys differ by screen).
@@ -562,6 +599,8 @@ class RecordRepository:
             clauses.append({"screen_id": screen_id})
         if screen_ids is not None:
             clauses.append({"screen_id": {"$in": list(screen_ids)}})
+        if exclude:
+            clauses.append(exclude)
         query = {"$and": clauses}
         return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
                         {"history": 0}, stream)
@@ -580,7 +619,7 @@ class RecordRepository:
     # ---- global search ----
     def global_search(self, screens: List[dict], q: str, page: int = 1,
                       page_size: Optional[int] = PAGE_SIZE, since: Optional[datetime] = None,
-                      cap: Optional[int] = None) -> Tuple[List[dict], int]:
+                      cap: Optional[int] = None, exclude: Optional[Dict] = None) -> Tuple[List[dict], int]:
         """Records in any screen whose ticket number or ID field equals or starts with q (every
         year, indexed); otherwise whose text, option label, owner, creator or comment contains
         q, created since `since`. self.mode tells which: "id" or "text"."""
@@ -591,6 +630,8 @@ class RecordRepository:
         idq = self.id_query(q, [sc["_id"] for sc in screens])
         if idq:
             self.mode = "id"
+            if exclude:
+                idq["$and"] = [exclude]
             return run_page(self.col, idq, ("created_at", DESCENDING), page, page_size, cap,
                             {"history": 0})
         self.mode = "text"
@@ -622,6 +663,8 @@ class RecordRepository:
                  "screen_id": {"$in": [sc["_id"] for sc in screens]}}
         if since is not None:
             query["created_at"] = {"$gte": since}
+        if exclude:
+            query["$and"] = [exclude]
         return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
                         {"history": 0})
 
@@ -669,8 +712,9 @@ class RecordRepository:
     def search(self, screen: dict, q: str = "", filters: Optional[Dict[str, str]] = None,
                page: int = 1, since: Optional[datetime] = None,
                until: Optional[datetime] = None, page_size: Optional[int] = PAGE_SIZE,
-               cap: Optional[int] = None, stream: bool = False) -> Tuple[List[dict], int]:
-        """Matching records, newest first. stream=True returns (cursor, count) of every match.
+               cap: Optional[int] = None, stream: bool = False,
+               exclude: Optional[Dict] = None) -> Tuple[List[dict], int]:
+        """Matching records, newest first. exclude: an extra clause, e.g. hide_cancelled(). stream=True returns (cursor, count) of every match.
 
         A q that equals or starts a ticket number / ID value finds those records in every
         year (indexed) and ignores since/until; self.mode is then "id", else "text"."""
@@ -681,6 +725,8 @@ class RecordRepository:
         if idq:
             self.mode = "id"
             clauses = [{"data.%s" % k: v} for k, v in (filters or {}).items() if v]
+            if exclude:
+                clauses.append(exclude)
             if clauses:
                 idq["$and"] = clauses
             return run_page(self.col, idq, ("created_at", DESCENDING), page, page_size, cap,
@@ -718,10 +764,17 @@ class RecordRepository:
         for key, value in (filters or {}).items():
             if value:
                 clauses.append({"data.%s" % key: value})
+        if exclude:
+            clauses.append(exclude)
         if clauses:
             query["$and"] = clauses
         return run_page(self.col, query, ("created_at", DESCENDING), page, page_size, cap,
                         {"history": 0}, stream)
+
+
+def unique_fields(screen: dict) -> List[dict]:
+    """Active fields flagged as part of the screen's unique identifier."""
+    return [f for f in ScreenRepository.fields(screen) if f.get("unique") and f["control"] in UNIQUE_CONTROLS]
 
 
 def file_suffix(field: dict) -> str:
