@@ -97,6 +97,14 @@ def _render(name, upload=None, step="", **ctx):
                            if step else ctx.pop("section", ""), page_title="Bulk upload", **ctx)
 
 
+def _goto():
+    """A same-site path to continue to after saving (from the autosave on leaving a step)."""
+    target = request.form.get("goto", "")
+    if target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return None
+
+
 def _owner_choices():
     users = get_db().users.find({"active": True}, {"username": 1, "display_name": 1})
     return sorted(((u["username"], u.get("display_name") or u["username"]) for u in users),
@@ -135,7 +143,9 @@ def new_upload():
                 return redirect(url_for("tools.upload", upload_id=doc["_id"]))
             except BulkError as exc:
                 flash(str(exc), "error")
-    return _render("tools/step_file.html", None, "file", cats=cats, templates=templates,
+    drafts = list(get_db().bulk_uploads.find({"username": current_user.username,
+                                              "status": {"$in": ["draft", "validated"]}}).sort("updated_at", -1).limit(20))
+    return _render("tools/step_file.html", None, "file", cats=cats, templates=templates, drafts=drafts,
                    picked_template=picked_template, picked_menu=picked_menu, max_rows=bulk.MAX_ROWS)
 
 
@@ -243,6 +253,8 @@ def map_columns(upload_id):
         action = request.form.get("action", "")
         if action == "save_template":
             _template_save(repo, upload)
+        elif _goto():
+            return redirect(_goto())
         elif action == "next":
             problems = bulk.mapping_problems(upload["mapping"], screen, upload["headers"])
             if not problems:
@@ -296,6 +308,8 @@ def lookup_values(upload_id):
         action = request.form.get("action", "")
         if action == "save_template":
             _template_save(repo, upload)
+        elif _goto():
+            return redirect(_goto())
         elif action == "next":
             return redirect(url_for("tools.validate", upload_id=upload_id))
         return redirect(url_for("tools.lookup_values", upload_id=upload_id))

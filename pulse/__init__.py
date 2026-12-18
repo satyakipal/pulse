@@ -130,6 +130,23 @@ def _export_years() -> list:
 
 
 def _register_template_helpers(app: Flask) -> None:
+    versions: Dict[str, str] = {}
+
+    @app.url_defaults
+    def static_version(endpoint, values):
+        """Static files carry ?v=<file time>, so browsers fetch new CSS and JS after an update."""
+        if endpoint != "static" or "filename" not in values or "v" in values:
+            return
+        name = values["filename"]
+        if name not in versions:
+            import os
+
+            try:
+                versions[name] = str(int(os.path.getmtime(os.path.join(app.static_folder, name))))
+            except OSError:
+                versions[name] = __version__
+        values["v"] = versions[name]
+
     @app.context_processor
     def inject():
         nav_tree, nav_counts = [], {}

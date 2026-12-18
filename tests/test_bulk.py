@@ -274,3 +274,151 @@ def test_unique_fields_checked(seeded, client, app):
         rows2["rows"][0]["v"][1] = "Jira"
         res = bulk.validate(get_db(), screen, rows2, up["mapping"])
         assert res["fails"] and res["fails"][0]["problems"][0]["check"] == "unique"
+
+
+# ---------------------------------------------------------------- round 2 feedback
+def _wide_file(tmp_path):
+    """Header and data in A..D with an empty column B-gap, formatting out to XFD (16,384)."""
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Ticket Ref", None, "Issue", "Logged On"])
+    ws.append(["SD-1", None, "Card auth failing", "14/11/2026"])
+    ws.append([None, None, None, None])          # empty row in the middle
+    ws.append(["SD-2", "   ", "OTP not received", "15/11/2026"])
+    ws.cell(row=1, column=16384).font = Font(bold=True)   # styled far-right cell
+    ws.cell(row=2, column=200).value = "  "              # whitespace only
+    ws.cell(row=1, column=6).value = "Unused heading"     # heading with no data
+    path = tmp_path / "wide.xlsx"
+    wb.save(str(path))
+    return str(path)
+
+
+def test_only_columns_and_rows_with_data_are_read(tmp_path):
+    parsed = bulk.read_workbook(_wide_file(tmp_path))
+    assert parsed["headers"] == ["Ticket Ref", "Issue", "Logged On"]
+    assert [r["n"] for r in parsed["rows"]] == [2, 4]
+    assert parsed["rows"][1]["v"] == ["SD-2", "OTP not received", "15/11/2026"]
+    assert parsed["dropped"] >= 3
+
+
+def test_column_with_data_but_no_heading_is_kept(tmp_path):
+    path = tmp_path / "noname.xlsx"
+    path.write_bytes(_xlsx([["a", "x", "y"]], head=["Ref", None, "Last"]).getvalue())
+    assert bulk.read_workbook(str(path))["headers"] == ["Ref", "Column B", "Last"]
+
+
+def test_wide_file_upload_lists_only_used_columns(seeded, client, app, tmp_path):
+    _allow(app)
+    login(client, *EDITOR)
+    with open(_wide_file(tmp_path), "rb") as fh:
+        data = {"menu": _menu_id(app), "file": (io.BytesIO(fh.read()), "wide.xlsx")}
+    resp = post(client, "/tools/bulk/new", data, page="/tools/bulk/new", content_type="multipart/form-data")
+    uid = resp.headers["Location"].split("/")[-1]
+    html = client.get("/tools/bulk/" + uid).get_data(as_text=True)
+    assert "3 columns with data" in html and "empty columns ignored" in html
+    html = client.get("/tools/bulk/%s/map" % uid).get_data(as_text=True)
+    assert html.count("data-map-row=") == 3 and "</span> of 3 columns mapped" in html
+
+
+def test_mapped_row_shows_mapped_and_green_arrow(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:2])
+    _map(client, uid, action="save")
+    html = client.get("/tools/bulk/%s/map" % uid).get_data(as_text=True)
+    row0 = html[html.index('data-map-row="0"'):html.index('data-map-row="1"')]
+    assert 'class="bu-arrow on"' in row0 and ">Mapped<" in row0 and "chip-resolved" in row0
+    row7 = html[html.index('data-map-row="7"'):]
+    assert 'class="bu-arrow "' in row7 and ">Skipped<" in row7
+    # the picker itself carries map_<i>, so a field picked without the script still maps
+    assert 'name="map_7" data-add-field' in html
+
+
+def test_one_column_fills_several_fields(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:1])
+    page = "/tools/bulk/%s/map" % uid
+    data = {"map_0": "ref_no", "map_1": "ref_type", "map_2": "severity", "map_3": "status",
+            "map_5": "detected_at", "primary": "0", "date_column": "5", "date_format": "dmy",
+            "action": "save"}
+    token_page = client.get(page).get_data(as_text=True)
+    from .conftest import csrf_from
+
+    payload = [("csrf_token", csrf_from(token_page))] + list(data.items()) + \
+              [("map_4", "title"), ("map_4", "affected_service"), ("map_4", "impact_summary"), ("map_4", "")]
+    from werkzeug.datastructures import MultiDict
+
+    client.post(page, data=MultiDict(payload))
+    with app.app_context():
+        up = get_db().bulk_uploads.find_one()
+        assert bulk.columns_of(up["mapping"])["Issue"] == ["title", "affected_service", "impact_summary"]
+    html = client.get(page).get_data(as_text=True)
+    row4 = html[html.index('data-map-row="4"'):html.index('data-map-row="5"')]
+    assert row4.count('class="map-chip"') == 3
+
+
+def test_mapping_kept_when_moving_between_steps(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:2])
+    # leaving the mapping step through a link saves first, then continues to the link
+    resp = _map(client, uid, {"goto": "/tools/bulk/" + uid}, action="save")
+    assert resp.headers["Location"].endswith("/tools/bulk/" + uid)
+    # back on step 1, Next keeps the mapping; so does the sidebar's Initiate upload
+    post(client, "/tools/bulk/" + uid, {"action": "next"}, page="/tools/bulk/" + uid)
+    html = client.get("/tools/bulk/%s/map" % uid).get_data(as_text=True)
+    assert html.count('class="map-chip"') == 7
+    html = client.get("/tools/bulk/new").get_data(as_text=True)
+    assert "Continue where you left off" in html and "/tools/bulk/%s/map" % uid in html
+    # lookup values are kept too, also when leaving the step through a link
+    page = "/tools/bulk/%s/values" % uid
+    html = client.get(page).get_data(as_text=True)
+    fields = re.findall(r'name="lkf__(\d+)" value="([^"]+)"><input type="hidden" name="lkr__\d+" value="([^"]*)"', html)
+    data = {"action": "save", "goto": "/tools/bulk/%s/map" % uid}
+    for n, key, low in fields:
+        data.update({"lkf__" + n: key, "lkr__" + n: low,
+                     "lkv__" + n: {"wip": "in_progress", "high": "p1", "low": "p2"}.get(low, "")})
+    resp = post(client, page, data, page=page)
+    assert resp.headers["Location"].endswith("/map")
+    html = client.get(page).get_data(as_text=True)
+    assert "needs a value" not in html and "mapped by you" in html
+    # a new file with the same columns keeps the mapping and the values
+    post(client, "/tools/bulk/" + uid, {"file": (_xlsx(ROWS[:3]), "v2.xlsx")}, page="/tools/bulk/" + uid,
+         content_type="multipart/form-data")
+    with app.app_context():
+        up = get_db().bulk_uploads.find_one()
+        assert up["filename"] == "v2.xlsx" and len(up["mapping"]["columns"]) == 7 and up["mapping"]["lookups"]
+
+
+def test_goto_must_stay_on_site(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    uid = _start(client, app, ROWS[:1])
+    resp = _map(client, uid, {"goto": "//evil.example/x"}, action="save")
+    assert resp.headers["Location"].endswith("/map")
+
+
+def test_static_files_are_versioned(client):
+    html = client.get("/login").get_data(as_text=True)
+    assert re.search(r'/static/css/theme\.css\?v=\d+', html)
+
+
+def test_import_numbers_follow_ticket_months(seeded, client, app):
+    _allow(app)
+    login(client, *EDITOR)
+    rows = [["SD-%d" % i, "Jira", "High", "Open", "Ticket %d" % i, "%02d/%02d/2026" % (i, 10 + i % 3), "", ""]
+            for i in range(1, 10)]
+    uid = _start(client, app, rows)
+    _map(client, uid, {"fixed_severity": "p1"})
+    with app.app_context():
+        get_db().bulk_uploads.update_one({}, {"$set": {"mapping.lookups": {"severity": [["high", "p1"]]}}})
+    post(client, "/tools/bulk/%s/validate" % uid, {"action": "validate"}, page="/my")
+    assert "Import 9/9 tickets" in client.get("/tools/bulk/%s/validate" % uid).get_data(as_text=True)
+    post(client, "/tools/bulk/%s/import" % uid, {}, page="/my")
+    with app.app_context():
+        nums = sorted(r["number"] for r in get_db().records.find({"bulk_id": {"$exists": True}}))
+        assert [n[:5] for n in nums].count("10-26") == 3 and [n[:5] for n in nums].count("11-26") == 3
+        assert {n.split("-")[-1] for n in nums if n.startswith("12-26")} == {"001", "002", "003"}

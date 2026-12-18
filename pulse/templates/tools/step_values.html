@@ -1,7 +1,7 @@
 {% extends "tools/_base.html" %}
 {% block content %}
 <p class="bu-note">Dropdown fields only accept their listed options. Each distinct value found in the file is matched to an option by name; map the rest yourself. Values you map are saved with the template.</p>
-<form method="post" id="values-form">
+<form method="post" id="values-form" data-autosave>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% set n = namespace(i=0) %}
   <div class="bu-grid2">

@@ -778,3 +778,7 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .bu-compact th { white-space: normal; }
 .bu-compact td.wrap { min-width: 140px; max-width: 220px; word-break: break-all; }
 .bu-compact th:first-child, .bu-compact td:first-child { padding-left: 12px; }
+.bu-arrow { color: var(--color-ink-mute); text-align: center; font-size: 16px; }
+.bu-arrow.on { color: var(--chip-green-fg); font-weight: 700; }
+.bu-drafts td { vertical-align: middle; }
+.bu-or-new { font-size: 16px; font-weight: 500; margin: var(--space-xl) 0 var(--space-md); }

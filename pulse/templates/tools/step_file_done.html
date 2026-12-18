@@ -21,7 +21,7 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <span class="bu-drop-icon" aria-hidden="true">📄</span>
       <b class="mono">{{ upload.filename }}</b>
-      <span class="caption muted">sheet “{{ upload.sheet }}” · {{ "{:,}".format(upload.row_count) }} rows · {{ headers|length }} columns</span>
+      <span class="caption muted">sheet “{{ upload.sheet }}” · {{ "{:,}".format(upload.row_count) }} rows · {{ headers|length }} columns with data{% if upload.dropped_columns %} · {{ "{:,}".format(upload.dropped_columns) }} empty column{{ "" if upload.dropped_columns == 1 else "s" }} ignored{% endif %}</span>
       <span class="bu-replace"><input type="file" name="file" accept=".xlsx,.xlsm" aria-label="Choose another file"><button class="btn btn-outline btn-sm" type="submit">Use this file instead</button></span>
     </form>
     {% if upload.sheets|length > 1 %}

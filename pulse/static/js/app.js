@@ -895,6 +895,11 @@ var pulsePlace = (function () {
     }
     var none = row.querySelector("[data-map-none]");
     if (none) none.hidden = chips.length > 0;
+    var arrow = row.querySelector("[data-map-arrow]");
+    if (arrow) arrow.classList.toggle("on", chips.length > 0);
+    var count = document.querySelector("[data-map-count]");
+    if (count) count.textContent = Array.prototype.filter.call(table.querySelectorAll("[data-map-row]"),
+      function (r) { return r.querySelector(".map-chip"); }).length;
   }
   table.addEventListener("change", function (e) {
     var sel = e.target.closest("select[data-add-field]");
@@ -923,4 +928,31 @@ var pulsePlace = (function () {
     refresh(row);
   });
   table.querySelectorAll("[data-map-row]").forEach(refresh);
+})();
+
+/* Bulk upload steps: unsaved mapping work is saved before following any link (step pills,
+   Back, the side bar), so moving between steps never loses it. */
+(function () {
+  "use strict";
+  var form = document.querySelector("form[data-autosave]");
+  if (!form) return;
+  var dirty = false;
+  form.addEventListener("change", function () { dirty = true; });
+  form.addEventListener("input", function () { dirty = true; });
+  form.addEventListener("click", function (e) { if (e.target.closest(".chip-x")) dirty = true; });
+  form.addEventListener("submit", function () { dirty = false; });
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a[href]");
+    if (!dirty || !a || a.target || a.hasAttribute("download") || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var url = new URL(a.href, window.location.href);
+    if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+    e.preventDefault();
+    [["action", "save"], ["goto", url.pathname + url.search]].forEach(function (kv) {
+      var input = document.createElement("input");
+      input.type = "hidden"; input.name = kv[0]; input.value = kv[1];
+      form.appendChild(input);
+    });
+    dirty = false;
+    form.submit();
+  });
 })();

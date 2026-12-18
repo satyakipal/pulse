@@ -1,12 +1,12 @@
 {% extends "tools/_base.html" %}
 {% block content %}
-<form method="post" id="map-form">
+<form method="post" id="map-form" data-autosave>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="card table-card">
     <div class="bu-head">
       <div><h2>Map Excel columns to {{ ctx.parent.name }} fields</h2>
       <p class="muted">Left: columns found in the file. Right: the Pulse fields each one fills. One column can fill several fields. Pick one column as the primary field (a text field) used to find duplicates.</p></div>
-      <span class="bu-badge">{{ auto }} of {{ headers|length }} columns mapped</span>
+      <span class="bu-badge"><span data-map-count>{{ auto }}</span> of {{ headers|length }} columns mapped</span>
     </div>
     <div class="table-wrap">
     <table class="table bu-table bu-map" data-bulk-map>
@@ -17,19 +17,19 @@
         {% set keys = cols.get(h, []) %}
         <tr data-map-row="{{ i }}">
           <td><b>{{ h }}</b><div class="mono caption muted bu-sample">{{ samples[h][:60] or "(empty)" }}</div></td>
-          <td class="muted" aria-hidden="true">→</td>
+          <td class="bu-arrow {% if keys %}on{% endif %}" data-map-arrow aria-hidden="true">→</td>
           <td class="wrap bu-chips-cell">
             <span data-chips>
             {% for k in keys %}{% set f = fmap[k] %}<span class="map-chip" data-text="{{ '1' if f.control == 'text' and f.data_type == 'string' else '0' }}"><span>{{ f.label }}</span> <span class="caption">{{ f.control }}</span><input type="hidden" name="map_{{ i }}" value="{{ k }}"><button type="button" class="chip-x" aria-label="Remove {{ f.label }}">×</button></span>{% endfor %}
             </span>
             <span class="caption muted" data-map-none {% if keys %}hidden{% endif %}>— not imported —</span>
-            <select class="input select input-sm bu-add" data-add-field aria-label="Add a field for {{ h }}">
+            <select class="input select input-sm bu-add" name="map_{{ i }}" data-add-field aria-label="Add a field for {{ h }}">
               <option value="">+ add field</option>
               {% for f in fields %}<option value="{{ f.key }}" data-label="{{ f.label }}" data-type="{{ f.control }}" data-text="{{ '1' if f.control == 'text' and f.data_type == 'string' else '0' }}">{{ f.label }}{% if f.required %} *{% endif %} ({{ f.control }}){% if source.get(f.key) and source[f.key] != h %} · in “{{ source[f.key] }}”{% endif %}</option>{% endfor %}
             </select>
           </td>
           <td class="center"><input type="radio" name="primary" value="{{ i }}" aria-label="Primary: {{ h }}" {% if primary_col == h %}checked{% endif %}></td>
-          <td><span class="chip" data-map-state>{{ "Mapped" if keys else "Skipped" }}</span></td>
+          <td><span class="chip {{ 'chip-resolved' if keys else 'chip-in_progress' }}" data-map-state>{{ "Mapped" if keys else "Skipped" }}</span></td>
         </tr>
       {% endfor %}
       </tbody>

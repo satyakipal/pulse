@@ -1,5 +1,31 @@
 {% extends "tools/_base.html" %}
 {% block content %}
+{% if drafts %}
+<div class="card table-card bu-drafts">
+  <h2>Continue where you left off</h2>
+  <p class="muted">Your uploads that aren't imported yet. Their file and mapping are kept until you import or discard them.</p>
+  <div class="table-wrap">
+  <table class="table bu-table bu-compact">
+    <thead><tr><th>File</th><th>Ticket category</th><th>Rows</th><th>Last changed ({{ tz_label() }})</th><th>Step</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for d in drafts %}
+      <tr><td class="mono wrap">{{ d.filename }}</td><td>{{ d.category }}</td><td class="tnum">{{ "{:,}".format(d.row_count or 0) }}</td>
+        <td class="tnum">{{ d.updated_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td>{% if d.status == "validated" %}<span class="chip chip-open">Validated</span>{% else %}<span class="chip">Mapping</span>{% endif %}</td>
+        <td class="right"><div class="actions">
+          <a class="btn btn-primary btn-sm" href="{{ url_for('tools.validate' if d.status == 'validated' else 'tools.map_columns', upload_id=d._id) }}">Continue</a>
+          <form method="post" action="{{ url_for('tools.discard', upload_id=d._id) }}" data-confirm="Discard this upload? Nothing has been saved yet.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-outline btn-sm btn-danger-outline" type="submit">Discard</button>
+          </form>
+        </div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<h2 class="bu-or-new">Or start a new upload</h2>
+{% endif %}
 <form method="post" enctype="multipart/form-data" class="bu-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="bu-grid2">

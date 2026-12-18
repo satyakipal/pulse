@@ -76,12 +76,19 @@ def _cell(value):
     return value
 
 
+def _blank(value) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def read_workbook(path: str, sheet: str = "") -> Dict:
     """{sheets, sheet, headers, rows} where rows are [{"n": excel row, "v": [cells]}].
 
-    The first non-empty row holds the column names. Empty rows are left out. More than
-    MAX_ROWS data rows is refused."""
+    The first non-empty row holds the column names. Only columns that hold data in at
+    least one row are kept, and empty rows are left out, so a sheet formatted across all
+    16,384 columns still reads as the columns actually used. More than MAX_ROWS data
+    rows is refused."""
     from openpyxl import load_workbook
+    from openpyxl.utils import get_column_letter
 
     try:
         wb = load_workbook(path, read_only=True, data_only=True)
@@ -89,39 +96,46 @@ def read_workbook(path: str, sheet: str = "") -> Dict:
         raise BulkError("This isn't an Excel workbook Pulse can read. Save it as .xlsx and try again.")
     try:
         ws = wb[sheet] if sheet and sheet in wb.sheetnames else wb.worksheets[0]
-        headers: List[str] = []
-        rows: List[Dict] = []
+        head_row, head = 0, []
         for n, values in enumerate(ws.iter_rows(values_only=True), start=1):
-            cells = [_cell(v) for v in values]
-            if not any(c not in (None, "") for c in cells):
+            used = [i for i, v in enumerate(values) if not _blank(v)]
+            if used:
+                head_row, head = n, list(values[:used[-1] + 1])
+                break
+        if not head_row:
+            raise BulkError("The sheet is empty. The first row must hold the column names.")
+        width = len(head)
+        raw_rows: List[Dict] = []
+        filled = [False] * width
+        for n, values in enumerate(ws.iter_rows(min_row=head_row + 1, max_col=width, values_only=True),
+                                   start=head_row + 1):
+            cells = [_cell(v) for v in values[:width]]
+            marks = [not _blank(c) for c in cells]
+            if not any(marks):
                 continue
-            if not headers:
-                seen: Dict[str, int] = {}
-                for i, c in enumerate(cells):
-                    name = plain(c) or "Column %d" % (i + 1)
-                    seen[name] = seen.get(name, 0) + 1
-                    headers.append(name if seen[name] == 1 else "%s (%d)" % (name, seen[name]))
-                while headers and headers[-1].startswith("Column ") and all(
-                        r["v"][len(headers) - 1] in (None, "") for r in rows):
-                    headers.pop()
-                continue
-            if len(rows) >= MAX_ROWS:
+            if len(raw_rows) >= MAX_ROWS:
                 raise BulkError("The sheet has more than %s rows. Split it into files of at most %s rows."
                                 % ("{:,}".format(MAX_ROWS), "{:,}".format(MAX_ROWS)))
-            rows.append({"n": n, "v": (cells + [None] * len(headers))[:len(headers)]})
+            for i, m in enumerate(marks):
+                if m:
+                    filled[i] = True
+            raw_rows.append({"n": n, "v": cells + [None] * (width - len(cells))})
         names = list(wb.sheetnames)
         current = ws.title
     finally:
         wb.close()
-    while headers and headers[-1].startswith("Column ") and all(r["v"][len(headers) - 1] in (None, "") for r in rows):
-        headers.pop()
-        for r in rows:
-            r["v"] = r["v"][:len(headers)]
-    if not headers:
-        raise BulkError("The sheet is empty. The first row must hold the column names.")
-    if not rows:
+    if not raw_rows:
         raise BulkError("The sheet has column names but no rows to upload.")
-    return {"sheets": names, "sheet": current, "headers": headers, "rows": rows}
+    keep = [i for i in range(width) if filled[i]]
+    headers: List[str] = []
+    seen: Dict[str, int] = {}
+    for i in keep:
+        name = plain(_cell(head[i])) or "Column %s" % get_column_letter(i + 1)
+        seen[name] = seen.get(name, 0) + 1
+        headers.append(name if seen[name] == 1 else "%s (%d)" % (name, seen[name]))
+    rows = [{"n": r["n"], "v": [r["v"][i] for i in keep]} for r in raw_rows]
+    return {"sheets": names, "sheet": current, "headers": headers, "rows": rows,
+            "dropped": width - len(keep)}
 
 
 # ---------------------------------------------------------------- fields and mapping
@@ -673,6 +687,7 @@ class BulkRepository:
             sig = hashlib.sha1(fh.read()).hexdigest()
         changes = {"filename": filename, "sheets": parsed["sheets"], "sheet": parsed["sheet"],
                    "headers": parsed["headers"], "row_count": len(parsed["rows"]), "file_sig": sig,
+                   "dropped_columns": parsed.get("dropped", 0),
                    "mapping": mapping, "validated_hash": None, "updated_at": utcnow()}
         self.db.bulk_uploads.update_one({"_id": upload["_id"]}, {"$set": changes})
         upload.update(changes)
