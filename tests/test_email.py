@@ -21,11 +21,17 @@ class FakeSMTP:
     def __exit__(self, *a):
         return False
 
-    def starttls(self, context=None):
+    def ehlo(self):
         pass
 
+    def has_extn(self, name):
+        return False
+
+    def starttls(self, context=None):
+        raise AssertionError("no STARTTLS when the server does not offer it")
+
     def login(self, u, p):
-        pass
+        raise AssertionError("no login without a username")
 
     def send_message(self, msg, to_addrs=None):
         FakeSMTP.sent.append((msg, to_addrs))

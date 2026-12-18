@@ -31,7 +31,7 @@ DEFAULTS: Dict[str, Any] = {
     "storage": {"upload_path": "./storage/uploads", "export_path": "",
                 "max_upload_mb": 25},
     # Outgoing mail (Email ticket). host empty = emailing is switched off.
-    "mail": {"host": "", "port": 587, "starttls": True, "ssl": False, "username": "", "password": "",
+    "mail": {"host": "", "port": 25, "starttls": True, "ssl": False, "username": "", "password": "",
              "from_address": "", "from_name": "Pulse", "base_url": "", "timeout_seconds": 20},
     "bootstrap_admin": {"username": None, "password": None, "display_name": "Super Admin"},
     "logging": {"level": "INFO"},

@@ -125,7 +125,9 @@ def send(cfg: dict, to: List[str], cc: List[str], subject: str, html: str, text:
             server = smtplib.SMTP(mail["host"], int(mail.get("port") or 587), timeout=timeout)
         with server:
             if not mail.get("ssl") and mail.get("starttls", True):
-                server.starttls(context=ssl.create_default_context())
+                server.ehlo()
+                if server.has_extn("starttls"):  # open relays often have no TLS: then send plain
+                    server.starttls(context=ssl.create_default_context())
             if mail.get("username"):
                 server.login(mail["username"], mail.get("password") or "")
             server.send_message(msg, to_addrs=list(dict.fromkeys(to + cc)))
