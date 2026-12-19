@@ -84,7 +84,7 @@
         <div class="rb-cols-grid">
         {% for h in t.head %}{% set j = loop.index0 %}
           <div class="rb-col">
-            <span class="caption muted">Column {{ loop.index }}</span>
+            <span class="rb-col-top"><span class="caption muted">Column {{ loop.index }}</span>{% if t['keys'] and t.head|length > 1 %}<button class="rb-mv" type="submit" name="action" value="delcol:{{ tname }}:{{ j }}" aria-label="Remove column {{ loop.index }}" title="Remove this column" data-confirm-click="Remove the column “{{ h.value }}” from this table?">✕</button>{% endif %}</span>
             {{ cellinput("t_%s_h%d"|format(tname, j), h, "rb-hin", "Column %d name"|format(loop.index)) }}
             {% if t['keys'] and col_choices %}<select class="input select rb-colkey" name="t_{{ tname }}_k{{ j }}" aria-label="Column {{ loop.index }} field">
               {% for k, l in col_choices %}<option value="{{ k }}" {% if t['keys'][j] == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
@@ -92,6 +92,14 @@
             </select>{% endif %}
           </div>
         {% endfor %}
+        {% if t['keys'] and col_choices %}
+          <div class="rb-col rb-col-new">
+            <span class="caption muted">New column</span>
+            <select class="input select rb-colkey" name="t_{{ tname }}_newcol" aria-label="Field for the new column">
+              {% for k, l in col_choices %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+            <button class="btn btn-outline btn-sm" type="submit" name="action" value="addcol:{{ tname }}">+ Add column</button>
+          </div>
+        {% endif %}
         </div>
       </div>
       {% set ks = t['keys'] or [] %}

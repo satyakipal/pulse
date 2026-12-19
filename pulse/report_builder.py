@@ -519,8 +519,11 @@ def column_label(screen: Optional[dict], key: str) -> str:
              "owner": "Owner", "closed": "Closed", "duration": "Duration (min)", "counted": "Counted as"}
     if key in fixed:
         return fixed[key]
-    f = _field(screen, key)
+    f = _field(screen, key[len(FIELD):] if key.startswith(FIELD) else key)
     return f["label"] if f else key
+
+
+FIELD = "field:"   # a screen field whose key is also a built-in column (title, status...)
 
 
 def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
@@ -528,21 +531,23 @@ def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
     from .records import display_value, user_directory
 
     d = r.get("data", {})
-    if key == "title":
+    if key.startswith(FIELD):
+        key = key[len(FIELD):]
+    elif key == "title":
         title = record_title(ts.screen, r)
         return ("%s · %s" % (r.get("number", ""), title)).strip(" ·") if title else r.get("number", "")
-    if key == "number":
+    elif key == "number":
         return r.get("number", "")
-    if key == "created":
+    elif key == "created":
         return timefmt.fmt(r.get("created_at"), "%d %b %Y", with_label=False)
-    if key == "closed":
+    elif key == "closed":
         return timefmt.fmt(r.get("closed_at"), "%d %b %Y", with_label=False)
-    if key == "status":
+    elif key == "status":
         return _labels(ts.sf).get(d.get(ts.sf["key"]), "") if ts.sf else ""
-    if key == "duration":
+    elif key == "duration":
         m = duration_min(ts, r)
         return "" if m is None else str(m)
-    if key == "owner":
+    elif key == "owner":
         u = r.get("owner") or r.get("created_by") or ""
         return (user_directory().get(u) or {}).get("name", u)
     f = _field(ts.screen, key)
@@ -1690,27 +1695,103 @@ def gaps(report: dict) -> List[str]:
 
 
 # ------------------------------------------------------------------ column mapping and recalculation
+BUILTIN_COLUMNS = [("title", "Ticket no. · title"), ("number", "Ticket number"), ("created", "Date created"),
+                   ("closed", "Date closed"), ("status", "Status"), ("owner", "Owner")]
+
+
 def column_choices(db, section_doc: Dict) -> List[Tuple[str, str]]:
-    """What a ticket table column can show: ticket number, title, dates, status, owner and any
-    field of the screen (plus duration for incidents, "counted as" for ticket lists)."""
+    """Everything a ticket table column can show, A to Z: every field of the section's screen
+    (except files and tables) plus ticket number, created / closed dates, owner, status, and
+    duration for incidents or "counted as" for ticket lists."""
     if section_doc["type"] in NO_TICKETS:
         return []
     ts = TicketSet(db, unfiltered(section_doc["config"]))
-    keys = ["title", "number", "created", "closed", "status", "owner"]
+    out = list(BUILTIN_COLUMNS)
     if section_doc["type"] == "incidents":
-        keys.append("duration")
+        out.append(("duration", "Duration (min)"))
     elif section_doc["config"].get("kpis"):
-        keys.append("counted")
-    out = [(k, column_label(ts.screen, k)) for k in keys]
-    out += [(f["key"], f["label"]) for f in column_fields(ts.screen) if f["key"] not in keys]
+        out.append(("counted", "Counted as (KPI card)"))
+    taken = {k for k, _ in out}
+    labels = {l.lower() for _, l in out}
+    for f in ScreenRepository.fields(ts.screen) if ts.screen else []:
+        if f["control"] in ("file", "table"):
+            continue
+        if f["key"] in taken:
+            if f["label"].lower() in labels:      # e.g. the Status field = the Status column
+                continue
+            out.append((FIELD + f["key"], f["label"]))
+        else:
+            out.append((f["key"], f["label"]))
+    return sorted(out, key=lambda kv: kv[1].lower())
+
+
+def _column_values(db, section_doc: Dict, t: Dict, key: str, p: Dict) -> List[str]:
+    from .util import oid
+
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
+    recs = {str(r["_id"]): r for r in db.records.find(
+        {"_id": {"$in": [oid(x["record_id"]) for x in t["rows"] if x.get("record_id")]}})}
+    tags: Dict = {}
+    if key == "counted":
+        for k_ in [k for k in section_doc["config"].get("kpis") or [] if k in LIST_SETS]:
+            q = ts.kpi_query(k_, p["start"], p["end"])
+            for r in (db.records.find(q, {"_id": 1}) if q is not None else []):
+                tags.setdefault(str(r["_id"]), []).append(SET_LABELS[k_])
+    out = []
+    for row in t["rows"]:
+        rec = recs.get(row.get("record_id") or "")
+        if key == "counted":
+            out.append(" · ".join(tags.get(row.get("record_id") or "", [])))
+        else:
+            out.append(_cell_for(ts, rec, key) if rec else "")
     return out
+
+
+def _sync_columns(section_doc: Dict, keys: List[str]) -> None:
+    cfg = section_doc["config"]
+    if section_doc["type"] == "incidents":
+        cfg["columns"] = list(keys)
+    else:
+        cfg["columns"] = [k for k in keys if k != "counted"]
+        cfg["counted_col"] = "counted" in keys
+
+
+def _list_table(section_doc: Dict, name: str) -> Dict:
+    t = ((section_doc.get("content") or {}).get("tables") or {}).get(name)
+    if not t or table_kind(name, t) != "list" or not t.get("keys"):
+        raise BuilderError("That table has no columns to change.")
+    return t
+
+
+def add_column(db, section_doc: Dict, name: str, key: str, p: Dict) -> None:
+    t = _list_table(section_doc, name)
+    allowed = dict(column_choices(db, section_doc))
+    if key not in allowed:
+        raise BuilderError("Pick the field the new column shows.")
+    if len(t["keys"]) >= 14:
+        raise BuilderError("A table can have up to 14 columns.")
+    for row, v in zip(t["rows"], _column_values(db, section_doc, t, key, p)):
+        row["cells"].append(_cell(v))
+    t["keys"].append(key)
+    t["head"].append(_cell(allowed[key]))
+    _sync_columns(section_doc, t["keys"])
+
+
+def remove_column(section_doc: Dict, name: str, j: int) -> None:
+    t = _list_table(section_doc, name)
+    if len(t["keys"]) <= 1 or not 0 <= j < len(t["keys"]):
+        raise BuilderError("A table needs at least one column.")
+    for row in t["rows"]:
+        if j < len(row["cells"]):
+            row["cells"].pop(j)
+    t["keys"].pop(j)
+    t["head"].pop(j)
+    _sync_columns(section_doc, t["keys"])
 
 
 def remap_columns(db, section_doc: Dict, form, p: Dict) -> int:
     """Columns whose field was changed in the dropdown are refilled from that field (rows from
     tickets; rows added by hand get an empty cell). Returns how many columns changed."""
-    from .util import oid
-
     tables = (section_doc.get("content") or {}).get("tables") or {}
     allowed = dict(column_choices(db, section_doc))
     changed = 0
@@ -1718,40 +1799,17 @@ def remap_columns(db, section_doc: Dict, form, p: Dict) -> int:
         keys = t.get("keys")
         if not keys or table_kind(name, t) != "list":
             continue
-        todo = {}
         for j in range(len(keys)):
             k = form.get("t_%s_k%d" % (name, j))
-            if k and k != keys[j] and k in allowed:
-                todo[j] = k
-        if not todo:
-            continue
-        ts = TicketSet(db, unfiltered(section_doc["config"]))
-        recs = {str(r["_id"]): r for r in db.records.find(
-            {"_id": {"$in": [oid(x["record_id"]) for x in t["rows"] if x.get("record_id")]}})}
-        tags = {}
-        if "counted" in todo.values():
-            for k_ in [k for k in section_doc["config"].get("kpis") or [] if k in LIST_SETS]:
-                q = ts.kpi_query(k_, p["start"], p["end"])
-                for r in (ts.db.records.find(q, {"_id": 1}) if q is not None else []):
-                    tags.setdefault(str(r["_id"]), []).append(SET_LABELS[k_])
-        for j, k in todo.items():
+            if not k or k == keys[j] or k not in allowed:
+                continue
+            for row, v in zip(t["rows"], _column_values(db, section_doc, t, k, p)):
+                row["cells"][j] = _cell(v)
             keys[j] = k
             t["head"][j] = _cell(allowed[k])
-            for row in t["rows"]:
-                rec = recs.get(row.get("record_id") or "")
-                if k == "counted":
-                    v = " · ".join(tags.get(row.get("record_id") or "", []))
-                else:
-                    v = _cell_for(ts, rec, k) if rec else ""
-                row["cells"][j] = _cell(v)
             changed += 1
-        t["keys"] = keys
-        cfg = section_doc["config"]
-        if section_doc["type"] == "incidents":
-            cfg["columns"] = list(keys)
-        else:
-            cfg["columns"] = [k for k in keys if k != "counted"]
-            cfg["counted_col"] = "counted" in keys
+        if changed:
+            _sync_columns(section_doc, keys)
     return changed
 
 

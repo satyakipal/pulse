@@ -286,6 +286,14 @@ def rb_section(report_id, sid):
                 rb.add_row(s, action[7:])
             elif action.startswith("addticket"):
                 rb.add_ticket(db, s, request.form.get("ticket_number", ""), rb.stored_period(report), action[10:])
+            elif action.startswith("addcol:"):
+                tn = action[7:]
+                rb.add_column(db, s, tn, request.form.get("t_%s_newcol" % tn, ""), rb.stored_period(report))
+                what = "Added a column"
+            elif action.startswith("delcol:"):
+                _, tn, j = action.split(":", 2)
+                rb.remove_column(s, tn, int(j) if j.isdigit() else -1)
+                what = "Removed a column"
             elif action == "addseries":
                 rb.add_series(s)
             elif action.startswith("remove:"):

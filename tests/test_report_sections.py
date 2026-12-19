@@ -2,6 +2,8 @@
 (HSM health) and count tiles (release summary), plus multi-value / "is not" filters."""
 from datetime import datetime, timezone
 
+import pytest
+
 from werkzeug.datastructures import MultiDict
 
 from pulse import report_builder as rb
@@ -363,3 +365,27 @@ def test_section_view_and_no_page_numbers(data, client, app):
     assert whole.count('<section class="pg') == len(doc["sections"])
     assert one.count('<section class="pg') == 1 and doc["sections"][3]["title"]["value"] in one
     assert "page 1 of" not in whole.lower() and "page 1 of" not in one.lower()
+
+
+def test_column_choices_all_fields_a_to_z_and_add_remove(data, app):
+    _incidents(app, data)
+    s = _sec(app, "incidents", columns=["number", "duration"])
+    with app.app_context():
+        db = get_db()
+        ch = rb.column_choices(db, s)
+        labels = [l for _, l in ch]
+        assert labels == sorted(labels, key=str.lower)
+        d = dict(ch)
+        assert d["field:title"] == "Title" and d["title"] == "Ticket no. · title"   # the Title field is offered
+        assert "Impact Summary" in labels and "Root Cause" in labels and "RCA Document" not in labels
+        rb.add_column(db, s, "incidents", "field:title", NOV)
+        t = s["content"]["tables"]["incidents"]
+        assert t["keys"] == ["number", "duration", "field:title"] and t["head"][-1]["value"] == "Title"
+        assert t["rows"][0]["cells"][-1]["value"].startswith("Ticket ")
+        assert s["config"]["columns"] == ["number", "duration", "field:title"]
+        merged = rb.merge(s["content"], rb.fill(db, s, NOV))
+        assert merged["tables"]["incidents"]["keys"][-1] == "field:title"
+        rb.remove_column(s, "incidents", 0)
+        assert t["keys"] == ["duration", "field:title"] and len(t["rows"][0]["cells"]) == 2
+        with pytest.raises(rb.BuilderError):
+            rb.add_column(db, s, "incidents", "nope", NOV)

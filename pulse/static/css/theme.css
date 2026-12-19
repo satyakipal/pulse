@@ -1053,3 +1053,5 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-cols-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .rb-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .rb-colkey { font-size: 12px; }
+.rb-col-top { display: flex; justify-content: space-between; align-items: center; }
+.rb-col-new { border: 1px dashed var(--card-border); border-radius: 10px; padding: 6px 8px; }
