@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Tick the dashboards each user may open. If Overview is hidden, they land on the first dashboard they can see, or on My records. Super Admins see every dashboard.</p>{% endblock %}
+{% block content %}
+<form class="card table-card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if users %}
+  <div class="table-wrap">
+  <table class="table access-table">
+    <thead><tr><th>User</th><th>Role</th>{% for key, label, emoji, ep in dashboards %}<th class="dash-col">{{ emoji }} {{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr>
+        <td><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}</div></td>
+        <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span></td>
+        {% for key, label, emoji, ep in dashboards %}
+        <td class="dash-col"><label class="check"><input type="checkbox" name="{{ u.id }}:dash_{{ key }}" value="1" {% if key not in (u.doc.dashboard_off or []) %}checked{% endif %} aria-label="{{ u.username }} sees {{ label }} dashboard"><span>Show</span></label></td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="pager"><span class="caption muted">Changes apply at each user's next page load.</span><button class="btn btn-primary" type="submit">Save dashboard access</button></div>
+  {% else %}
+  <div class="empty-state"><h2>Nothing to set yet</h2><p class="muted">Add non-admin users first.</p></div>
+  {% endif %}
+</form>
+{% endblock %}

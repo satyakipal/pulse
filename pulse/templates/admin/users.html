@@ -1,60 +1,35 @@
 {% extends "layout.html" %}
 {% import "partials/modals.html" as ui with context %}
-{% block title %}Users &amp; access{% endblock %}
-{% block subtitle %}<p class="subtitle">Viewers read, Editors create and edit, Super Admins also manage the portal.</p>{% endblock %}
+{% block title %}Users{% endblock %}
+{% block subtitle %}<p class="subtitle">Viewers read, Editors create and edit, Super Admins also manage the portal. Click Edit to change a user's profile, role, password, tools, menus and dashboards.</p>{% endblock %}
 {% block content %}
-<div class="split">
-  <div class="card table-card">
-    <div class="table-wrap">
-    <table class="table">
-      <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
-      <tbody>
-      {% for u in users %}
-        <tr>
-          <td><div class="user-cell"><span class="avatar sm">{{ initials(u.display_name) }}</span><div><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</div></div></div></td>
-          <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span>{% if u.role == "editor" and u.doc.bulk_upload %} <span class="pill-tag" title="Bulk upload allowed">📤</span>{% endif %}</td>
-          <td>{% if not u.is_active %}<span class="chip">Disabled</span>{% elif u.must_change_password %}<span class="chip chip-in_progress">Must set password</span>{% else %}<span class="chip chip-resolved">Active</span>{% endif %}</td>
-          <td class="tnum muted">{{ u.doc.last_login_at|gst if u.doc.last_login_at else "Never" }}</td>
-          <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.user_edit', user_id=u.id) }}">Edit</a></td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    </div>
-    {{ ui.pager(page, total, page_size, "users") }}
-  </div>
-  <div class="side-col">
-  <form class="card" method="post" autocomplete="off">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h2>Add user</h2>
-    <div class="field"><label for="username">Username <span class="req">*</span></label><input class="input" id="username" name="username" value="{{ values.get('username', '') }}" required></div>
-    <div class="field"><label for="display_name">Display name</label><input class="input" id="display_name" name="display_name" value="{{ values.get('display_name', '') }}" placeholder="Satyaki Pal"></div>
-    <div class="field"><label for="email">Email</label><input class="input" type="email" id="email" name="email" value="{{ values.get('email', '') }}" placeholder="name@company.com"></div>
-    <div class="field"><label for="role">Role <span class="req">*</span></label>
-      <select class="input select" id="role" name="role">
-        {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if values.get('role', 'viewer') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
-      </select></div>
-    <label class="check"><input type="checkbox" name="bulk_upload" value="1" {% if values.get('bulk_upload') %}checked{% endif %}><span>📤 Bulk upload allowed (Editors)</span></label>
-    <div class="field"><label for="password">Temporary password <span class="req">*</span></label><input class="input" id="password" name="password" type="text" required minlength="10" autocomplete="new-password">
-      <span class="caption">At least 10 characters with letters and numbers or symbols. They must change it at first sign-in.</span></div>
-    <button class="btn btn-primary" type="submit">Add user</button>
+<div class="card table-card">
+  <form class="list-tools" method="get">
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, username or email" aria-label="Search users">
+    <button class="btn btn-outline" type="submit">Search</button>
+    <a class="btn btn-primary" href="{{ url_for('admin.user_new') }}">+ Add user</a>
   </form>
-  <form class="card db-access" method="post" action="{{ url_for('admin.tool_access') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <h2>Tool access by role</h2>
-    <p class="caption muted">Super Admins can always use every tool. Tick the other roles that may use each one.</p>
-    {% for key, (label, about, roles) in tools.items() %}
-    <div class="tool-access">
-      <b>{{ label }}</b>
-      <span class="caption muted">{{ about }}</span>
-      <div class="tool-roles">
-        <label class="check"><input type="checkbox" checked disabled><span>Super Admin</span></label>
-        {% for r in roles %}<label class="check"><input type="checkbox" name="{{ key }}__roles" value="{{ r }}" {% if r in tool_roles[key] %}checked{% endif %}><span>{{ role_labels[r] }}</span></label>{% endfor %}
-      </div>
-    </div>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>User</th><th>Role</th><th>Menu access</th><th>Tools</th><th>Status</th><th>Last sign-in</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      {% set custom = (u.doc.menu_access or {})|length %}
+      <tr>
+        <td><div class="user-cell"><span class="avatar sm">{{ initials(u.display_name) }}</span><div><div>{{ u.display_name }}</div><div class="caption mono">{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}</div></div></div></td>
+        <td><span class="pill-tag role-{{ u.role }}">{{ u.role_label }}</span></td>
+        <td class="muted">{% if u.role == "super_admin" %}All menus{% elif custom %}By role · {{ custom }} custom{% else %}By role{% endif %}</td>
+        <td class="muted">{% if u.role == "super_admin" %}All tools{% else %}{% set ns = namespace(t=[]) %}{% if u.role == "editor" and u.doc.bulk_upload %}{% set ns.t = ns.t + ["Bulk upload"] %}{% endif %}{% for key, (label, about, roles) in tools.items() if u.role in tool_roles[key] %}{% set ns.t = ns.t + [label.split(" ", 1)[1]] %}{% endfor %}{{ ns.t|join(", ") or "None" }}{% endif %}</td>
+        <td>{% if not u.is_active %}<span class="chip">Disabled</span>{% elif u.must_change_password %}<span class="chip chip-in_progress">Must set password</span>{% else %}<span class="chip chip-resolved">Active</span>{% endif %}</td>
+        <td class="tnum muted">{{ u.doc.last_login_at|gst if u.doc.last_login_at else "Never" }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.user_edit', user_id=u.id) }}">Edit</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">No users match.</td></tr>
     {% endfor %}
-    <button class="btn btn-outline" type="submit">Save access</button>
-  </form>
+    </tbody>
+  </table>
   </div>
+  {{ ui.pager(page, total, page_size, "users") }}
 </div>
 {% endblock %}

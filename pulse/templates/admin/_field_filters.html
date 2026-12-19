@@ -1,0 +1,12 @@
+<form class="list-tools" method="get">
+  <input class="input" type="search" name="q" value="{{ args.get('q', '') }}" placeholder="Search label or key" aria-label="Search fields">
+  <select class="input select" name="screen" aria-label="Screen" onchange="this.form.submit()">
+    <option value="">All screens</option>
+    {% for sc in screens %}<option value="{{ sc._id }}" {% if args.get('screen') == sc._id|string %}selected{% endif %}>{{ sc.name }}</option>{% endfor %}
+  </select>
+  <select class="input select" name="control" aria-label="Control" onchange="this.form.submit()">
+    <option value="">All controls</option>
+    {% for k, v in controls.items() %}<option value="{{ k }}" {% if args.get('control') == k %}selected{% endif %}>{{ v[0] }}</option>{% endfor %}
+  </select>
+  <button class="btn btn-outline" type="submit">Filter</button>
+</form>

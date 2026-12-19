@@ -100,7 +100,7 @@ def test_edit_grant_for_a_viewer(seeded, client, app):
 def test_access_admin_pages(seeded, client, app):
     change_admin_password(client)
     html = client.get("/admin/access").get_data(as_text=True)
-    assert "Menu access" in html and "viewer1" in html and "editor1" in html
+    assert "Menu permissions" in html and "viewer1" in html and "editor1" in html
     with app.app_context():
         uid = str(UserRepository(get_db()).find_by_username("viewer1").doc["_id"])
     pid = _parent_id(app)

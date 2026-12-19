@@ -10,16 +10,20 @@ def test_viewer_and_editor_cannot_reach_portal_management(client, username, pass
     assert client.get("/").status_code == 200
     for url in ("/admin/", "/admin/menus", "/admin/screens", "/admin/menus/new"):
         assert client.get(url).status_code == 403
-    assert 'href="/admin/"' not in client.get("/").get_data(as_text=True)
+    assert 'href="/admin/users"' not in client.get("/").get_data(as_text=True)
 
 
 def test_super_admin_sees_portal_management(client):
     change_admin_password(client)
     html = client.get("/").get_data(as_text=True)
-    assert 'href="/admin/"' in html
+    assert 'href="/admin/users"' in html and "Portal Management" in html
     assert "Super Admin" in html
-    for url in ("/admin/", "/admin/menus", "/admin/screens"):
-        assert client.get(url).status_code == 200
+    assert client.get("/admin/").headers["Location"].endswith("/admin/users")
+    for url in ("/admin/users", "/admin/users/new", "/admin/access", "/admin/access/dashboards",
+                "/admin/users/tool-access", "/admin/menus", "/admin/menus/ledgers", "/admin/screens",
+                "/admin/screens/email-templates", "/admin/screens/list-columns", "/admin/fields",
+                "/admin/fields/flags", "/admin/fields/removed"):
+        assert client.get(url).status_code == 200, url
 
 
 def test_no_preset_menus(client):

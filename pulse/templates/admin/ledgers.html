@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Each ticket type (parent menu) uses one list sub menu as its ledger: searches older than 6 months and the "no results" hints point there.</p>{% endblock %}
+{% block content %}
+<form class="card table-card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Ticket type</th><th>Ledger (list sub menu)</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td>{{ r.parent.emoji }} <b>{{ r.parent.name }}</b>{% if not r.parent.get('active', True) %} <span class="chip">Hidden</span>{% endif %}</td>
+        <td>{% if r.lists %}<select class="input select input-sm" name="ledger_{{ r.parent._id }}" aria-label="Ledger for {{ r.parent.name }}">
+          {% for c in r.lists %}<option value="{{ c._id }}" {% if r.current and r.current._id == c._id %}selected{% endif %}>{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+        </select>{% else %}<span class="muted">No list sub menu yet</span>{% endif %}</td></tr>
+    {% else %}
+      <tr><td colspan="2" class="muted">No menus yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="pager"><span></span><button class="btn btn-primary" type="submit">Save ledgers</button></div>
+</form>
+{% endblock %}

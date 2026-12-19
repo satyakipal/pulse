@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">The columns every user sees on each list. Open a list and use its Columns button to change them; your choice applies to everyone.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>List</th><th>Screen</th><th>Columns</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td>{{ r.parent.emoji }} {{ r.parent.name }} / <b>{{ r.menu.name }}</b></td><td>{{ r.screen.name }}</td>
+        <td>{% if r.chosen %}{{ r.chosen|length }} chosen{% else %}<span class="muted">Default (fields marked "In list")</span>{% endif %}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('main.menu', slug=r.menu.slug) }}">Open list</a></td></tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">No list sub menus yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

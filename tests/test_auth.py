@@ -45,7 +45,7 @@ def test_bootstrap_admin_must_change_password(client):
         "csrf_token": csrf_from(page), "current_password": ADMIN_PW,
         "new_password": "NewAdmin#2026", "confirm_password": "NewAdmin#2026"})
     assert resp.status_code == 302
-    assert client.get("/admin/").status_code == 200
+    assert client.get("/admin/users").status_code == 200
 
 
 def test_open_redirect_blocked(client):

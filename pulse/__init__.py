@@ -98,6 +98,15 @@ def _init_login(app: Flask) -> None:
         return user if user and user.is_active else None
 
 
+def _admin_nav():
+    from flask import request
+
+    from .admin.nav import AREAS, locate
+
+    where = locate(request.endpoint) if request else None
+    return dict(where, areas=AREAS) if where else None
+
+
 def _can_feature(key: str) -> bool:
     from .features import allowed
 
@@ -205,6 +214,7 @@ def _register_template_helpers(app: Flask) -> None:
             "can_bulk": can_bulk_upload(current_user),
             "can_db": _can_db(),
             "can_bulk_update": _can_feature("bulk_update"),
+            "admin_nav": _admin_nav(),
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,

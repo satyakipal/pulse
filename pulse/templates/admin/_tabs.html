@@ -1,0 +1,12 @@
+<div class="pm-nav">
+  <nav class="pm-tabs" aria-label="Portal Management areas">
+    {% for key, label, pages in admin_nav.areas %}
+    <a class="pm-tab {% if admin_nav.area == key %}active{% endif %}" href="{{ url_for(pages[0][0]) }}" {% if admin_nav.area == key %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% for key, label, pages in admin_nav.areas if admin_nav.area == key %}
+  <nav class="pm-pills" aria-label="{{ label }} pages">
+    {% for ep, name in pages %}<a class="pm-pill {% if admin_nav.page == ep %}active{% endif %}" href="{{ url_for(ep) }}">{{ name }}</a>{% endfor %}
+  </nav>
+  {% endfor %}
+</div>

@@ -22,7 +22,7 @@ def test_dashboard_access_per_user(seeded, client, app):
     change_admin_password(admin)
     assert "dash_sp" in admin.get("/admin/users/%s" % uid).get_data(as_text=True)
     # Only SP Onboarding stays ticked on the access matrix.
-    post(admin, "/admin/access", {"%s:dash_sp" % uid: "1"}, page="/admin/access")
+    post(admin, "/admin/access/dashboards", {"%s:dash_sp" % uid: "1"}, page="/admin/access/dashboards")
     with app.app_context():
         assert get_db().users.find_one({"username": EDITOR[0]})["dashboard_off"] == ["overview", "entities"]
     login(client, *EDITOR)

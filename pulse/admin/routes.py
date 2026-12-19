@@ -3,7 +3,7 @@ from flask_login import current_user
 
 from .. import features
 from ..db import get_db
-from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
+from ..menus import EMOJI_CHOICES, VIEW_LABELS, VIEW_LIST, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
 from ..records import RecordRepository
 from ..screens import (COLUMN_TYPES, CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
@@ -37,8 +37,8 @@ def index():
     db = get_db()
     stats = {"menus": db.menus.count_documents({}), "screens": db.screens.count_documents({}),
              "users": db.users.count_documents({})}
-    return render_template("admin/index.html", stats=stats, admin_section="home",
-                           page_title="Portal Management")
+    del stats
+    return redirect(url_for("admin.users"))
 
 
 # ---------------- Menus ----------------
@@ -350,7 +350,7 @@ def field_purge(screen_id, field_id):
         if field and field["control"] == "file":
             get_db().attachments.delete_many({"screen_id": screen["_id"], "field": field["key"]})
         flash("Field %s deleted permanently." % gone["label"], "success")
-    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+    return redirect(_back() or url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
 
 
 @bp.route("/screens/<screen_id>/fields/<field_id>/flag", methods=["POST"])
@@ -362,7 +362,15 @@ def field_flag(screen_id, field_id):
                                   request.form.get("value") == "1", current_user.username)
     except SchemaError as exc:
         flash(str(exc), "error")
-    return redirect(url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+    return redirect(_back() or url_for("admin.builder", screen_id=screen_id, tab=request.form.get("tab")))
+
+
+def _back():
+    """A Portal Management page to return to after a quick action (form field "back")."""
+    target = request.form.get("back", "")
+    if target.startswith("/admin/") and "//" not in target and "\\" not in target:
+        return target
+    return None
 
 
 @bp.route("/screens/<screen_id>/preview")
@@ -382,46 +390,72 @@ def preview(screen_id):
 
 # ---------------- Users ----------------
 
+def _create_user():
+    from ..users import UserError, UserRepository
+
+    try:
+        u = UserRepository(get_db()).admin_create(
+            request.form.get("username"), request.form.get("display_name"), request.form.get("role"),
+            request.form.get("password"), created_by=current_user.username, email=request.form.get("email", ""),
+            bulk_upload=request.form.get("bulk_upload") == "1")
+    except UserError as exc:
+        flash(str(exc), "error")
+        return None
+    flash("User %s created. They'll set their own password at first sign-in." % u.username, "success")
+    return u
+
+
 @bp.route("/users", methods=["GET", "POST"])
 @role_required(SUPER_ADMIN)
 def users():
-    from ..rbac import ROLE_LABELS
-    from ..users import UserError, UserRepository
-
-    repo = UserRepository(get_db())
-    if request.method == "POST":
-        try:
-            u = repo.admin_create(request.form.get("username"), request.form.get("display_name"),
-                                  request.form.get("role"), request.form.get("password"),
-                                  created_by=current_user.username, email=request.form.get("email", ""),
-                                  bulk_upload=request.form.get("bulk_upload") == "1")
-            flash("User %s created. They'll set their own password at first sign-in." % u.username,
-                  "success")
-            return redirect(url_for("admin.users"))
-        except UserError as exc:
-            flash(str(exc), "error")
     from ..paging import page_args, paginate
+    from ..rbac import ROLE_LABELS
+    from ..users import UserRepository
 
-    everyone = repo.all()
+    if request.method == "POST":
+        if _create_user():
+            return redirect(url_for("admin.users"))
+        return user_new()
+    q = (request.args.get("q") or "").strip().lower()
+    everyone = UserRepository(get_db()).all()
+    if q:
+        everyone = [u for u in everyone if q in u.username.lower() or q in u.display_name.lower()
+                    or q in (u.email or "").lower()]
     page, per_page = page_args()
+    tool_roles = {k: features.allowed_roles(get_db(), k) for k in features.FEATURES}
     return render_template("admin/users.html", users=paginate(everyone, page, per_page),
-                           total=len(everyone), page=page, page_size=per_page,
-                           role_labels=ROLE_LABELS, values=request.form, admin_section="users", page_title="Users & access",
-                           tool_roles={k: features.allowed_roles(get_db(), k) for k in features.FEATURES},
-                           tools=features.FEATURES)
+                           total=len(everyone), page=page, page_size=per_page, q=q,
+                           role_labels=ROLE_LABELS, tool_roles=tool_roles, tools=features.FEATURES,
+                           admin_section="users", page_title="Users")
 
 
-@bp.route("/users/tool-access", methods=["POST"])
+@bp.route("/users/new", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def user_new():
+    from ..rbac import ROLE_LABELS
+
+    if request.method == "POST" and request.endpoint == "admin.user_new" and _create_user():
+        return redirect(url_for("admin.users"))
+    return render_template("admin/user_new.html", role_labels=ROLE_LABELS, values=request.form,
+                           admin_section="users", page_title="Add user")
+
+
+@bp.route("/users/tool-access", methods=["GET", "POST"])
 @role_required(SUPER_ADMIN)
 def tool_access():
     from ..rbac import ROLE_LABELS
+
+    if request.method == "GET":
+        return render_template("admin/tool_access.html", tools=features.FEATURES, role_labels=ROLE_LABELS,
+                               tool_roles={k: features.allowed_roles(get_db(), k) for k in features.FEATURES},
+                               admin_section="users", page_title="Tool access by role")
 
     parts = []
     for key, (label, _, _) in features.FEATURES.items():
         roles = features.save_roles(get_db(), key, request.form.getlist(key + "__roles"), current_user.username)
         parts.append("%s: Super Admins%s" % (label.split(" ", 1)[1], "".join(", " + ROLE_LABELS[r] + "s" for r in roles)))
     flash("Tool access saved. " + "; ".join(parts) + ".", "success")
-    return redirect(url_for("admin.users"))
+    return redirect(url_for("admin.tool_access"))
 
 
 @bp.route("/users/<user_id>", methods=["GET", "POST"])
@@ -463,6 +497,8 @@ def user_edit(user_id):
 
     return render_template("admin/user_edit.html", user=user, role_labels=ROLE_LABELS, dashboards=DASHBOARDS,
                            parents=MenuRepository(get_db()).parents(), level_labels=LEVEL_LABELS,
+                           tools=features.FEATURES,
+                           tool_roles={k: features.allowed_roles(get_db(), k) for k in features.FEATURES},
                            admin_section="users", page_title="Edit %s" % user.username)
 
 
@@ -470,7 +506,7 @@ def user_edit(user_id):
 @role_required(SUPER_ADMIN)
 def menu_access():
     """Matrix of users x parent menus: No access / View only / View and edit / By role."""
-    from ..perms import DASHBOARDS, LEVEL_LABELS, clean_access, clean_dashboard_off
+    from ..perms import LEVEL_LABELS, clean_access
     from ..rbac import ROLE_LABELS, SUPER_ADMIN as SA
     from ..users import User, UserRepository
 
@@ -484,11 +520,137 @@ def menu_access():
             access = clean_access(prefixed, [m["_id"] for m in parents])
             if access != (u.doc.get("menu_access") or {}):
                 repo.set_menu_access(u, access, current_user)
+        flash("Menu permissions saved.", "success")
+        return redirect(url_for("admin.menu_access"))
+    return render_template("admin/access.html", users=users, parents=parents,
+                           level_labels=LEVEL_LABELS, role_labels=ROLE_LABELS,
+                           admin_section="users", page_title="Menu permissions")
+
+
+@bp.route("/access/dashboards", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def dashboard_access():
+    """Matrix of users x dashboards."""
+    from ..perms import DASHBOARDS, clean_dashboard_off
+    from ..rbac import ROLE_LABELS, SUPER_ADMIN as SA
+    from ..users import UserRepository
+
+    repo = UserRepository(get_db())
+    users = [u for u in repo.all() if u.role != SA]
+    if request.method == "POST":
+        for u in users:
             off = clean_dashboard_off(request.form, u.id + ":")
             if off != (u.doc.get("dashboard_off") or []):
                 repo.set_dashboard_off(u, off, current_user)
-        flash("Menu access saved.", "success")
-        return redirect(url_for("admin.menu_access"))
-    return render_template("admin/access.html", users=users, parents=parents, dashboards=DASHBOARDS,
-                           level_labels=LEVEL_LABELS, role_labels=ROLE_LABELS,
-                           admin_section="access", page_title="Menu access")
+        flash("Dashboard access saved.", "success")
+        return redirect(url_for("admin.dashboard_access"))
+    return render_template("admin/dashboard_access.html", users=users, dashboards=DASHBOARDS,
+                           role_labels=ROLE_LABELS, admin_section="users", page_title="Dashboard access")
+
+
+# ---------------- Menus: ledger per ticket type ----------------
+
+@bp.route("/menus/ledgers", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def ledgers():
+    menus = _menus()
+    rows = []
+    for node in menus.tree(include_inactive=True):
+        parent = node["menu"]
+        lists = [c for c in node["children"] if c.get("view") == VIEW_LIST]
+        rows.append({"parent": parent, "lists": lists, "current": menus.ledger_for(parent)})
+    if request.method == "POST":
+        for r in rows:
+            raw = request.form.get("ledger_%s" % r["parent"]["_id"])
+            if raw is None:
+                continue
+            try:
+                menus.set_ledger(r["parent"], raw or None, current_user.username)
+            except MenuError as exc:
+                flash("%s: %s" % (r["parent"]["name"], exc), "error")
+        flash("Ledgers saved.", "success")
+        return redirect(url_for("admin.ledgers"))
+    return render_template("admin/ledgers.html", rows=rows, admin_section="menus",
+                           page_title="Ledger per ticket type")
+
+
+# ---------------- Screens: email templates, list columns ----------------
+
+@bp.route("/screens/email-templates")
+@role_required(SUPER_ADMIN)
+def email_templates():
+    rows = [{"screen": sc, "subject": ScreenRepository.email_settings(sc)["subject"],
+             "fields": ScreenRepository.email_fields(sc)} for sc in _screens().all()]
+    return render_template("admin/email_templates.html", rows=rows, admin_section="screens",
+                           page_title="Email templates")
+
+
+@bp.route("/screens/list-columns")
+@role_required(SUPER_ADMIN)
+def list_columns():
+    menus = _menus()
+    screens = {sc["_id"]: sc for sc in _screens().all()}
+    saved = (get_db().settings.find_one({"_id": "list_columns"}) or {}).get("tables", {})
+    rows = []
+    for node in menus.tree(include_inactive=True):
+        for c in node["children"]:
+            if c.get("view") == VIEW_LIST and c.get("screen_id") in screens:
+                rows.append({"parent": node["menu"], "menu": c, "screen": screens[c["screen_id"]],
+                             "chosen": saved.get("list:%s" % c["screen_id"])})
+    return render_template("admin/list_columns.html", rows=rows, admin_section="screens",
+                           page_title="List columns")
+
+
+# ---------------- Fields across every screen ----------------
+
+FIELD_FLAGS = [("required", "Mandatory"), ("show_in_list", "In list"), ("searchable", "Searchable"),
+               ("fit", "Fit"), ("locked", "Locked"), ("unique", "Unique"), ("upcoming", "Upcoming"),
+               ("in_email", "In email")]
+TOGGLE_FLAGS = {"required", "show_in_list", "searchable", "fit", "locked", "upcoming", "in_email"}
+
+
+def _all_fields(archived: bool = False):
+    q = (request.args.get("q") or "").strip().lower()
+    sid, control = request.args.get("screen", ""), request.args.get("control", "")
+    out = []
+    for sc in _screens().all():
+        if sid and str(sc["_id"]) != sid:
+            continue
+        tabs = {t["id"]: t["name"] for t in sc.get("tabs", [])}
+        for f in ScreenRepository.fields(sc, include_archived=archived):
+            if archived and f.get("active", True):
+                continue
+            if control and f["control"] != control:
+                continue
+            if q and q not in f["label"].lower() and q not in f["key"].lower():
+                continue
+            out.append({"screen": sc, "tab": tabs.get(f["tab_id"], ""), "f": f})
+    return out
+
+
+def _fields_page(template, rows, title):
+    from ..paging import page_args, paginate
+
+    page, per_page = page_args(50)
+    return render_template(template, rows=paginate(rows, page, per_page), total=len(rows), page=page,
+                           page_size=per_page, screens=_screens().all(), controls=CONTROLS,
+                           flags=FIELD_FLAGS, toggles=TOGGLE_FLAGS, args=request.args,
+                           admin_section="fields", page_title=title)
+
+
+@bp.route("/fields")
+@role_required(SUPER_ADMIN)
+def fields():
+    return _fields_page("admin/fields.html", _all_fields(), "All fields")
+
+
+@bp.route("/fields/flags")
+@role_required(SUPER_ADMIN)
+def field_flags():
+    return _fields_page("admin/field_flags.html", _all_fields(), "Field flags")
+
+
+@bp.route("/fields/removed")
+@role_required(SUPER_ADMIN)
+def removed_fields():
+    return _fields_page("admin/removed_fields.html", _all_fields(archived=True), "Removed fields")
