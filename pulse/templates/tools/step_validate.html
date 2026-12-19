@@ -1,0 +1,97 @@
+{% extends "tools/_base.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block content %}
+<div class="card bu-head">
+  <div><h2>Validate upload</h2>
+  <p class="muted">Runs every check before anything is saved: mapped fields, mandatory values, data types and dates, lookup values, field limits, unique fields{% for f in fmap.values() if f.unique %}{% if loop.first %} ({% endif %}{{ f.label }}{% if not loop.last %} + {% else %}){% endif %}{% endfor %} and duplicates by the primary field. Rows with problems are listed and left out; the rest can be imported.</p></div>
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="btn btn-primary" type="submit" name="action" value="validate">{{ "↻ Validate again" if current else "Validate upload" }}</button></form>
+</div>
+
+{% if problems %}
+<div class="card bu-problems"><h2>Fix the mapping first</h2><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul>
+  <a class="btn btn-outline btn-sm" href="{{ url_for('tools.map_columns', upload_id=upload._id) }}">Go to mapping</a></div>
+{% elif not current %}
+<div class="card"><p class="muted">{% if upload.validated_hash %}The file or mapping changed since the last check.{% else %}Not validated yet.{% endif %} Click <b>Validate upload</b> to check all {{ "{:,}".format(upload.row_count) }} rows.</p></div>
+{% else %}
+<div class="kpi-row bu-kpis">
+  <div class="card kpi-tile"><div class="kpi-label">Rows in file</div><div class="kpi-value tnum">{{ "{:,}".format(counts.total) }}</div><div class="kpi-note">checked {{ upload.validated_at|gst('%d %b %I:%M %p') }}</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Passed · will be created</div><div class="kpi-value tnum bu-ok">{{ "{:,}".format(counts.ok) }}</div><div class="kpi-note">&nbsp;</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Duplicates · skipped</div><div class="kpi-value tnum bu-dup">{{ "{:,}".format(counts.dups) }}</div><div class="kpi-note">{{ stored.dups|selectattr("why", "equalto", "pulse")|list|length }} already in Pulse · {{ stored.dups|selectattr("why", "equalto", "file")|list|length }} repeated in file</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Failed · left out</div><div class="kpi-value tnum bu-bad">{{ "{:,}".format(counts.fails) }}</div><div class="kpi-note">{{ "{:,}".format(counts.problems) }} problem{{ "" if counts.problems == 1 else "s" }}</div></div>
+</div>
+
+{% if fail_total %}
+<div class="card table-card">
+  <div class="bu-head">
+    <div><h2>Validation mismatches ({{ "{:,}".format(fail_total) }})</h2>
+    <p class="muted">These rows are left out of the import. Fix them in the Excel file and upload it again (step 1 keeps your mapping), or change the mapping.</p></div>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('tools.report', upload_id=upload._id, only='problems') }}">⬇ Download rows with problems</a>
+  </div>
+  <div class="table-wrap">
+  <table class="table bu-table">
+    <thead><tr><th>Excel row</th><th>Primary value</th><th>Column → field</th><th>Value in file</th><th>Problem</th><th>Check</th></tr></thead>
+    <tbody>
+    {% for p in fail_lines %}
+      <tr><td class="tnum">{{ p.row }}</td><td class="mono">{{ p.key or "(empty)" }}</td><td class="wrap">{{ p.column }} → {{ p.field }}</td>
+        <td class="mono wrap">{{ p.value or "(empty)" }}</td><td class="wrap">{{ p.reason }}</td><td><span class="chip chip-p1">{{ p.check }}</span></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, fail_total, page_size, "problems") }}
+</div>
+{% endif %}
+
+{% if dup_total %}
+<div class="card table-card">
+  <h2>Duplicates ({{ "{:,}".format(dup_total) }}) · skipped automatically</h2>
+  <div class="table-wrap">
+  <table class="table bu-table">
+    <thead><tr><th>Excel row</th><th>{{ fmap.get(upload.mapping.primary, {}).get("label", "Primary") }}</th><th>Why</th><th>Existing ticket</th></tr></thead>
+    <tbody>
+    {% for d in dups %}
+      <tr><td class="tnum">{{ d.row }}</td><td class="mono">{{ d.key }}</td>
+        <td>{% if d.why == "pulse" %}<span class="chip chip-in_progress">already in Pulse</span>{% else %}<span class="chip chip-open">twice in file</span>{% endif %}</td>
+        <td>{% if d.why == "pulse" %}<a class="mono" href="{{ url_for('main.open_notification', record_id=d.record_id) }}">{{ d.number }} ↗</a>{% else %}<span class="muted">row {{ d.first_row }} is the one imported</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if dup_total > dups|length %}<p class="caption muted">Showing {{ dups|length }} of {{ "{:,}".format(dup_total) }}. <a href="{{ url_for('tools.report', upload_id=upload._id, only='problems') }}">⬇ Download the full list</a></p>{% endif %}
+</div>
+{% endif %}
+
+<form method="post" id="tpl-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"></form>
+<div class="bu-grid2">
+  <div class="card table-card">
+    <h2>What will be created</h2>
+    {% if months %}
+    <table class="table bu-table">
+      <thead><tr><th>Ticket month (from “{{ upload.mapping.date_column }}”)</th><th class="right">Tickets</th><th>Numbers</th></tr></thead>
+      <tbody>{% for m in months %}<tr><td>{{ m.label }}</td><td class="right tnum">{{ "{:,}".format(m.count) }}</td><td class="mono">{{ m.prefix }}-…</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<p class="muted">No row can be created.</p>{% endif %}
+    <p class="caption muted">The upload makes one audit trail entry and one notification for the whole file, not one per ticket.</p>
+  </div>
+  {% set form_id = "tpl-form" %}
+  {% include "tools/_template_card.html" %}
+</div>
+{% endif %}
+
+<div class="bu-foot">
+  <a class="btn btn-outline" href="{{ url_for('tools.lookup_values' if option_step else 'tools.map_columns', upload_id=upload._id) }}">← Back to mapping</a>
+  <span class="bu-foot-right">
+    {% if current and not problems %}
+      <span class="caption muted">{{ "{:,}".format(counts.ok) }} will be created · {{ "{:,}".format(counts.dups) }} duplicates and {{ "{:,}".format(counts.fails) }} failed rows skipped</span>
+      <form method="post" action="{{ url_for('tools.run_import', upload_id=upload._id) }}" data-confirm="Create {{ counts.ok }} tickets now? This can't be undone in bulk.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-primary" type="submit" {% if not counts.ok %}disabled{% endif %}>Import {{ "{:,}".format(counts.ok) }}/{{ "{:,}".format(counts.total) }} tickets</button>
+      </form>
+    {% else %}
+      <span class="caption bu-warn">Validate first; Import is enabled after a check of the current file and mapping.</span>
+      <button class="btn btn-primary" type="button" disabled>Import tickets</button>
+    {% endif %}
+  </span>
+</div>
+{% endblock %}

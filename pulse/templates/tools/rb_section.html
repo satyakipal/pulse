@@ -1,0 +1,239 @@
+{% extends "tools/_rb_base.html" %}
+{% from "tools/_rb_md.html" import md_editor %}
+{% set rb_step = "build" %}
+{% block page_name %}Report builder / {{ report.period.label }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Report period {{ p.first.strftime('%d %b %Y') }} – {{ p.last.strftime('%d %b %Y') }}{% if child and info.custom_range %} · {{ kid.name }} uses {{ info.first.strftime('%d %b %Y') }} – {{ info.last.strftime('%d %b %Y') }}{% endif %}</p>{% endblock %}
+{% macro cellinput(name, cell, cls="", label="") -%}
+{%- set ed = cell.value != cell.data -%}
+<span class="rb-in {% if ed %}is-edited{% endif %}"><input class="input {{ cls }}" name="{{ name }}" value="{{ cell.value }}" data-orig="{{ cell.data }}" aria-label="{{ label }}" {% if ed %}title="Data said: {{ cell.data or '(empty)' }}"{% endif %}>{% if ed %}<button type="button" class="rb-undo" data-reset title="Use data: {{ cell.data or '(empty)' }}" aria-label="Use the data value {{ cell.data }}">↺</button>{% endif %}</span>
+{%- endmacro %}
+{% block content %}
+<div class="rb-layout">
+  <nav class="card rb-nav" aria-label="Sections">
+    <p class="rb-nav-period"><span class="caption muted">Report period</span><b>{{ p.label }}</b><span class="caption">{{ p.first.strftime('%d %b') }} – {{ p.last.strftime('%d %b %Y') }}</span></p>
+    {% if child %}<p class="nav-label">{{ kid.emoji }} {{ kid.name }}</p>{% else %}<p class="nav-label">Sections</p>{% endif %}
+    {% for x in (nav if child else report.sections) %}
+      <a class="rb-nav-link {% if x.id == s.id %}active{% endif %}" href="{{ url_for('tools.rb_section', report_id=report._id, sid=x.id) }}" {% if x.id == s.id %}aria-current="page"{% endif %}>
+        <span>{{ x.title.value }}</span>{% if child %}<span class="caption muted">{{ x.content.tables.tickets.rows|rejectattr('hidden')|list|length if x.content and x.content.tables and x.content.tables.tickets else 0 }}</span>{% elif layout %}{% if x.hidden %}<span class="chip">hidden</span>{% endif %}{% else %}<span class="rb-state-chip mini st-{{ x.state or 'todo' }}" title="{{ states[x.state or 'todo'] }}{% if x.owner %} · {{ name(x.owner) }}{% endif %}"><span class="sr-only">{{ states[x.state or 'todo'] }}</span></span>{% endif %}</a>
+    {% endfor %}
+    {% if child %}<a class="rb-nav-back" href="{{ url_for('tools.rb_child', report_id=report._id, pid=child) }}">← {{ kid.name }}: time range, sections</a>
+    <a class="rb-nav-back" href="{{ url_for('tools.rb_report', report_id=report._id) }}">← All ticket types</a>
+    {% else %}<a class="rb-nav-back" href="{{ url_for('tools.rb_layout') if layout else url_for('tools.rb_report', report_id=report._id) }}">← {{ "Report layout" if layout else "All sections and owners" }}</a>{% endif %}
+  </nav>
+
+  <form class="rb-main" method="post" data-rb-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="rev" value="{{ s.rev or 0 }}">
+    <button class="rb-default-submit" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
+    <div class="card rb-sec-head">
+      <div class="rb-sec-title">
+        <label class="sr-only" for="rb-st">Section title</label>
+        {{ cellinput("title", s.title, "rb-title-in", "Section title") }}
+        <span class="caption muted">{% if child %}{{ kid.emoji }} {{ kid.name }} · {{ info.first.strftime('%d %b %Y') }} – {{ info.last.strftime('%d %b %Y') }}{% set nc = ((s.config.query or {}).conditions or [])|length %} · query with {{ nc or "no" }} field condition{{ "" if nc == 1 else "s" }}{% elif ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">This section has no ticket type yet. {% if layout %}Pick one in Settings.{% else %}A Super Admin sets it in the Report layout; new reports then pick it up.{% endif %}</span>{% endif %}</span>
+      </div>
+      <div class="rb-sec-tools">
+        <label class="check"><input type="checkbox" name="hidden_section" value="1" {% if s.hidden %}checked{% endif %}><span>Leave out of the report</span></label>
+        <input type="hidden" name="include_notes_shown" value="1">
+        <label class="check"><input type="checkbox" name="include_notes" value="1" {% if s.include_notes is not defined or s.include_notes %}checked{% endif %}><span>Include notes in the report</span></label>
+        {% if layout %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>{% endif %}
+        <button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_refresh', report_id=report._id) }}" name="sid" value="{{ s.id }}" data-confirm-click="Refresh this section from data? Values people changed are kept.">↻ Refresh from data</button>
+        {% if child %}<button class="btn btn-ghost btn-sm rb-danger" type="submit" name="action" value="delete_section" data-confirm-click="Delete the section “{{ s.title.value }}”? Its table and notes go too.">Delete section</button>{% endif %}
+      </div>
+    </div>
+
+    {% if not layout and not child %}
+    <div class="card rb-owner-card">
+      <div class="rb-gen-sec">
+        <div class="rb-owner">
+          <span class="rb-state-chip st-{{ s.state or 'todo' }}">{{ states[s.state or 'todo'] }}</span>
+          {% if s.final %}<span class="caption muted">Generated v{{ s.final.n }} on {{ s.final.at|gst('%d %b %Y %I:%M %p') }} by {{ name(s.final.by) }}{% if changed %} · <b>edited since</b>: the report still shows v{{ s.final.n }} until you generate again{% endif %}</span>{% endif %}
+        </div>
+        <div class="rb-owner">
+          <label for="rb-owner" class="caption">Owner</label>
+          <select class="input select" id="rb-owner" name="owner"><option value="">(nobody)</option>{% for u in builders %}<option value="{{ u.username }}" {% if s.owner == u.username %}selected{% endif %}>{{ u.name }}</option>{% endfor %}</select>
+          <button class="btn btn-outline btn-sm" type="submit" name="action" value="owner">Set owner</button>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+    {% set c = s.content or {} %}
+    {% if c.kpis %}
+    <div class="card">
+      <h2>KPI cards</h2>
+      <div class="rb-kpis">
+      {% for k in c.kpis %}{% set i = loop.index0 %}
+        <div class="rb-kpi {% if k.value.value != k.value.data or k.prev.value != k.prev.data %}is-edited{% endif %} {% if k.hidden %}is-off{% endif %}">
+          {{ cellinput("k%d_label"|format(i), k.label, "rb-kpi-label", "Card title") }}
+          {{ cellinput("k%d_sub"|format(i), k.sub, "rb-kpi-sub", "Card subtitle") }}
+          {{ cellinput("k%d_value"|format(i), k.value, "rb-kpi-value", k.label.value ~ " value") }}
+          <span class="rb-kpi-prev"><span class="caption">Previous ({{ p.prev_label }})</span>{{ cellinput("k%d_prev"|format(i), k.prev, "rb-kpi-previn", k.label.value ~ " previous value") }}</span>
+          <label class="check caption"><input type="checkbox" name="k{{ i }}_hide" value="1" {% if k.hidden %}checked{% endif %}><span>Hide card</span></label>
+        </div>
+      {% endfor %}
+      </div>
+      {% if layout %}<p class="caption muted">Cards to show are chosen in Settings.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    {% for tname, t in (c.tables or {}).items() %}{% set kind = table_kind(tname, t) %}{% set notes = table_notes(tname, t) %}
+    <div class="card rb-table-card" id="t-{{ tname }}">
+      <div class="rb-table-head">{{ cellinput("t_%s_title"|format(tname), t.title, "rb-ttitle", "Table title") }}
+        <span class="rb-table-acts">
+          {% if kind == "list" %}<button class="btn btn-secondary btn-sm" type="submit" name="action" value="find:{{ tname }}">{{ "🔎 Query: change or add tickets" if child else "🔎 Find tickets" }}</button>{% endif %}
+          <button class="btn btn-outline btn-sm" type="submit" name="action" value="addrow:{{ tname }}">+ {{ "Add row" if kind == "grid" else "Add blank row" }}</button></span></div>
+      {% if t.total is defined and t.total > t.rows|selectattr('record_id')|list|length %}<p class="caption rb-warn">The KPI cards count {{ t.total }} tickets; the first {{ t.rows|selectattr('record_id')|list|length }} are listed. Narrow the section in Settings (for example by entity) to list them all.</p>{% elif child %}<p class="caption muted">{{ t.rows|rejectattr('hidden')|list|length }} ticket{{ "" if t.rows|rejectattr('hidden')|list|length == 1 else "s" }} in the report. The query runs again when {{ kid.name }}'s time range changes.</p>{% elif t.total is defined %}<p class="caption muted">{{ t.total }} ticket{{ "" if t.total == 1 else "s" }}: the tickets behind the KPI cards.</p>{% endif %}
+      {% if tname == "tally" and sources %}<p class="caption muted">Counting {{ sources|join(", ") }}. Change the ticket types in Settings.</p>{% endif %}
+      <input type="hidden" name="t_{{ tname }}_order" value="" data-order>
+      {% if kind == "list" %}
+      <div class="rb-cols" role="group" aria-label="Columns">
+        <p class="caption muted">Columns: rename them, or pick the field each one shows (the column refills from that field when you save).</p>
+        <div class="rb-cols-grid">
+        {% for h in t.head %}{% set j = loop.index0 %}
+          <div class="rb-col">
+            <span class="rb-col-top"><span class="caption muted">Column {{ loop.index }}</span>{% if t['keys'] and t.head|length > 1 %}<button class="rb-mv" type="submit" name="action" value="delcol:{{ tname }}:{{ j }}" aria-label="Remove column {{ loop.index }}" title="Remove this column" data-confirm-click="Remove the column “{{ h.value }}” from this table?">✕</button>{% endif %}</span>
+            {{ cellinput("t_%s_h%d"|format(tname, j), h, "rb-hin", "Column %d name"|format(loop.index)) }}
+            {% if t['keys'] and col_choices %}<select class="input select rb-colkey" name="t_{{ tname }}_k{{ j }}" aria-label="Column {{ loop.index }} field">
+              {% for k, l in col_choices %}<option value="{{ k }}" {% if t['keys'][j] == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
+              {% if t['keys'][j] not in dict(col_choices) %}<option value="{{ t['keys'][j] }}" selected>{{ h.data or t['keys'][j] }}</option>{% endif %}
+            </select>{% endif %}
+          </div>
+        {% endfor %}
+        {% if t['keys'] and col_choices %}
+          <div class="rb-col rb-col-new">
+            <span class="caption muted">New column</span>
+            <select class="input select rb-colkey" name="t_{{ tname }}_newcol" aria-label="Field for the new column">
+              {% for k, l in col_choices %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+            <button class="btn btn-outline btn-sm" type="submit" name="action" value="addcol:{{ tname }}">+ Add column</button>
+          </div>
+        {% endif %}
+        </div>
+      </div>
+      {% set ks = t['keys'] or [] %}
+      <div class="rb-tickets" data-rows {% if tname == "incidents" and s.config.start_key in ks and s.config.end_key in ks and "duration" in ks %}data-calc-start="{{ ks.index(s.config.start_key) }}" data-calc-end="{{ ks.index(s.config.end_key) }}" data-calc-dur="{{ ks.index('duration') }}"{% endif %}>
+      {% for r in t.rows %}{% set ri = loop.index0 %}
+        <div class="rb-ticket {% if r.hidden %}is-off{% endif %}" data-row="{{ ri }}">
+          <div class="rb-ticket-top">
+            <span class="rb-sec-n">{{ loop.index }}</span>
+            {% if r.record_id %}<span class="mono caption">{{ r.number }}</span>{% else %}<span class="caption muted">Added by hand</span>{% endif %}
+            {% if r.gone %}<span class="chip">no longer in the data</span>{% endif %}
+            <span class="rb-ticket-acts">
+              <button type="button" class="rb-mv" data-up aria-label="Move up">↑</button><button type="button" class="rb-mv" data-down aria-label="Move down">↓</button>
+              <label class="check caption"><input type="checkbox" name="t_{{ tname }}_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span>Hide</span></label>
+              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row">✕ Remove</button>{% endif %}
+            </span>
+          </div>
+          <div class="rb-ticket-cells">
+            {% for cell in r.cells %}<label class="rb-tcell {% if loop.first and (t['keys'] or ['title'])[0] == 'title' %}wide{% endif %}"><span class="caption muted">{{ t.head[loop.index0].value }}</span>{{ cellinput("t_%s_r%d_c%d"|format(tname, ri, loop.index0), cell, "rb-cin", t.head[loop.index0].value) }}</label>{% endfor %}
+          </div>
+          {% if notes %}
+          <details class="rb-note" {% if not r.note and loop.first %}open{% endif %}>
+            <summary>{% if r.note %}<span class="rb-prose">{{ md(r.note)|safe }}</span><span class="rb-note-edit">✎ Edit note</span>{% else %}<span class="rb-note-edit">+ Add note</span>{% endif %}</summary>
+            {{ md_editor("t_%s_r%d_note"|format(tname, ri), r.note, "Note for " ~ (r.number or "row %d"|format(ri + 1)), 4,
+                         url_for('tools.rb_timeline', report_id=report._id, record_id=r.record_id) if r.record_id else None) }}
+          </details>
+          {% endif %}
+        </div>
+      {% else %}
+        <p class="muted">{% if child %}No tickets yet. Use 🔎 Query to search and tick tickets for this table.{% else %}No tickets in the data for this period. Use 🔎 Find tickets, or add a blank row.{% endif %}</p>
+      {% endfor %}
+      </div>
+      {% else %}
+      <div class="table-wrap">
+      <table class="table rb-edit-table {% if kind == 'grid' %}rb-grid-table{% endif %}">
+        <thead><tr><th class="rb-move-col"><span class="sr-only">Order</span></th>{% for h in t.head %}<th>{{ cellinput("t_%s_h%d"|format(tname, loop.index0), h, "rb-hin", "Column title") }}</th>{% endfor %}<th>{{ "Remove" if kind == "grid" else "Hide" }}</th></tr></thead>
+        <tbody data-rows>
+        {% for r in t.rows %}{% set ri = loop.index0 %}
+          <tr class="{% if r.hidden %}is-off{% endif %}" data-row="{{ ri }}">
+            <td class="rb-move-col"><button type="button" class="rb-mv" data-up aria-label="Move row up">↑</button><button type="button" class="rb-mv" data-down aria-label="Move row down">↓</button></td>
+            {% for cell in r.cells %}{% set j = loop.index0 %}
+            {% if kind == "grid" and j >= t.status_from %}
+            <td><span class="rb-in rb-state {% if cell.value != cell.data %}is-edited{% endif %}"><i class="rb-dot" style="background: {{ state_colour(t, cell.value) }}" aria-hidden="true"></i><select class="input select rb-cin" name="t_{{ tname }}_r{{ ri }}_c{{ j }}" aria-label="{{ r.cells[0].value }} {{ t.head[j].value }}">{% for st in t.states %}<option {% if st == cell.value %}selected{% endif %}>{{ st }}</option>{% endfor %}{% if cell.value not in t.states %}<option selected>{{ cell.value }}</option>{% endif %}</select></span></td>
+            {% else %}
+            <td>{{ cellinput("t_%s_r%d_c%d"|format(tname, ri, j), cell, "rb-cin" ~ (" rb-num" if t.totals and j >= 1 else ""), t.head[j].value) }}</td>
+            {% endif %}{% endfor %}
+            <td>{% if kind == "grid" %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row" data-confirm-click="Remove this row? It also leaves the next reports.">✕</button>
+              {% else %}<label class="check"><input type="checkbox" name="t_{{ tname }}_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span class="sr-only">Hide row</span></label>
+              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row" title="{{ 'No longer in the data' if r.gone else 'Remove row' }}">✕</button>{% endif %}{% endif %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="{{ t.head|length + 2 }}" class="muted">{% if kind == "grid" %}No rows yet. Use “+ Add row” for each server or system; rows are kept for the next reports.{% else %}Nothing in the data for this period. Add rows by hand if you need them.{% endif %}</td></tr>
+        {% endfor %}
+        </tbody>
+        {% if t.totals %}<tfoot><tr><td></td>{% for v in totals_row(t) %}<td><b>{{ v }}</b></td>{% endfor %}<td></td></tr></tfoot>{% endif %}
+      </table>
+      </div>
+      {% endif %}
+      {% if t.totals %}<p class="caption muted">Totals add up the cells as edited, after you save.</p>{% endif %}
+      {% if kind == "grid" %}<p class="caption muted">Every cell starts as “{{ t.states[0] }}”. Change the statuses that differ. Rows and column names carry over to the next reports; statuses and week columns come from Settings.</p>{% endif %}
+    </div>
+    {% endfor %}
+
+    {% if c.chart %}{% set ch = c.chart %}
+    <div class="card rb-chart-card" id="chart">
+      <div class="rb-table-head">{{ cellinput("ch_title", ch.title, "rb-ttitle", "Chart title") }}
+        <span class="rb-table-acts">
+          <label class="sr-only" for="ch-type">Chart type</label>
+          <select class="input select" id="ch-type" name="ch_type">{% for k, l in chart_types %}<option value="{{ k }}" {% if ch.type == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+          <label class="check"><input type="checkbox" name="ch_values" value="1" {% if ch.show_values %}checked{% endif %}><span>Values on bars</span></label>
+          <button class="btn btn-outline btn-sm" type="submit" name="action" value="addseries">+ Add series</button></span></div>
+      {% set leg = legend(ch) %}
+      {% if leg %}<div class="rb-legend">{% for n, col in leg %}<span><i style="background: {{ col }}"></i>{{ n }}</span>{% endfor %}</div>{% endif %}
+      <div class="rb-chart-box">{{ svg(ch)|safe }}</div>
+      <div class="table-wrap">
+      <table class="table rb-edit-table">
+        <thead><tr><th>Series</th>{% for pc in ch.periods %}<th>{{ cellinput("ch_p%d"|format(loop.index0), pc, "rb-hin", "Period") }}</th>{% endfor %}<th>Hide</th></tr></thead>
+        <tbody>{% for sr in ch.series %}{% set si = loop.index0 %}
+          <tr class="{% if sr.hidden %}is-off{% endif %}"><td>{{ cellinput("ch_s%d_name"|format(si), sr.name, "rb-cin", "Series name") }}</td>
+            {% for v in sr['values'] %}<td>{{ cellinput("ch_s%d_v%d"|format(si, loop.index0), v, "rb-cin rb-num", sr.name.value ~ " " ~ ch.periods[loop.index0].value) }}</td>{% endfor %}
+            <td><label class="check"><input type="checkbox" name="ch_s{{ si }}_hide" value="1" {% if sr.hidden %}checked{% endif %}><span class="sr-only">Hide series</span></label></td></tr>
+        {% else %}<tr><td colspan="{{ ch.periods|length + 2 }}" class="muted">No data for these periods.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="caption muted">Change a number, name or chart type and save: the chart redraws. ↻ Refresh from data only updates values nobody changed.</p>
+    </div>
+    {% endif %}
+
+    {% if s.type in ("chart", "text") or s.config.show_notes or s.notes %}
+    <div class="card" id="notes">
+      <div class="rb-table-head"><input class="input rb-ttitle" name="notes_title" value="{{ s.notes_title }}" aria-label="Notes heading"></div>
+      {{ md_editor("notes", s.notes, s.notes_title or "Notes", 8) }}
+    </div>
+    {% endif %}
+
+    {% if not layout and not child %}
+    <div class="card" id="generate">
+      <div class="rb-gen-sec">
+        <div>
+          <h2>Generate this section</h2>
+          <p class="caption muted">Saves your changes and makes this version the one the report shows. You can keep editing and generate again later.</p>
+          {% if tips %}<ul class="rb-tips">{% for t in tips %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        <button class="btn btn-primary" type="submit" name="action" value="generate">{{ "Generate again" if s.final else "Generate section" }}</button>
+      </div>
+    </div>
+    {% endif %}
+    {% if history %}
+    <details class="card rb-history">
+      <summary><b>Section history</b> <span class="caption muted">({{ history|length }} versions)</span></summary>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Version</th><th>Saved ({{ tz_label() }})</th><th>By</th><th>What</th><th class="right"></th></tr></thead>
+        <tbody>{% for v in history %}
+          <tr><td><b>v{{ v.rev }}</b>{% if v.rev == s.rev %} <span class="chip">current</span>{% endif %}</td><td class="tnum">{{ v.at|gst('%d %b %Y %I:%M %p', false) }}</td><td>{{ name(v.by) }}</td><td class="wrap">{{ v.what }}</td>
+            <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_section_version', report_id=report._id, sid=s.id, rev=v.rev) }}" target="_blank" rel="noopener">View</a>
+            {% if v.rev != s.rev %}<button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_section_restore', report_id=report._id, sid=s.id, rev=v.rev) }}" data-confirm-click="Restore version {{ v.rev }}? It becomes a new version; nothing is lost.">Restore</button>{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div>
+    </details>
+    {% endif %}
+
+    <div class="rb-bar">
+      {% if prev_id %}<a class="btn btn-outline" href="{{ url_for('tools.rb_section', report_id=report._id, sid=prev_id) }}">← Previous section</a>{% endif %}
+      <span class="caption muted">Section version {{ s.rev or 0 }}{% if s.edited_at %} · saved {{ s.edited_at|gst('%d %b %I:%M %p') }} by {{ name(s.edited_by) }}{% endif %}</span>
+      <span class="rb-bar-r">
+        {% if not layout %}<a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id, sid=s.id) }}" target="_blank" rel="noopener">View this section</a>{% endif %}
+        <button class="btn btn-outline" type="submit" name="action" value="save">Save draft</button>
+        <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else ("Save & back to " ~ kid.name if child else "Save & back to all sections") }}</button>
+      </span>
+    </div>
+  </form>
+</div>
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

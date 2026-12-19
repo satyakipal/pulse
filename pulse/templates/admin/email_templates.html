@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">What a ticket email shows for each screen: its subject and the fields it lists.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Screen</th><th>Subject pattern</th><th>Fields in email</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td><b>{{ r.screen.name }}</b></td><td class="mono wrap">{{ r.subject }}</td>
+        <td class="wrap">{% if r.fields %}{{ r.fields|map(attribute='label')|join(', ') }}{% else %}<span class="muted">None picked yet</span>{% endif %}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.email_template', screen_id=r.screen._id) }}">Edit template</a></td></tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">No screens yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

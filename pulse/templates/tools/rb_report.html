@@ -1,0 +1,80 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = None if layout else "build" %}
+{% block page_name %}Report builder / {{ "Report layout" if layout else report.ref }}{% endblock %}
+{% block subtitle %}{% if layout %}<p class="subtitle">The sections every new report gets, in this order, with their settings. Values shown are last month's data as a preview. Reports already started keep their sections.</p>{% else %}<p class="subtitle">{{ {"monthly": "Monthly", "weekly": "Weekly", "custom": "Custom range"}[report.kind] }} · {{ p.label }} (compared with {{ p.prev_label }}) · started by {{ name(report.created_by) }} {{ report.created_at|gst('%d %b %Y') }}</p>{% endif %}{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ report.version }}">{% endset %}
+{% if not layout %}
+<div class="card rb-head">
+  <form class="rb-title-form" method="post" action="{{ url_for('tools.rb_title', report_id=report._id) }}">{{ csrf }}
+    <label for="rb-name" class="sr-only">Report name</label>
+    <input class="input rb-name" id="rb-name" name="title" value="{{ report.title }}" maxlength="160">
+    <button class="btn btn-outline btn-sm" type="submit">Rename</button>
+  </form>
+  <div class="rb-head-actions">
+    <form method="post" action="{{ url_for('tools.rb_refresh', report_id=report._id) }}" data-confirm="Refresh every section from data? Values people changed are kept.">{{ csrf }}<button class="btn btn-outline" type="submit">↻ Refresh all from data</button></form>
+    <a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id) }}" target="_blank" rel="noopener">View report</a>
+    <a class="btn btn-primary" href="{{ url_for('tools.rb_pdf', report_id=report._id) }}">Download PDF</a>
+  </div>
+  <div class="rb-progress-line">
+    <span class="rb-prog" aria-hidden="true"><i style="width: {{ (100 * prog.generated / prog.total) if prog.total else 0 }}%"></i></span>
+    <span class="caption"><b>{{ prog.generated }} of {{ prog.total }}</b> sections generated · {{ prog.working }} in progress · {{ prog.todo }} not started.
+      View and PDF show each generated section's generated version and the current draft of the others.</span>
+  </div>
+</div>
+{% endif %}
+
+<div class="card table-card">
+  <div class="rb-table-head"><h2>Sections</h2>{% if layout %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_list') }}">← Reports</a>{% endif %}</div>
+  <div class="table-wrap">
+  <table class="table rb-sec-table">
+    <thead><tr><th>#</th><th>Section</th>{% if not layout %}<th>Status</th><th>Owner</th><th>Last change ({{ tz_label() }})</th>{% else %}<th>Ticket type</th>{% endif %}<th class="right"></th></tr></thead>
+    <tbody>
+    {% for s in report.sections %}{% set st = s.state or "todo" %}
+      <tr class="{% if s.hidden %}is-off{% endif %}">
+        <td><span class="rb-sec-n">{{ loop.index }}</span></td>
+        <td class="wrap"><a class="rb-sec-name" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">{{ s.title.value }}</a>
+          <br><span class="caption muted">{{ dict(types)[s.type].split(':')[0] }}{% if s.hidden %} · left out of the report{% endif %}</span></td>
+        {% if not layout %}
+        <td><span class="rb-state-chip st-{{ st }}">{{ states[st] }}</span>
+          {% if s.final %}<span class="caption muted">v{{ s.final.n }} {{ s.final.at|gst('%d %b', false) }}{% if changed(s) %} · edited since{% endif %}</span>{% endif %}</td>
+        <td>{{ name(s.owner) if s.owner else "—" }}</td>
+        <td class="tnum">{% if s.edited_at %}{{ s.edited_at|gst('%d %b %I:%M %p', false) }} · {{ name(s.edited_by) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        {% else %}
+        <td>{% for pm in parents if pm._id|string == s.config.parent_id %}{{ pm.emoji }} {{ pm.name }}{% else %}{% if s.type in ("grid", "tally", "text") %}<span class="muted">—</span>{% else %}<span class="rb-warn">Pick one in Settings</span>{% endif %}{% endfor %}</td>
+        {% endif %}
+        <td class="right rb-sec-actions">
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">{{ "Open" if not layout else "Preview" }}</a>
+          {% if layout %}
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>
+          <form class="inline" method="post" action="{{ url_for('tools.rb_move', report_id=report._id, sid=s.id) }}">{{ csrf }}<input type="hidden" name="dir" value="up"><button class="btn btn-ghost btn-sm" type="submit" aria-label="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
+          <form class="inline" method="post" action="{{ url_for('tools.rb_move', report_id=report._id, sid=s.id) }}">{{ csrf }}<input type="hidden" name="dir" value="down"><button class="btn btn-ghost btn-sm" type="submit" aria-label="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+          <form class="inline" method="post" action="{{ url_for('tools.rb_delete_section', report_id=report._id, sid=s.id) }}" data-confirm="Remove “{{ s.title.value }}” from the layout? Reports already started keep it.">{{ csrf }}<button class="btn btn-ghost btn-sm" type="submit" aria-label="Remove section">✕</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No sections.{% if layout %} Add one below.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if layout %}
+  <form class="rb-add" method="post" action="{{ url_for('tools.rb_add_section', report_id=report._id) }}">{{ csrf }}
+    <div class="field"><label for="rb-type">Add a section</label>
+      <select class="input select" id="rb-type" name="type">{% for k, l in types %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rb-parent">Ticket type</label>
+      <select class="input select" id="rb-parent" name="parent_id"><option value="">(not needed for text, status grid, tally)</option>{% for pm in parents %}<option value="{{ pm._id }}">{{ pm.emoji }} {{ pm.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rb-stitle">Title</label><input class="input" id="rb-stitle" name="title" maxlength="160" placeholder="e.g. Problem tickets – Issuers"></div>
+    <div class="field rb-add-go"><button class="btn btn-secondary" type="submit">+ Add section</button></div>
+  </form>
+  {% endif %}
+</div>
+
+{% if not layout and can_delete %}
+<div class="rb-more">
+  <form method="post" action="{{ url_for('tools.rb_delete', report_id=report._id) }}" data-confirm="Delete the {{ report.period.label }} report ({{ report.ref }}) and all its section history? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+</div>
+{% endif %}
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

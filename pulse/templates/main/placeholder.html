@@ -1,0 +1,11 @@
+{% extends "layout.html" %}
+{% block header %}<h1 class="title-line">{% if parent %}<span class="t-parent">{{ parent.emoji }} {{ parent.name }}</span><span class="t-sep" aria-hidden="true">/</span>{% endif %}<span class="t-page">{{ self.title() }}</span></h1>{{ self.subtitle() }}{% endblock %}
+{% block title %}<span class="title-emoji">{{ menu.emoji }}</span>{{ menu.name }}{% endblock %}
+{% block subtitle %}{% if menu.description %}<p class="subtitle">{{ menu.description }}</p>{% endif %}{% endblock %}
+{% block content %}
+<div class="card empty-state">
+  <div class="card-emoji">🛠️</div>
+  <h2>{{ menu.name }} is being built</h2>
+  <p class="muted">This sub menu doesn't have a screen yet.</p>
+</div>
+{% endblock %}

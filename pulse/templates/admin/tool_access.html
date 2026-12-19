@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% block title %}Tool access by role{% endblock %}
+{% block subtitle %}<p class="subtitle">Super Admins can always use every tool. Tick the other roles that may use each one. Bulk upload is set per user on their Edit page.</p>{% endblock %}
+{% block content %}
+<form class="card db-access narrow-card" method="post" action="{{ url_for('admin.tool_access') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for key, (label, about, roles) in tools.items() %}
+  <div class="tool-access">
+    <b>{{ label }}</b>
+    <span class="caption muted">{{ about }}</span>
+    <div class="tool-roles">
+      <label class="check"><input type="checkbox" checked disabled><span>Super Admin</span></label>
+      {% for r in roles %}<label class="check"><input type="checkbox" name="{{ key }}__roles" value="{{ r }}" {% if r in tool_roles[key] %}checked{% endif %}><span>{{ role_labels[r] }}</span></label>{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  <button class="btn btn-primary" type="submit">Save access</button>
+</form>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% extends "layout.html" %}
+{% block title %}Add user{% endblock %}
+{% block subtitle %}<p class="subtitle">They sign in with the temporary password and must choose their own at first sign-in.</p>{% endblock %}
+{% block content %}
+<form class="card narrow-card" method="post" action="{{ url_for('admin.user_new') }}" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label for="username">Username <span class="req">*</span></label><input class="input" id="username" name="username" value="{{ values.get('username', '') }}" required></div>
+  <div class="field"><label for="display_name">Display name</label><input class="input" id="display_name" name="display_name" value="{{ values.get('display_name', '') }}" placeholder="Satyaki Pal"></div>
+  <div class="field"><label for="email">Email</label><input class="input" type="email" id="email" name="email" value="{{ values.get('email', '') }}" placeholder="name@company.com"></div>
+  <div class="field"><label for="role">Role <span class="req">*</span></label>
+    <select class="input select" id="role" name="role">
+      {% for k, label in role_labels.items() %}<option value="{{ k }}" {% if values.get('role', 'viewer') == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <label class="check"><input type="checkbox" name="bulk_upload" value="1" {% if values.get('bulk_upload') %}checked{% endif %}><span>📤 Bulk upload allowed (Editors)</span></label>
+  <div class="field"><label for="password">Temporary password <span class="req">*</span></label><input class="input" id="password" name="password" type="text" required minlength="10" autocomplete="new-password">
+    <span class="caption">At least 10 characters with letters and numbers or symbols.</span></div>
+  <p class="caption">Menu permissions and dashboards follow the role until you change them on the user's Edit page.</p>
+  <div class="form-buttons"><button class="btn btn-primary" type="submit">Add user</button><a class="btn btn-outline" href="{{ url_for('admin.users') }}">Cancel</a></div>
+</form>
+{% endblock %}

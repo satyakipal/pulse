@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% set page_title = "Sign in" %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">{% endblock %}
+{% block body %}
+<div class="auth-page login-split">
+  <section class="auth-hero">
+    <div class="bubbles" aria-hidden="true">
+      {% for i in range(1, 9) %}<span class="bubble bb{{ i }}"></span>{% endfor %}
+    </div>
+    <div class="login-brand" data-login-brand>
+      <div class="logo-badge">
+        <div class="pulse-loader" aria-hidden="true">
+          <img class="pulse-loader-mark" src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="" width="160" height="115">
+          <span class="pulse-loader-ring"></span>
+        </div>
+      </div>
+      <div class="wordmark wordmark-lg">{{ app_name|lower }}</div>
+      <p class="login-caption">Never miss a beat</p>
+    </div>
+    <p class="hero-note">Maintained by DV OPS team</p>
+  </section>
+  <div class="auth-card">
+    <h1 class="auth-title">Welcome back</h1>
+    <p class="auth-sub">Sign in to continue to {{ app_name|lower }}.</p>
+    {% include "partials/flash.html" %}
+    <form method="post" autocomplete="on" data-login-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="username">Username</label>
+        <input class="input" id="username" name="username" required autofocus autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input class="input" id="password" name="password" type="password" required autocomplete="current-password">
+      </div>
+      <button class="btn btn-primary btn-block login-btn" type="submit" data-login-submit>Sign in</button>
+    </form>
+  </div>
+</div>
+<script>
+  /* While signing in, speed the pulse up so it reads as loading. */
+  (function () {
+    var form = document.querySelector("[data-login-form]");
+    if (!form) return;
+    form.addEventListener("submit", function () {
+      document.querySelector("[data-login-brand]").classList.add("is-loading");
+      var btn = form.querySelector("[data-login-submit]");
+      btn.textContent = "Signing in…";
+      setTimeout(function () { btn.disabled = true; }, 0);
+    });
+  })();
+</script>
+{% endblock %}

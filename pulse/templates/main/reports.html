@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Monthly, weekly and custom reports, and daily reports from the last 90 days, newest first.</p>{% endblock %}
+{% block content %}
+{% if built %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Report</th><th>Period</th><th>Sections generated</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in built %}{% set pg = progress(r) %}
+      <tr><td class="wrap"><b>🧾 {{ r.title }}</b> <span class="caption muted mono">{{ r.ref }}</span></td><td class="wrap">{{ r.period.label }}</td>
+        <td>{{ pg.generated }} of {{ pg.total }}{% if pg.generated == pg.total %} <span class="chip chip-c-green">complete</span>{% endif %}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_view', report_id=r._id) }}" target="_blank" rel="noopener">Open</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_pdf', report_id=r._id) }}">PDF</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Report</th><th>Period</th><th>Built ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+      <tr><td><b>📰 Daily update</b></td><td class="wrap">{{ r.label }}</td><td class="tnum">{{ r.at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('main.report_view', run_id=r._id) }}">Open</a></td></tr>
+    {% else %}
+      <tr><td colspan="4"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Reports show up here once a Super Admin switches on Daily reporting.</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

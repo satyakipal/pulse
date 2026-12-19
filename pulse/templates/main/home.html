@@ -1,0 +1,28 @@
+{% extends "layout.html" %}
+{% block title %}Welcome, {{ current_user.display_name }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Choose a menu to get started.</p>{% endblock %}
+{% block content %}
+{% if tree %}
+<div class="grid">
+  {% for node in tree %}
+  <a class="card card-link" href="{{ url_for('main.menu', slug=node.menu.slug) }}">
+    <div class="card-emoji">{{ node.menu.emoji or "📁" }}</div>
+    <h2>{{ node.menu.name }}</h2>
+    <p class="muted">{{ node.menu.description }}</p>
+    <span class="caption">{{ node.children|length }} sub menu{{ "" if node.children|length == 1 else "s" }}</span>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card empty-state">
+  <div class="card-emoji">🧭</div>
+  <h2>No menus yet</h2>
+  {% if is_super_admin %}
+  <p class="muted">Create your first parent menu and its sub menus in Portal Management.</p>
+  <a class="btn btn-primary" href="{{ url_for('admin.menus') }}">Set up menus</a>
+  {% else %}
+  <p class="muted">A Super Admin hasn't set up any menus yet.</p>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

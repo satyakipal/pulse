@@ -1,0 +1,57 @@
+{% extends "layout.html" %}
+{% import "partials/dash.html" as dv with context %}
+{% block title %}Entity tickets{% endblock %}
+{% block subtitle %}<p class="subtitle">Tickets by responsible entity · {{ d.per.label }}. Open counts are as of now; closed counts are for the period.</p>{% endblock %}
+{% block strip %}{{ dv.period_filter(d.per, d.filter_opts) }}{% endblock %}
+{% block content %}
+{% if not d.screens %}
+<div class="card empty-state"><h2>No entity field found</h2><p class="muted">This dashboard reads screens with a dropdown labelled "Responsible Entity" or "Assigned Entity".</p></div>
+{% else %}
+{% set k = d.kpi %}
+<div class="kpi-row">
+  {{ dv.kpi("Open", k.open, "plus " ~ k.progress ~ " in progress", "Status in the open group, e.g. Created, Open, Reopened") }}
+  {{ dv.kpi("Pending / On hold", k.pending, "waiting on someone", "Pending, On Hold, Blocked and similar") }}
+  {{ dv.kpi("Reopened", k.reopened, "in " ~ d.per.label) }}
+  {{ dv.kpi("Resolved / closed", k.closed, dv.delta(k.closed_d, d.per.prev_label)) }}
+  {{ dv.kpi("Oldest open", (k.oldest_days ~ " d") if k.oldest else "—", (k.oldest.entity ~ " · " ~ k.oldest.number) if k.oldest else "nothing open") }}
+</div>
+<div class="dash-grid g-11-10">
+  <div class="card dash-card">
+    <h3>Open and pending by entity <small>status grouped</small></h3>
+    {{ dv.stacked_rows(d.rows, d.groups, d.emax) }}
+  </div>
+  <div class="card dash-card">
+    <h3>Insights <small>{{ d.per.label }}</small></h3>
+    <div class="insights">{% for t in d.insights %}<div><b class="ic">{{ t.icon }}</b><span>{{ t.html|safe }}</span></div>{% endfor %}</div>
+  </div>
+</div>
+<div class="card dash-card">
+  <h3>Tickets by responsible entity and status <small>{{ d.screens|map(attribute="screen.name")|join(" + ") }} · closed statuses count {{ d.per.label }}</small></h3>
+  <div class="table-wrap"><table class="table ent-table">
+    <thead><tr><th>Responsible entity</th>{% for s in d.statuses %}<th class="c">{{ s }}</th>{% endfor %}<th class="c">Open + pending</th><th class="c">Total</th><th>Oldest open</th></tr></thead>
+    <tbody>{% for r in d.table %}
+      <tr><td><b>{{ r.name }}</b></td>
+      {% for c in r.cells %}<td class="c {% if c.n and c.group == 'pending' %}hot{% endif %}">{{ c.n or "·" }}</td>{% endfor %}
+      <td class="c"><b>{{ r.open }}</b></td><td class="c">{{ r.total }}</td>
+      <td class="muted">{% if r.oldest is not none %}{{ r.oldest }} day{{ "" if r.oldest == 1 else "s" }}{% else %}—{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+<div class="card dash-card">
+  <h3>Tickets <small>{{ d.ticket_total }} match · oldest first{% if d.ticket_total > d.tickets|length %} · first {{ d.tickets|length }} shown{% endif %}</small></h3>
+  {% if d.tickets %}
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>No</th><th>Ref ID</th><th>Title</th><th>Responsible entity</th><th>Priority</th><th>Status</th><th>Age</th><th>Owner</th></tr></thead>
+    <tbody>{% for t in d.tickets %}
+      {% set href = url_for('main.record', screen_slug=t.screen.slug, record_id=t.rec._id, mode='view') %}
+      <tr><td><a class="mono" href="{{ href }}">{{ t.rec.number }}</a></td>
+      <td class="mono">{{ t.refs.ref_id or "—" }}</td><td class="wrap">{{ t.title|truncate(70) }}</td><td>{{ t.rec.entity }}</td>
+      <td>{% if t.priority %}<span class="tag tag-prio">{{ t.priority }}</span>{% endif %}</td>
+      <td>{% if t.rec.status_label %}<span class="tag tag-{{ t.rec.group }}">{{ t.rec.status_label }}</span>{% else %}—{% endif %}</td>
+      <td class="tnum">{% if t.age is not none %}{{ t.age }} day{{ "" if t.age == 1 else "s" }}{% endif %}</td><td>{{ owner_name(t.rec.owner) }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty-note">No tickets match these filters.</div>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

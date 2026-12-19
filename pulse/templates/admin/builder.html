@@ -1,0 +1,110 @@
+{% extends "layout.html" %}
+{% macro post(action, fields, label, cls="icon-btn", disabled=False, title="") %}
+<form method="post" action="{{ action }}" class="inline">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% for k, v in fields.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+  <button class="{{ cls }}" {% if disabled %}disabled{% endif %} title="{{ title or label }}" aria-label="{{ title or label }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.screens') }}">← Screens</a>{% endblock %}
+{% block subtitle %}<p class="subtitle">Records are called <b>{{ screen.record_label }}</b>. Changes apply immediately to the live form.</p>{% endblock %}
+{% block actions %}
+  <a class="btn btn-outline" href="{{ url_for('admin.email_template', screen_id=screen._id) }}">✉ Email template</a>
+  <a class="btn btn-outline" href="{{ url_for('admin.preview', screen_id=screen._id) }}">Preview form</a>
+{% endblock %}
+{% block content %}
+<details class="card details-card">
+  <summary><h2>Screen details</h2></summary>
+  <form method="post" action="{{ url_for('admin.screen_meta', screen_id=screen._id) }}" class="row-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tab" value="{{ tab.id }}">
+    <div class="field"><label>Screen name</label><input class="input" name="name" value="{{ screen.name }}" required></div>
+    <div class="field"><label>Record label</label><input class="input" name="record_label" value="{{ screen.record_label }}" required></div>
+    <div class="field grow"><label>Description</label><input class="input" name="description" value="{{ screen.description }}"></div>
+    <button class="btn btn-secondary" type="submit">Save</button>
+  </form>
+</details>
+
+<div class="card builder">
+  <div class="form-tabs builder-tabs">
+    {% for t in tabs %}
+      <a class="form-tab {% if t.id == tab.id %}active{% endif %}" href="{{ url_for('admin.builder', screen_id=screen._id, tab=t.id) }}">{{ loop.index }}. {{ t.name }}</a>
+    {% endfor %}
+    <form method="post" action="{{ url_for('admin.tab_action', screen_id=screen._id) }}" class="add-tab">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="add">
+      <input class="input input-sm" name="name" placeholder="New tab name" required aria-label="New tab name">
+      <button class="btn btn-secondary btn-sm" type="submit">+ Add tab</button>
+    </form>
+  </div>
+
+  <div class="tab-tools">
+    <form method="post" action="{{ url_for('admin.tab_action', screen_id=screen._id) }}" class="inline rename">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="rename"><input type="hidden" name="tab_id" value="{{ tab.id }}">
+      <input class="input input-sm" name="name" value="{{ tab.name }}" required aria-label="Tab name">
+      <button class="btn btn-outline btn-sm" type="submit">Rename</button>
+    </form>
+    <div class="row-actions">
+      {% set tab_index = tabs.index(tab) %}
+      {{ post(url_for('admin.tab_action', screen_id=screen._id), {"action": "move", "tab_id": tab.id, "direction": "up"}, "←", disabled=tab_index == 0, title="Move tab left") }}
+      {{ post(url_for('admin.tab_action', screen_id=screen._id), {"action": "move", "tab_id": tab.id, "direction": "down"}, "→", disabled=tab_index == tabs|length - 1, title="Move tab right") }}
+      {{ post(url_for('admin.tab_action', screen_id=screen._id), {"action": "delete", "tab_id": tab.id}, "Delete tab", cls="btn btn-ghost btn-sm danger", disabled=fields or tabs|length == 1) }}
+    </div>
+  </div>
+
+  <div class="form-grid builder-grid">
+    {% for f in fields %}
+    {% set ctx = {"tab": tab.id} %}
+    <div class="ff ff-{{ f.width or 'third' }}">
+      <div class="field-card">
+        <div class="field-card-head">
+          <div>
+            <div class="field-card-label">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</div>
+            <div class="caption mono">{{ f.key }} · {{ controls[f.control][0] }}</div>
+          </div>
+          <div class="row-actions">
+            {{ post(url_for('admin.field_move', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "direction": "up"}, "↑", disabled=loop.first, title="Move up") }}
+            {{ post(url_for('admin.field_move', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "direction": "down"}, "↓", disabled=loop.last, title="Move down") }}
+          </div>
+        </div>
+        <div class="field-flags">
+          {% for flag, label in [("required", "Mandatory"), ("show_in_list", "Show in list"), ("searchable", "Searchable")] %}
+            {% if not (flag == "searchable" and f.control == "file") and not (flag == "required" and f.control in ("auto_number", "checkbox")) %}
+            {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": flag, "value": "0" if f[flag] else "1"},
+                    ("✓ " if f[flag] else "") ~ label, cls="toggle " ~ ("on" if f[flag] else "off"), title=("Turn off " if f[flag] else "Turn on ") ~ label) }}
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="field-card-foot">
+          <span class="caption">{{ widths[f.width or 'third'] }}{% if f.options %} · {{ f.options|selectattr('active')|list|length }} options{% endif %}{% if f.columns %} · {{ f.columns|length }} columns{% endif %}{% if f.fit %} · fits in list{% endif %}{% if f.max_char %} · max {{ f.max_char }}{% endif %}</span>
+          <div class="row-actions">
+            <a class="btn btn-outline btn-sm" href="{{ url_for('admin.field_form', screen_id=screen._id, field_id=f.id) }}">Edit</a>
+            {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": "active", "value": "0"}, "Remove", cls="btn btn-ghost btn-sm danger", title="Remove from the form (stored values are kept)") }}
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+    <a class="ff ff-third add-field" href="{{ url_for('admin.field_form', screen_id=screen._id, tab=tab.id) }}">
+      <span class="add-plus">+</span><span>Add field to {{ tab.name }}</span>
+    </a>
+  </div>
+</div>
+
+{% if archived %}
+<div class="card">
+  <h2>Removed fields</h2>
+  <p class="muted">These fields are hidden from the form. Their stored values are kept, so you can restore them. <b>Delete permanently</b> removes the field and its saved values from every record; it can't be undone.</p>
+  <ul class="plain-list">
+    {% for f in archived %}
+    <li><span>{{ f.label }} <span class="caption mono">{{ f.key }}</span></span>
+      <span class="row-actions">
+      {{ post(url_for('admin.field_flag', screen_id=screen._id, field_id=f.id), {"tab": tab.id, "flag": "active", "value": "1"}, "Restore", cls="btn btn-outline btn-sm") }}
+      <form method="post" action="{{ url_for('admin.field_purge', screen_id=screen._id, field_id=f.id) }}"
+            data-confirm="Delete {{ f.label }} permanently? Its saved values are removed from every record and this can't be undone.">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="tab" value="{{ tab.id }}">
+        <button class="btn btn-danger-outline btn-sm" type="submit">Delete permanently</button>
+      </form></span></li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}
+{% endblock %}

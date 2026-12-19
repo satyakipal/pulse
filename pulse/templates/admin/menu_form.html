@@ -1,0 +1,67 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('admin.menus') }}">← Menus</a>{% endblock %}
+{% block subtitle %}{% if parent %}<p class="subtitle">Under {{ parent.emoji }} {{ parent.name }}</p>{% endif %}{% endblock %}
+{% block content %}
+<form class="card narrow" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if parent %}<input type="hidden" name="parent_id" value="{{ parent._id }}">{% endif %}
+  <div class="field">
+    <label>Emoji</label>
+    <div class="emoji-picker" data-emoji-picker>
+      <input class="input emoji-input" name="emoji" value="{{ values.emoji or '' }}" maxlength="16" aria-label="Emoji" data-emoji-value>
+      <div class="emoji-grid">
+        {% for e in emojis %}<button type="button" class="emoji-opt {% if values.emoji == e %}selected{% endif %}" data-emoji="{{ e }}">{{ e }}</button>{% endfor %}
+      </div>
+      <span class="caption">Pick one, or type or paste any emoji in the box.</span>
+    </div>
+  </div>
+  <div class="field">
+    <label for="name">Name <span class="req">*</span></label>
+    <input class="input" id="name" name="name" value="{{ values.name or '' }}" maxlength="60" required placeholder="{{ 'Create Incident' if is_child else 'Incident Management' }}">
+  </div>
+  <div class="field">
+    <label for="description">Short description</label>
+    <input class="input" id="description" name="description" value="{{ values.description or '' }}" maxlength="200" placeholder="{{ 'Log a new P1 or P2 incident' if is_child else 'Track P1 and P2 incidents' }}">
+  </div>
+  {% if not is_child %}
+  <div class="field">
+    <label for="acronym">Acronym for record numbers</label>
+    <input class="input mono" id="acronym" name="acronym" value="{{ values.acronym or '' }}" maxlength="3" placeholder="auto, e.g. IM" style="width: 120px; text-transform: uppercase">
+    <span class="caption">2-3 letters. Records created under this menu are numbered MM-YY-<b>ACRONYM</b>-001; the counter restarts at 001 each month.</span>
+  </div>
+  {% if menu %}
+  <div class="field">
+    <label for="ledger_id">Ledger (for older tickets)</label>
+    <select class="input select" id="ledger_id" name="ledger_id">
+      {% for c in ledgers %}<option value="{{ c._id }}" {% if ledger and ledger._id == c._id %}selected{% endif %}>{{ c.emoji }} {{ c.name }}</option>{% endfor %}
+      {% if not ledgers %}<option value="">No list sub menu yet</option>{% endif %}
+    </select>
+    <span class="caption">Text searches cover the last 6 months. When nothing is found, users are sent to this list to search older tickets by picking a time frame.</span>
+  </div>
+  {% endif %}
+  {% endif %}
+  {% if is_child %}
+  {% set current = (values.view or 'placeholder') ~ (':' ~ values.screen_id if values.screen_id and values.view != 'placeholder' else '') %}
+  <div class="field">
+    <label for="target">Opens <span class="req">*</span></label>
+    <select class="input select" id="target" name="target">
+      {% for s in screens %}
+      <optgroup label="Screen: {{ s.name }}">
+        <option value="create:{{ s._id }}" {% if current == 'create:' ~ s._id %}selected{% endif %}>{{ s.name }} · Create form</option>
+        <option value="list:{{ s._id }}" {% if current == 'list:' ~ s._id %}selected{% endif %}>{{ s.name }} · List &amp; search</option>
+      </optgroup>
+      {% endfor %}
+      <option value="placeholder" {% if current == 'placeholder' %}selected{% endif %}>Placeholder (build later)</option>
+    </select>
+    <span class="caption">{% if screens %}Pick the screen and what this sub menu shows.{% else %}No screens yet. <a href="{{ url_for('admin.screens') }}">Create a screen first</a>, then come back.{% endif %}</span>
+  </div>
+  {% endif %}
+  {% if menu %}
+  <label class="check"><input type="checkbox" name="active" value="1" {% if values.get('active', True) not in (False, None, '') %}checked{% endif %}><span>Visible in the sidebar</span></label>
+  {% endif %}
+  <div class="form-buttons">
+    <button class="btn btn-primary" type="submit">{{ "Save" if menu else "Create" }}</button>
+    <a class="btn btn-outline" href="{{ url_for('admin.menus') }}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

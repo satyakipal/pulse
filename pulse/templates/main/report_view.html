@@ -1,0 +1,6 @@
+{% extends "layout.html" %}
+{% block breadcrumb %}<a class="crumb" href="{{ url_for('main.reports') }}">← Reports</a>{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ run.label }} · built {{ run.at|gst('%d %b %Y %I:%M %p') }}</p>{% endblock %}
+{% block content %}
+<iframe class="report-frame" src="{{ url_for('main.report_html', run_id=run._id) }}" title="{{ run.subject }}"></iframe>
+{% endblock %}

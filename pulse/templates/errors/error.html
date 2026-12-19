@@ -1,0 +1,17 @@
+{% extends "layout.html" if current_user.is_authenticated else "base.html" %}
+{% block content %}
+<div class="card empty-state">
+  <span class="pill-tag">{{ code }}</span>
+  <h2 style="margin-top: 16px">{{ title }}</h2>
+  <p class="muted">{{ message }}</p>
+  <a class="btn btn-primary" href="{{ url_for('main.home') }}">Go to Dashboard</a>
+</div>
+{% endblock %}
+{% block body %}
+  {% if current_user.is_authenticated %}{{ super() }}{% else %}
+  <div class="auth-page"><div class="auth-card">
+    <h1>{{ title }}</h1><p class="muted">{{ message }}</p>
+    <a class="btn btn-primary" href="{{ url_for('auth.login') }}">Sign in</a>
+  </div></div>
+  {% endif %}
+{% endblock %}

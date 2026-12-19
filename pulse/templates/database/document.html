@@ -1,0 +1,9 @@
+{% extends "layout.html" %}
+{% block title %}{{ name }} · {{ doc_id }}{% endblock %}
+{% block subtitle %}<p class="subtitle"><a href="{{ url_for('database.collection', name=name) }}">← {{ name }}</a> · Read only</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="db-doc-head"><b class="mono">{{ doc_id }}</b><button class="btn btn-outline btn-sm" type="button" data-copy-json>Copy JSON</button></div>
+  <pre class="db-json" id="db-json">{{ body }}</pre>
+</div>
+{% endblock %}

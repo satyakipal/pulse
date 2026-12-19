@@ -1,0 +1,90 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = "build" %}
+{% block page_name %}Report builder / {{ report.period.label }} / {{ kid.name }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Report period {{ p.first.strftime('%d %b %Y') }} – {{ p.last.strftime('%d %b %Y') }}. Add a section, build its query, tick the tickets for its table.</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
+<div class="rb-layout">
+  <nav class="card rb-nav" aria-label="Ticket types">
+    <p class="rb-nav-period"><span class="caption muted">Report period</span><b>{{ p.label }}</b><span class="caption">{{ p.first.strftime('%d %b') }} – {{ p.last.strftime('%d %b %Y') }}</span></p>
+    <p class="nav-label">Ticket types</p>
+    {% for k in kids %}
+      <a class="rb-nav-link {% if k._id == kid._id %}active{% endif %}" href="{{ url_for('tools.rb_child', report_id=report._id, pid=k._id) }}" {% if k._id == kid._id %}aria-current="page"{% endif %}>
+        <span>{{ k.emoji }} {{ k.name }}</span><i class="rb-dot st-{{ k.info.state }}" title="{{ child_states[k.info.state] }}"><span class="sr-only">{{ child_states[k.info.state] }}</span></i></a>
+    {% endfor %}
+    <a class="rb-nav-back" href="{{ url_for('tools.rb_report', report_id=report._id) }}">← All ticket types</a>
+  </nav>
+
+  <div class="rb-main">
+    <div class="card rb-sec-head">
+      <div class="rb-sec-title">
+        <h2 class="rb-kid-name">{{ kid.emoji }} {{ kid.name }}</h2>
+        <span class="rb-kid st-{{ info.state }}"><i class="rb-dot st-{{ info.state }}" aria-hidden="true"></i>{{ child_states[info.state] }}{% if info.state == "complete" and info.marked_by %} · {{ name(info.marked_by) }} {{ info.marked_at|gst('%d %b %I:%M %p', false) }}{% endif %}</span>
+      </div>
+      <div class="rb-sec-tools">
+        {% if info.sections %}
+        <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_view', report_id=report._id, child=kid._id) }}" target="_blank" rel="noopener">View {{ kid.name }}</a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_pdf', report_id=report._id, child=kid._id) }}">PDF</a>
+        {% endif %}
+        <form class="inline" method="post">{{ csrf }}
+          {% if info.state == "complete" %}<button class="btn btn-outline btn-sm" type="submit" name="action" value="reopen">Reopen</button>
+          {% else %}<button class="btn btn-primary btn-sm" type="submit" name="action" value="complete" {% if not info.sections %}disabled title="Add a section first"{% endif %}>✓ Mark complete</button>{% endif %}
+        </form>
+      </div>
+    </div>
+
+    <form class="card" method="post" id="range">{{ csrf }}
+      <h2>Time range</h2>
+      <div class="rb-find-date">
+        <div class="field"><label for="c-from">From</label><input class="input" id="c-from" type="date" name="from" required value="{{ info.first.isoformat() }}"></div>
+        <div class="field"><label for="c-to">To (inclusive)</label><input class="input" id="c-to" type="date" name="to" required value="{{ info.last.isoformat() }}"></div>
+        <div class="field rb-add-go"><button class="btn btn-outline" type="submit" name="action" value="range" {% if info.sections %}data-confirm-click="Change the time range? Every section of {{ kid.name }} runs its query again: tickets found are listed, notes and edited cells of tickets still found are kept."{% endif %}>Apply</button></div>
+        {% if info.custom_range %}<div class="field rb-add-go"><button class="btn btn-ghost" type="submit" name="action" value="reset_range">Use the report period</button></div>{% endif %}
+      </div>
+      <p class="caption muted">Starts as the report period ({{ p.label }}). Every section's query uses it.</p>
+    </form>
+
+    <div class="card table-card">
+      <div class="rb-table-head"><h2>Sections</h2></div>
+      <div class="table-wrap">
+      <table class="table rb-sec-table">
+        <thead><tr><th>#</th><th>Section</th><th>Tickets</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+        <tbody>
+        {% for s in info.sections %}{% set t = (s.content or {}).tables.tickets if (s.content or {}).tables else none %}
+          <tr class="{% if s.hidden %}is-off{% endif %}">
+            <td><span class="rb-sec-n">{{ loop.index }}</span></td>
+            <td class="wrap"><a class="rb-sec-name" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">{{ s.title.value }}</a>{% if s.hidden %}<br><span class="caption muted">left out of the report</span>{% endif %}</td>
+            <td class="tnum">{{ t.rows|rejectattr('hidden')|list|length if t else 0 }}</td>
+            <td class="tnum">{% if s.edited_at %}{{ s.edited_at|gst('%d %b %I:%M %p', false) }} · {{ name(s.edited_by) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+            <td class="right rb-sec-actions">
+              <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">Open</a>
+              <a class="btn btn-ghost btn-sm" href="{{ url_for('tools.rb_view', report_id=report._id, sid=s.id) }}" target="_blank" rel="noopener">View</a>
+              <form class="inline" method="post" data-confirm="Delete the section “{{ s.title.value }}”? Its table and notes go too.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" name="action" value="delete:{{ s.id }}" aria-label="Delete {{ s.title.value }}">Delete</button></form>
+            </td>
+          </tr>
+        {% else %}
+          <tr><td colspan="5" class="muted">No sections yet. Add one below{% if tpl %}, or use the saved template{% endif %}.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <form class="rb-add" method="post">{{ csrf }}
+        <div class="field"><label for="c-title">Section name</label><input class="input" id="c-title" name="title" maxlength="160" required placeholder="e.g. Open problems – ICP / DDA"></div>
+        <div class="field rb-add-go"><button class="btn btn-secondary" type="submit" name="action" value="add">+ Add section</button></div>
+      </form>
+      <p class="caption muted">Next you build the section's query (date field, field conditions, columns), search, and tick the tickets for its table.</p>
+    </div>
+
+    <div class="card">
+      <h2>Template</h2>
+      <p class="caption">A template keeps {{ kid.name }}'s sections: their names, queries and columns. New reports start with it, each query run for the new report's time range.</p>
+      {% if tpl %}<p class="caption muted">Saved template: {{ tpl.sections|length }} section{{ "" if tpl.sections|length == 1 else "s" }} ({{ tpl.sections|map(attribute='title')|join(', ') }}) · {{ name(tpl.by) }} {{ tpl.at|gst('%d %b %Y') }}</p>{% endif %}
+      <form class="rb-actions-left" method="post">{{ csrf }}
+        <button class="btn btn-outline" type="submit" name="action" value="save_tpl" {% if not info.sections %}disabled title="Add a section first"{% endif %} {% if tpl %}data-confirm-click="Replace the saved template with this report's {{ info.sections|length }} sections?"{% endif %}>{{ "Update template" if tpl else "Save as template" }}</button>
+        {% if tpl %}<button class="btn btn-outline" type="submit" name="action" value="use_tpl" {% if info.sections %}data-confirm-click="Add the template's {{ tpl.sections|length }} sections to the ones already here?"{% endif %}>Add sections from template</button>{% endif %}
+      </form>
+    </div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

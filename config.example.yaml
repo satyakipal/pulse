@@ -1,0 +1,54 @@
+# Pulse configuration. Copy to config.yaml (git-ignored) and edit.
+# Every value can be overridden by an environment variable named
+# PULSE__<SECTION>__<KEY>, e.g. PULSE__MONGO__URI or PULSE__BOOTSTRAP_ADMIN__PASSWORD.
+# Point to a different file with PULSE_CONFIG=/path/to/config.yaml.
+
+app:
+  name: Pulse
+  # Long random string. Generate with: python3 -c "import secrets; print(secrets.token_hex(32))"
+  secret_key: change-me
+  debug: false
+  # Set true when served over HTTPS so session cookies are marked Secure.
+  session_cookie_secure: false
+  session_lifetime_minutes: 480
+  # Look of the portal: aurora (light lavender), sunrise (warm peach) or vivid (indigo sidebar).
+  theme: aurora
+  # Every system timestamp (created, updated, audit, notifications, exports) is shown in this zone.
+  timezone: Asia/Dubai
+  timezone_label: GST
+
+mongo:
+  uri: mongodb://localhost:27017
+  db_name: pulse
+  server_selection_timeout_ms: 5000
+
+storage:
+  # Directory where uploaded attachments are written. Created on startup if missing.
+  upload_path: ./storage/uploads
+  # Background Excel exports (kept 7 days, then deleted by the export worker).
+  # Leave empty to use an "exports" folder next to upload_path.
+  export_path: ""
+  max_upload_mb: 25
+
+mail:
+  # Outgoing mail for "Email ticket" (mail icon on every list row). Leave host empty to switch it off.
+  # Password can also come from the environment: PULSE__MAIL__PASSWORD
+  host: ""              # e.g. smtp.office365.com or your company relay
+  port: 25
+  starttls: true        # use STARTTLS when the server offers it (skipped otherwise)
+  ssl: false            # true for SMTPS on port 465 (then starttls: false)
+  username: ""          # leave empty for a relay without login (most internal relays)
+  password: ""
+  from_address: ""      # e.g. pulse-noreply@company.com
+  from_name: Pulse
+  base_url: ""          # portal address used in "Open ticket" links, e.g. http://az1hp-as02-bc2:6006
+
+bootstrap_admin:
+  # Seeded only when no active Super Admin exists. The user must change the
+  # password at first sign-in.
+  username: admin
+  password: ChangeMe!2026
+  display_name: Super Admin
+
+logging:
+  level: INFO

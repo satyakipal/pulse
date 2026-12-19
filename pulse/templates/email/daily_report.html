@@ -1,0 +1,96 @@
+{%- set INK = "#0d253d" %}{% set MUTE = "#5b6a7d" %}{% set LINE = "#ece7f7" %}{% set SOFT = "#f7f5ff" %}{% set BRAND = "#533afd" -%}
+{%- macro chip(text) -%}
+{%- set g = status_group(text) -%}
+{%- if "reopen" in (text or "")|lower %}{% set c = ("#ffe9d6", "#8a3b00") %}{% elif g == "closed" %}{% set c = ("#e3f6ec", "#11683d") %}{% elif g == "progress" %}{% set c = ("#fff1d6", "#7a4b00") %}{% elif g == "pending" %}{% set c = ("#fde8f3", "#8a1f5c") %}{% else %}{% set c = ("#eef0ff", "#3b2fc9") %}{% endif -%}
+<span style="display:inline-block;padding:2px 9px;border-radius:999px;background:{{ c[0] }};color:{{ c[1] }};font-size:11.5px;font-weight:600;white-space:nowrap">{{ text }}</span>
+{%- endmacro -%}
+{%- macro pchip(text) -%}
+{%- set t = (text or "")[:2] -%}{%- if t in ("P0", "P1") %}{% set c = ("#ffe4e1", "#a02a1c") %}{% elif t == "P2" %}{% set c = ("#fff1d6", "#7a4b00") %}{% elif t == "P3" %}{% set c = ("#e8f1ff", "#1c4f9c") %}{% else %}{% set c = ("#eef0f3", "#3e4a59") %}{% endif -%}
+{% if text %}<span style="display:inline-block;padding:2px 9px;border-radius:999px;background:{{ c[0] }};color:{{ c[1] }};font-size:11.5px;font-weight:600;white-space:nowrap">{{ text }}</span>{% endif %}
+{%- endmacro -%}
+{%- macro n(v) %}{{ "–" if not v else v }}{% endmacro -%}
+{%- macro th(label, right=true) %}<th align="{{ 'right' if right else 'left' }}" style="padding:7px 8px;border-bottom:2px solid {{ LINE }};font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:{{ MUTE }};font-weight:700">{{ label }}</th>{% endmacro -%}
+{%- macro td(v, right=true, bold=false, strong=false) %}<td align="{{ 'right' if right else 'left' }}" style="padding:7px 8px;border-bottom:1px solid {{ LINE }};font-size:13px;color:{{ INK }};{% if bold %}font-weight:700;background:{{ SOFT }}{% elif strong %}font-weight:700{% endif %}">{{ v }}</td>{% endmacro -%}
+{%- macro tstart() %}<div style="overflow-x:auto"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:6px 0 4px;min-width:480px">{% endmacro -%}
+{%- macro tend() %}</table></div>{% endmacro -%}
+{%- macro h3(text, sub="") %}<div style="margin:18px 0 2px;font-size:14px;font-weight:700;color:{{ INK }}">{{ text }}</div>{% if sub %}<div style="font-size:12px;color:{{ MUTE }}">{{ sub }}</div>{% endif %}{% endmacro -%}
+{%- macro kpis(items) -%}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+{% for label, value in items %}<td class="stack" width="{{ (100 / items|length)|int }}%" style="padding:4px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{ SOFT }};border-radius:12px"><tr><td style="padding:12px 14px"><div style="font-size:24px;font-weight:700;color:{{ INK }};line-height:1.1">{{ value }}</div><div style="font-size:12px;color:{{ MUTE }};margin-top:3px">{{ label }}</div></td></tr></table></td>{% endfor %}
+</tr></table>
+{%- endmacro -%}
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ app_name }} daily update · {{ label }}</title><style>
+body{margin:0;padding:0;background:#f3f1ff}
+@media only screen and (max-width:700px){.wrap{width:100% !important}.px{padding-left:12px !important;padding-right:12px !important}.stack{display:block !important;width:100% !important;box-sizing:border-box}}
+</style></head><body style="margin:0;background:#f3f1ff;font-family:Inter,Segoe UI,Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1ff"><tr><td align="center" style="padding:24px 8px">
+<table role="presentation" class="wrap" width="760" cellpadding="0" cellspacing="0" style="width:760px;background:#ffffff;border-radius:16px;overflow:hidden">
+<tr><td style="background:linear-gradient(120deg,#533afd 0%,#8b5cf6 55%,#ec4899 100%);background-color:#533afd;padding:22px 28px" class="px">
+ <div style="font-size:12px;letter-spacing:.12em;color:#e4ddff;font-weight:700">{{ app_name|upper }} · DAILY UPDATE</div>
+ <div style="font-size:24px;font-weight:700;color:#ffffff;margin-top:4px">{{ label }}</div>
+ <div style="font-size:13px;color:#f1edff;margin-top:4px">{{ window_name }} · {{ tz }} · sent {{ sent_at }} {{ tz }}</div>
+</td></tr>
+{% set shown = tracks|selectattr("shown")|list %}
+{% if "summary" in sections %}
+<tr><td class="px" style="padding:16px 28px 6px">
+ {{ kpis([("Tickets created", total.created_n), ("Resolved / done", total.closed_n), ("Reopened", total.reopened_n), ("Open now", total.open_n), ("People active", people|length)]) }}
+ <div style="font-size:16px;font-weight:700;color:{{ INK }};margin:14px 0 0">All tracks at a glance</div>
+ {{ tstart() }}<tr>{{ th("Track", false) }}{{ th("Created") }}{{ th("Resolved / done") }}{{ th("Reopened") }}{{ th("Open now") }}</tr>
+ {% for t in tracks %}<tr>{{ td((t.parent.emoji or "") ~ " " ~ t.parent.name, false) }}{% if t.active %}{{ td(n(t.created_n)) }}{{ td(n(t.closed_n)) }}{{ td(n(t.reopened_n)) }}{% else %}<td colspan="3" align="right" style="padding:7px 8px;border-bottom:1px solid {{ LINE }};font-size:12.5px;color:{{ MUTE }}">No activity in this period</td>{% endif %}{{ td(n(t.open_n)) }}</tr>{% endfor %}
+ <tr>{{ td("Total", false, true) }}{{ td(n(total.created_n), true, true) }}{{ td(n(total.closed_n), true, true) }}{{ td(n(total.reopened_n), true, true) }}{{ td(n(total.open_n), true, true) }}</tr>{{ tend() }}
+</td></tr>
+{% endif %}
+{% if "people" in sections %}
+<tr><td class="px" style="padding:6px 28px">
+ <div style="font-size:16px;font-weight:700;color:{{ INK }};margin:8px 0 0">Who worked</div>
+ <div style="font-size:12px;color:{{ MUTE }}">All tracks. Updated = any saved change. Resolved = moved to a closed status.</div>
+ {% if people %}{{ tstart() }}<tr>{{ th("Person", false) }}{{ th("Created") }}{{ th("Updated") }}{{ th("Resolved / closed") }}{{ th("Comments") }}</tr>
+ {% for p in people %}<tr>{{ td(p.name, false) }}{{ td(n(p.created)) }}{{ td(n(p.updated)) }}{{ td(n(p.resolved)) }}{{ td(n(p.comments)) }}</tr>{% endfor %}{{ tend() }}
+ {% else %}<div style="font-size:13px;color:{{ MUTE }};padding:8px 0">Nobody created or changed a ticket in this period.</div>{% endif %}
+</td></tr>
+{% endif %}
+{% for t in shown %}
+<tr><td class="px" style="padding:6px 28px 4px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {{ LINE }};border-radius:14px"><tr><td style="padding:14px 18px 16px">
+ <div style="font-size:18px;font-weight:700;color:{{ INK }}">{{ t.parent.emoji }} {{ t.parent.name }} {% if t.parent.acronym %}<span style="font-size:12px;color:{{ BRAND }};font-weight:600">{{ t.parent.acronym }}</span>{% endif %}</div>
+ {% if not t.active %}
+ <div style="font-size:13px;color:{{ MUTE }};padding-top:4px">No activity in this period: no tickets were created or changed.{% if t.open_n %} {{ t.open_n }} still open.{% endif %}</div>
+ {% else %}
+ <div style="font-size:13px;color:{{ MUTE }};padding:3px 0 10px">{{ t.created_n }} created · {{ t.closed_n }} resolved or closed · {{ t.reopened_n }} reopened · {{ t.changes_n }} status changes · {{ t.open_n }} open now</div>
+ {{ kpis([("Created", t.created_n), ("Resolved / done", t.closed_n), ("Reopened", t.reopened_n), ("Open now", t.open_n)]) }}
+ {% if t.status_rows %}{{ h3("Status movement", "Moved into each status in this period, and the open total in that status now") }}
+ {{ tstart() }}<tr>{{ th("Status", false) }}{{ th("Moved in") }}{{ th("Open now") }}</tr>
+ {% for r in t.status_rows %}<tr>{{ td(chip(r.label), false) }}{{ td(n(r.moved)) }}{{ td("n/a" if r.now is none else n(r.now)) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% if t.transitions %}{{ h3("Status changes", "From → to") }}
+ {{ tstart() }}<tr>{{ th("From", false) }}{{ th("To", false) }}{{ th("Tickets") }}</tr>
+ {% for r in t.transitions %}<tr>{{ td(chip(r.old) if r.old != "–" else "–", false) }}{{ td(chip(r.new), false) }}{{ td(r.n) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% if t.prio and t.prio.rows %}{{ h3(t.pf.label ~ " × status", "Open tickets in each status now; created and resolved in this period") }}
+ {{ tstart() }}<tr>{{ th(t.pf.label, false) }}{{ th("Created") }}{% for c in t.prio.cols %}{{ th(c) }}{% endfor %}{{ th("Resolved / done") }}</tr>
+ {% for r in t.prio.rows %}<tr>{{ td(pchip(r.label), false) }}{{ td(n(r.created)) }}{% for v in r.cells %}{{ td(n(v)) }}{% endfor %}{{ td(n(r.closed)) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% for g in t.groups %}{{ h3("By " ~ g.label|lower ~ (" and " ~ g.name_label|lower if g.name_label else "")) }}
+ {{ tstart() }}<tr>{{ th(g.label, false) }}{% if g.name_label %}{{ th(g.name_label, false) }}{% endif %}{{ th("Created") }}{{ th("Resolved / done") }}{{ th("Open now") }}</tr>
+ {% for r in g.rows if r.created or r.closed or r.open %}<tr>{{ td(r.label, false, false, g.name_label != "") }}{% if g.name_label %}{{ td("", false) }}{% endif %}{{ td(n(r.created)) }}{{ td(n(r.closed)) }}{{ td(n(r.open)) }}</tr>
+ {% if g.name_label %}{% for k in r.kids if (k.created or k.closed) and k.label != "Not set" %}<tr>{{ td("", false) }}{{ td(k.label, false) }}{{ td(n(k.created)) }}{{ td(n(k.closed)) }}{{ td(n(k.open)) }}</tr>{% endfor %}{% endif %}
+ {% endfor %}{{ tend() }}{% endfor %}
+ {% if t.created_list %}{{ h3("Created in this period", "" if t.created_n <= t.created_list|length else "Newest " ~ t.created_list|length ~ " of " ~ t.created_n) }}
+ {{ tstart() }}<tr>{{ th("Number", false) }}{% if t.pf %}{{ th(t.pf.label, false) }}{% endif %}{{ th("Title", false) }}{{ th("Status", false) }}{{ th("Owner", false) }}</tr>
+ {% for r in t.created_list %}<tr>{{ td(r.number, false) }}{% if t.pf %}{{ td(pchip(r.priority), false) }}{% endif %}{{ td(r.title, false) }}{{ td(chip(r.status) if r.status else "", false) }}{{ td(r.owner, false) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% if t.reopened_list %}{{ h3("Reopened in this period") }}
+ {{ tstart() }}<tr>{{ th("Number", false) }}{{ th("Title", false) }}{{ th("Status", false) }}{{ th("Owner", false) }}</tr>
+ {% for r in t.reopened_list %}<tr>{{ td(r.number, false) }}{{ td(r.title, false) }}{{ td(chip(r.status) if r.status else "", false) }}{{ td(r.owner, false) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% if t.upcoming %}{{ h3("Coming up in the next 24 hours") }}
+ {{ tstart() }}<tr>{{ th("Number", false) }}{{ th("Title", false) }}{{ th("Date", false) }}{{ th("When", false) }}</tr>
+ {% for r in t.upcoming %}<tr>{{ td(r.number, false) }}{{ td(r.title, false) }}{{ td(r.what, false) }}{{ td(fmt(r.when), false) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% if t.people %}{{ h3("Who worked on it") }}
+ {{ tstart() }}<tr>{{ th("Person", false) }}{{ th("Created") }}{{ th("Updated") }}{{ th("Resolved") }}{{ th("Comments") }}</tr>
+ {% for p in t.people %}<tr>{{ td(p.name, false) }}{{ td(n(p.created)) }}{{ td(n(p.updated)) }}{{ td(n(p.resolved)) }}{{ td(n(p.comments)) }}</tr>{% endfor %}{{ tend() }}{% endif %}
+ {% endif %}
+</td></tr></table></td></tr>
+{% endfor %}
+<tr><td class="px" style="padding:18px 28px 26px;font-size:12px;color:{{ MUTE }};line-height:1.6">
+ Counts use each ticket's created time and status changes in this period ({{ tz }}). "Open now" counts every ticket not in a closed status when the report was built.<br>
+ {% if base_url %}<a href="{{ base_url }}/" style="color:{{ BRAND }};font-weight:600">Open {{ app_name }} →</a><br>{% endif %}
+ <span style="color:#8a8fb3">Maintained by DV OPS team</span>
+</td></tr>
+</table></td></tr></table></body></html>

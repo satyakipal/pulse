@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% block title %}Email template{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ screen.name }}: what a ticket email lists when someone uses the ✉ icon in the ledger. The email only shares the ticket's current details.</p>{% endblock %}
+{% block actions %}<a class="btn btn-outline" href="{{ url_for('admin.builder', screen_id=screen._id) }}">← Back to builder</a>
+<a class="btn btn-outline" href="{{ url_for('admin.email_preview', screen_id=screen._id) }}" target="_blank" rel="noopener">Preview email ↗</a>{% endblock %}
+{% block content %}
+<form class="card form-card" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field"><label>Subject</label>
+    <div class="subj-builder" data-subject-builder data-labels='{{ placeholders|tojson }}' data-samples='{{ samples|tojson }}'>
+      <div class="subj-parts" data-parts aria-label="Subject parts, in order"></div>
+      <div class="subj-add">
+        <button class="btn btn-outline btn-sm" type="button" data-add-text>+ Add text</button>
+        <select class="input select input-sm" data-add-part aria-label="Insert a field value">
+          <option value="">+ Insert field value…</option>
+          {% for k, label in placeholders %}<option value="{{ k }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="subj-preview"><span class="caption muted">Preview{% if sample_number %} (ticket {{ sample_number }}){% endif %}:</span> <b data-preview></b></div>
+    </div>
+    <input class="input mono subj-raw" id="subject" name="subject" value="{{ subject }}" maxlength="200" data-subject-raw aria-label="Subject pattern">
+    <span class="caption">Build the subject from any number of parts, in order: text you type (add your own spaces or separators such as “ - ” or “ | ”) and field values. It is saved as the pattern above, where a field is written {field_key}; you can also edit the pattern directly.</span></div>
+  <label class="ff-label">Fields to include <span class="caption muted">(in form order; ticket number, title and the Open ticket link are always shown)</span></label>
+  <table class="table email-fields">
+    <thead><tr><th style="width:60px">Include</th><th>Field</th><th>Tab</th><th>Type</th></tr></thead>
+    <tbody>
+    {% for f in fields %}
+      <tr><td class="center"><input type="checkbox" name="in_email" value="{{ f.key }}" {% if f.in_email %}checked{% endif %} aria-label="Include {{ f.label }}"></td>
+        <td>{{ f.label }}</td><td class="muted">{{ tabs.get(f.tab_id, "") }}</td><td class="muted">{{ f.control|replace("_", " ") }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="form-buttons"><button class="btn btn-primary" type="submit">Save email template</button>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="document.querySelectorAll('[name=in_email]').forEach(function(c){c.checked=true})">Tick all</button>
+    <button class="btn btn-ghost btn-sm" type="button" onclick="document.querySelectorAll('[name=in_email]').forEach(function(c){c.checked=false})">Untick all</button></div>
+</form>
+{% endblock %}

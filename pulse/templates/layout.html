@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block body %}
+{% set active_id = active_menu._id if active_menu is defined and active_menu else None %}
+{% set active_parent = (active_menu.parent_id or active_menu._id) if active_menu is defined and active_menu else None %}
+<div class="shell">
+  <aside class="sidebar" aria-label="Main navigation">
+    <a class="brand" href="{{ url_for('main.home') }}">
+      <img class="brand-logo" src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="" width="44" height="32">
+      <span class="wordmark">{{ app_name|lower }}</span>
+      <span class="brand-note">Maintained by DV OPS team</span>
+    </a>
+    <nav class="nav">
+      {% set dash_on = dash if dash is defined else "" %}
+      {% if my_dashboards %}
+      <details class="nav-group nav-dash" {% if dash_on %}open{% endif %}>
+        <summary class="nav-link {% if dash_on %}has-active{% endif %}">
+          <span class="nav-emoji">📊</span><span class="nav-text">Dashboard</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </summary>
+        <div class="nav-children">
+          {% for key, label, emoji, ep in my_dashboards %}
+          <a class="nav-link nav-child {% if dash_on == key %}active{% endif %}" href="{{ url_for(ep) }}" {% if dash_on == key %}aria-current="page"{% endif %}>
+            <span class="nav-emoji">{{ emoji }}</span><span class="nav-text">{{ label }}</span></a>
+          {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      {% if nav_tree %}
+      <details class="nav-sec" data-remember="nav-menus" open>
+        <summary class="nav-label">Menus <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+      {% for node in nav_tree %}
+        {% set m = node.menu %}
+        <details class="nav-group" {% if active_parent == m._id %}open{% endif %}>
+          <summary class="nav-link {% if active_id == m._id %}active{% elif active_parent == m._id %}has-active{% endif %}">
+            <span class="nav-emoji">{{ m.emoji or "•" }}</span><span class="nav-text">{{ m.name }}</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+          </summary>
+          <div class="nav-children">
+            {% for c in node.children %}
+              <a class="nav-link nav-child {% if active_id == c._id %}active{% endif %}"
+                 href="{{ url_for('main.menu', slug=c.slug) }}" title="{{ c.description }}"
+                 {% if active_id == c._id %}aria-current="page"{% endif %}>
+                <span class="nav-emoji">{{ c.emoji or "◦" }}</span><span class="nav-text">{{ c.name }}</span>
+              </a>
+            {% else %}
+              <span class="nav-empty caption">No sub menus yet</span>
+            {% endfor %}
+          </div>
+        </details>
+      {% endfor %}
+      </details>
+      {% endif %}
+
+      {% set tools_on = tools_section if tools_section is defined else "" %}
+      {% if can_bulk or can_bulk_update or can_report_builder %}
+      <details class="nav-sec" data-remember="nav-tools" open>
+        <summary class="nav-label">Tools <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        {% if can_bulk %}
+        <details class="nav-group" {% if tools_on and tools_on not in ('update', 'reports') %}open{% endif %}>
+          <summary class="nav-link {% if tools_on and tools_on not in ('update', 'reports') %}has-active{% endif %}"><span class="nav-emoji">📤</span><span class="nav-text">Bulk upload</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+          <div class="nav-children">
+            <a class="nav-link nav-child {% if tools_on == 'upload' %}active{% endif %}" href="{{ url_for('tools.new_upload') }}"><span class="nav-emoji">🚀</span><span class="nav-text">Initiate upload</span></a>
+            <a class="nav-link nav-child {% if tools_on == 'templates' %}active{% endif %}" href="{{ url_for('tools.templates') }}"><span class="nav-emoji">🗂️</span><span class="nav-text">Upload templates</span></a>
+            <a class="nav-link nav-child {% if tools_on == 'history' %}active{% endif %}" href="{{ url_for('tools.history') }}"><span class="nav-emoji">🕘</span><span class="nav-text">Upload history</span></a>
+          </div>
+        </details>
+        {% endif %}
+        {% if can_bulk_update %}
+        <a class="nav-link {% if tools_on == 'update' %}active{% endif %}" href="{{ url_for('tools.bulk_update_page') }}"><span class="nav-emoji">✏️</span><span class="nav-text">Bulk update</span></a>
+        {% endif %}
+        {% if can_report_builder %}
+        <a class="nav-link {% if tools_on == 'reports' %}active{% endif %}" href="{{ url_for('tools.rb_list') }}"><span class="nav-emoji">🧾</span><span class="nav-text">Report builder</span></a>
+        {% endif %}
+      </details>
+      {% endif %}
+
+      {% if is_super_admin %}
+      <div class="nav-sec-plain">
+        <a class="nav-link nav-admin {% if admin_nav %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">⚙️</span><span class="nav-text">Portal Management</span></a>
+      </div>
+      {% endif %}
+    </nav>
+    <div class="nav-bottom">
+      <a class="nav-link {% if page_title == 'My records' %}active{% endif %}" href="{{ url_for('main.my_records') }}">
+        <span class="nav-emoji">🙋</span><span class="nav-text">My records</span>
+      </a>
+      <a class="nav-link {% if page_title == 'Audit Trail' %}active{% endif %}" href="{{ url_for('main.audit_trail') }}">
+        <span class="nav-emoji">🕘</span><span class="nav-text">Audit Trail</span>
+      </a>
+    </div>
+  </aside>
+
+  <main class="workspace">
+    {% from "partials/activity.html" import when, changes %}
+    <header class="band {% block band_class %}{% endblock %}">
+      <div class="band-row">
+        <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-label="Hide side bar" title="Hide side bar">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2" data-chev/></svg>
+        </button>
+        <div class="band-title">
+          {% block header %}
+          {% block breadcrumb %}{% endblock %}
+          <h1>{% block title %}{{ page_title }}{% endblock %}</h1>
+          {% block subtitle %}{% endblock %}
+          {% endblock %}
+        </div>
+        <div class="header-actions">{% block actions %}{% endblock %}</div>
+        <div class="topbar">
+      <form class="global-search" method="get" action="{{ url_for('main.global_search') }}" role="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input class="input" type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'main.global_search' else '' }}"
+               placeholder="Search incident no…" aria-label="Search all records" title="Search every record by number or any field">
+      </form>
+      <details class="pop notif" data-pop data-notif-live="{{ url_for('main.live_notifications') }}">
+        <summary class="icon-round" aria-label="Notifications{% if notice_count %}, {{ notice_count }} unread{% endif %}" title="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>
+          <span class="bell-badge tnum" data-bell-badge{% if not notice_count %} hidden{% endif %}>{{ notice_count if notice_count < 100 else "99+" }}</span>
+        </summary>
+        <div class="pop-panel notif-panel">
+          <div data-notif-body>{% include "partials/notif_panel.html" %}</div>
+          <a class="pop-foot" href="{{ url_for('main.notifications') }}">See all notifications</a>
+        </div>
+      </details>
+
+      <details class="pop user-menu" data-pop>
+        <summary class="user-chip">
+          <span class="avatar sm">{{ initials(current_user.display_name) }}</span>{% if exports_ready %}<span class="bell-badge tnum user-badge" title="{{ exports_ready }} export(s) ready">{{ exports_ready }}</span>{% endif %}
+          <span class="user-chip-text"><span class="user-chip-name">{{ current_user.display_name }}</span><span class="user-chip-role">{{ current_user.role_label }}</span></span>
+          <svg class="chev-down" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </summary>
+        <div class="pop-panel menu-panel">
+          <div class="menu-who"><b>{{ current_user.display_name }}</b><span class="caption mono">{{ current_user.username }}</span><span class="pill-tag role-{{ current_user.role }}">{{ current_user.role_label }}</span></div>
+          <button class="menu-item" type="button" data-toggle-mode><span data-mode-label>🌙 Night mode</span></button>
+          <a class="menu-item" href="{{ url_for('main.my_records') }}">🙋 My records</a>
+          <a class="menu-item" href="{{ url_for('main.my_exports') }}">📥 My exports{% if exports_ready %} <span class="chip chip-resolved">{{ exports_ready }} ready</span>{% endif %}</a>
+          {% if can_reports %}<a class="menu-item" href="{{ url_for('main.reports') }}">📰 Reports</a>{% endif %}
+          {% if can_db %}<a class="menu-item" href="{{ url_for('database.index') }}">🗄️ Database browser</a>{% endif %}
+          <a class="menu-item" href="{{ url_for('account.change_password') }}">🔑 Change password</a>
+          <form method="post" action="{{ url_for('auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="menu-item danger" type="submit">↪ Sign out</button>
+          </form>
+        </div>
+      </details>
+        </div>
+      </div>
+    </header>
+    {% block strip %}{% if admin_nav %}{% include "admin/_tabs.html" %}{% endif %}{% endblock %}
+    <section class="workspace-body">
+      {% include "partials/flash.html" %}
+      {% block content %}{% endblock %}
+    </section>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "layout.html" %}
+{% import "partials/dash.html" as dv with context %}
+{% block title %}Welcome, {{ current_user.display_name }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Overview of every track · {{ d.per.label }}. Changes compare with the previous period of the same length ({{ d.per.prev_label }}).</p>{% endblock %}
+{% block strip %}
+{{ dv.period_filter(d.per, [("track", "Track", d.track_opts, d.track_filter)]) }}
+{% endblock %}
+{% block content %}
+{% if not d.tracks %}
+<div class="card empty-state">
+  <div class="card-emoji">🧭</div>
+  <h2>No menus yet</h2>
+  {% if is_super_admin %}
+  <p class="muted">Create your first parent menu and its sub menus in Portal Management. The dashboard fills in as records arrive.</p>
+  <a class="btn btn-primary" href="{{ url_for('admin.menus') }}">Set up menus</a>
+  {% else %}
+  <p class="muted">A Super Admin hasn't set up any menus yet.</p>
+  {% endif %}
+</div>
+{% else %}
+{% set k = d.kpi %}
+<div class="kpi-row">
+  {{ dv.kpi("Open items", k.open, dv.delta(k.open_d, "start of period, " ~ d.per.start_label, false), "Records whose status is not closed") }}
+  {{ dv.kpi("Created", k.created, dv.delta(k.created_d, d.per.prev_label)) }}
+  {{ dv.kpi("Closed", k.closed, dv.delta(k.closed_d, d.per.prev_label)) }}
+  {{ dv.kpi("Overdue", k.overdue, ("oldest " ~ k.overdue_max ~ " day" ~ ("" if k.overdue_max == 1 else "s") ~ " past due") if k.overdue else "nothing past due", "Not closed and an expected, planned, go-live, due or end date has passed") }}
+  {{ dv.kpi("Due next 7 days", k.due7, k.due_today ~ " due today", "Open tickets with a tracked upcoming date in the next 7 days") }}
+</div>
+
+<div class="dash-grid g-16-10">
+  <div class="card dash-card">
+    <h3>Who is busy where <small>open records owned · editors only</small></h3>
+    {% if d.heat %}
+    <div class="table-wrap"><table class="heat">
+      <thead><tr><th></th>{% for t in d.tracks %}<th title="{{ t.name }}"><i style="background:{{ t.color }}"></i>{{ t.acronym or t.name[:4] }}</th>{% endfor %}<th class="r">Total</th></tr></thead>
+      <tbody>
+      {% for row in d.heat %}
+        <tr><td class="who">{{ row.user.display_name or row.user.username }}</td>
+        {% for v in row.cells %}{% set lv = row.levels[loop.index0] %}
+          <td><span class="heat-cell {% if lv >= 3 %}dark{% endif %}" style="background:{{ d.heat_colors[lv] }}" title="{{ row.user.display_name or row.user.username }} · {{ d.tracks[loop.index0].name }}: {{ v }} open">{{ v or "·" }}</span></td>
+        {% endfor %}
+        <td class="r"><b class="tnum">{{ row.open }}</b></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="dash-legend"><span>Fewer</span>{% for c in d.heat_colors %}<i class="sw" style="background:{{ c }}"></i>{% endfor %}<span>More open records</span></div>
+    {% else %}<div class="empty-note">No active editors yet.</div>{% endif %}
+  </div>
+  <div class="card dash-card">
+    <h3>Upcoming activity <small>{{ d.upcoming_total }} ticket{{ "" if d.upcoming_total == 1 else "s" }} · next date per ticket · next 7 days{% if d.upcoming_total > d.upcoming|length %} · first {{ d.upcoming|length }} shown{% endif %}</small></h3>
+    <div class="agenda">{{ dv.agenda(d.upcoming, d.today) }}</div>
+  </div>
+</div>
+
+{% if d.has_entities %}
+<div class="dash-grid g-12-10">
+  <div class="card dash-card">
+    <h3>Issues by responsible entity <small>open now · closed in {{ d.per.label }}</small></h3>
+    {{ dv.stacked_rows(d.entities, d.groups, d.entity_max) }}
+  </div>
+  <div class="card dash-card">
+    <h3>Insights <small>{{ d.per.label }}</small></h3>
+    <div class="insights">{% for t in d.insights %}<div><b class="ic">{{ t.icon }}</b><span>{{ t.html|safe }}</span></div>{% endfor %}</div>
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('main.dashboard_entities') }}">Open Entity tickets →</a>
+  </div>
+</div>
+{% endif %}
+
+<div class="dash-grid g-10-13">
+  <div class="card dash-card">
+    <h3>Editor workload <small>{{ d.per.label }}</small></h3>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th>Editor</th><th>Open</th><th>Overdue</th><th>Closed in period</th><th>Last activity</th></tr></thead>
+      <tbody>{% for row in d.heat %}
+        <tr><td>{{ row.user.display_name or row.user.username }}</td><td><b class="tnum">{{ row.open }}</b></td>
+        <td>{% if row.overdue %}<span class="warn-text">⚠ {{ row.overdue }}</span>{% else %}—{% endif %}</td>
+        <td class="tnum">{{ row.closed }}</td><td class="muted">{{ row.last|gst('%d %b %H:%M') if row.last else "—" }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+  </div>
+  <div class="card dash-card">
+    <h3>Created vs closed <small>all tracks{% if d.track_filter %} (filtered){% endif %}</small></h3>
+    {{ dv.trend_chart(d.trend) }}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,85 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% from "partials/cell.html" import cell %}
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "view" %}<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+{%- elif name == "edit" %}<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/>
+{%- elif name == "download" %}<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>
+{%- elif name == "mail" %}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>
+{%- elif name == "delete" %}<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>
+{%- endif %}</svg>
+{%- endmacro %}
+{% block header %}<h1 class="title-line">{% if parent %}<span class="t-parent">{{ parent.emoji }} {{ parent.name }}</span><span class="t-sep" aria-hidden="true">/</span>{% endif %}<span class="t-page">{{ self.title() }}</span></h1>{{ self.subtitle() }}{% endblock %}
+{% block title %}{{ menu.name }}{% endblock %}
+{% block actions %}{{ ui.export_button() }}{% endblock %}
+{% block strip %}
+<form class="filter-strip" method="get">
+  <div class="search">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="{{ search_hint }}" aria-label="Search">
+  </div>
+  <select class="input select filter" name="period" aria-label="Created" onchange="this.form.submit()">
+    {% for k, p in periods.items() %}<option value="{{ k }}" {% if period == k %}selected{% endif %}>{{ p[0] }}</option>{% endfor %}
+    <optgroup label="Year">{% for k, y in years %}<option value="{{ k }}" {% if period == k %}selected{% endif %}>{{ y }}</option>{% endfor %}</optgroup>
+  </select>
+  {% for f in filter_fields %}
+  <select class="input select filter" name="{{ f.key }}" aria-label="{{ f.label }}" onchange="this.form.submit()">
+    <option value="">All {{ f.label|lower }}</option>
+    {% for o in f.options %}<option value="{{ o.value }}" {% if filters[f.key] == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+  </select>
+  {% endfor %}
+  {{ ui.cancel_toggle(show_cancelled, has_cancelled) }}
+  <button class="btn btn-secondary" type="submit">Search</button>
+  {% if q or filters.values()|select|list or period != 'all' or show_cancelled %}<a class="btn btn-ghost" href="{{ url_for('main.menu', slug=menu.slug) }}">Clear</a>{% endif %}
+  {{ ui.column_picker("list:" ~ screen._id, colset) }}
+  <span class="count tnum">Showing {{ cap ~ "+" if capped else total }} {{ screen.record_label }}{{ "" if total == 1 else "s" }}</span>
+</form>
+{% endblock %}
+{% block content %}
+{{ ui.search_notes(q, total, cap, capped, window, id_match, "Pick a year in the time frame to search older tickets.") }}
+<div class="card table-card">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table" data-cols="list:{{ screen._id }}">
+    <thead><tr>
+      <th>{{ screen.record_label }} No</th>
+      {% for c in columns %}<th class="{{ 'fit' if c.fit else '' }}{{ '' if col_on[c.key] else ' col-off' }}" data-col="{{ c.key }}">{{ c.label }}</th>{% endfor %}
+      <th class="{{ '' if col_on._created else 'col-off' }}" data-col="_created">Created ({{ tz_label() }})</th>
+      <th class="right sticky">Actions</th>
+    </tr></thead>
+    <tbody>
+      {% for r in rows %}
+      {% set href = url_for('main.record', screen_slug=screen.slug, record_id=r._id) %}
+      <tr>
+        <td class="num mono">{{ r.number }}</td>
+        {% for c in columns %}{{ cell(c, r.data.get(c.key), not col_on[c.key]) }}{% endfor %}
+        <td class="tnum muted{{ '' if col_on._created else ' col-off' }}" data-col="_created">{{ r.created_at|gst('%d %b %y %H:%M', false) }}</td>
+        <td class="right sticky">
+          <div class="actions">
+            <a class="act" href="{{ href }}?mode=view" title="View" aria-label="View">{{ icon("view") }}</a>
+            {% if can_edit %}<a class="act" href="{{ href }}" title="Edit" aria-label="Edit">{{ icon("edit") }}</a>{% endif %}
+            <a class="act" href="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
+               data-modal-open="pdf-modal" data-action="{{ url_for('main.report_pdf', screen_slug=screen.slug, record_id=r._id) }}"
+               data-subject="{{ r.number }}" title="Download PDF report" aria-label="Download PDF report">{{ icon("download") }}</a>
+            <a class="act" href="#" data-modal-open="mail-modal" data-action="{{ url_for('main.email_record', screen_slug=screen.slug, record_id=r._id) }}"
+               data-subject="{{ r.number }}" title="Email ticket details" aria-label="Email ticket details">{{ icon("mail") }}</a>
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, screen.record_label|lower ~ "s", cap if capped else 0) }}
+  {% else %}
+  <div class="empty-state">
+    <h2>{% if window %}No {{ screen.record_label|lower }}s match “{{ q }}” in the last 6 months{% elif q or filters.values()|select|list or period != 'all' %}No matches{% else %}No {{ screen.record_label|lower }}s yet{% endif %}</h2>
+    <p class="muted">{% if window %}Text searches cover the last 6 months. To search older tickets, pick a year (or another time frame) in the Created filter above.{% elif q or filters.values()|select|list or period != 'all' %}Try a different search or filter.{% elif create_menu and can_edit %}Use {{ create_menu.name }} to add the first one.{% endif %}</p>
+  </div>
+  {% endif %}
+</div>
+{{ ui.export_modal(url_for('main.export_list', slug=menu.slug), ranges, dict(filters, q=q, cancelled="1" if show_cancelled else ""), screen.name ~ ": every field of each " ~ screen.record_label|lower) }}
+{{ ui.pdf_modal(pdf_tabs) }}
+{{ ui.mail_modal(mail_people, mail_on) }}
+{% endblock %}

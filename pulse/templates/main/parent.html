@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block title %}<span class="title-emoji">{{ menu.emoji }}</span>{{ menu.name }}{% endblock %}
+{% block subtitle %}{% if menu.description %}<p class="subtitle">{{ menu.description }}</p>{% endif %}{% endblock %}
+{% block content %}
+<div class="grid">
+  {% for c in children if can_edit or c.view != 'create' %}
+  <a class="card card-link" href="{{ url_for('main.menu', slug=c.slug) }}">
+    <div class="card-emoji">{{ c.emoji or "📄" }}</div>
+    <h2>{{ c.name }}</h2>
+    <p class="muted">{{ c.description }}</p>
+  </a>
+  {% else %}
+  <div class="card empty-state"><h2>No sub menus yet</h2></div>
+  {% endfor %}
+</div>
+{% endblock %}

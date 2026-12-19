@@ -1,0 +1,23 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">Every field on every screen. Edit opens the field's settings; to add a field or change its order, open the screen.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% include "admin/_field_filters.html" %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Field</th><th>Key</th><th>Screen · tab</th><th>Control</th><th>Flags</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set f = r.f %}
+      <tr><td><b>{{ f.label }}</b></td><td class="mono">{{ f.key }}</td><td>{{ r.screen.name }} · {{ r.tab }}</td><td>{{ controls[f.control][0] if f.control in controls else f.control }}</td>
+        <td class="wrap">{% for k, label in flags if f.get(k) %}<span class="chip">{{ label }}</span> {% endfor %}</td>
+        <td class="right"><div class="actions"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.field_form', screen_id=r.screen._id, field_id=f.id) }}">Edit</a><a class="btn btn-ghost btn-sm" href="{{ url_for('admin.builder', screen_id=r.screen._id, tab=f.tab_id) }}">Screen</a></div></td></tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No fields match.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "fields") }}
+</div>
+{% endblock %}
