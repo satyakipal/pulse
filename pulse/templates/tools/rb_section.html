@@ -26,7 +26,7 @@
       <div class="rb-sec-title">
         <label class="sr-only" for="rb-st">Section title</label>
         {{ cellinput("title", s.title, "rb-title-in", "Section title") }}
-        <span class="caption muted">{% if ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_field and s.config.filter_value %} · {{ ts.filter_field.label }} = {% for o in ts.filter_field.options if o.value == s.config.filter_value %}{{ o.label }}{% endfor %}{% endif %}{% elif s.type == 'text' %}Text section{% else %}<span class="rb-warn">The ticket type of this section no longer exists. Pick one in Settings.</span>{% endif %}</span>
+        <span class="caption muted">{% if ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">The ticket type of this section no longer exists. Pick one in Settings.</span>{% endif %}</span>
       </div>
       <div class="rb-sec-tools">
         <label class="check"><input type="checkbox" name="hidden_section" value="1" {% if s.hidden %}checked{% endif %}><span>Leave out of the report</span></label>
@@ -54,14 +54,15 @@
     </div>
     {% endif %}
 
-    {% for tname in ["age", "top_new", "top_res", "tickets"] if tname in (c.tables or {}) %}{% set t = c.tables[tname] %}
+    {% for tname, t in (c.tables or {}).items() %}{% set kind = table_kind(tname, t) %}{% set notes = table_notes(tname, t) %}
     <div class="card rb-table-card" id="t-{{ tname }}">
       <div class="rb-table-head">{{ cellinput("t_%s_title"|format(tname), t.title, "rb-ttitle", "Table title") }}
         <span class="rb-table-acts">
-          {% if tname == "tickets" %}<input class="input rb-addno" name="ticket_number" placeholder="Ticket no. e.g. 11-26-PRB-004" aria-label="Ticket number to add"><button class="btn btn-outline btn-sm" type="submit" name="action" value="addticket">+ Add ticket</button>{% endif %}
-          <button class="btn btn-outline btn-sm" type="submit" name="action" value="addrow:{{ tname }}">+ Add blank row</button></span></div>
+          {% if kind == "list" %}<input class="input rb-addno" name="ticket_number" placeholder="Ticket no. e.g. 11-26-PRB-004" aria-label="Ticket number to add"><button class="btn btn-outline btn-sm" type="submit" name="action" value="addticket:{{ tname }}">+ Add ticket</button>{% endif %}
+          <button class="btn btn-outline btn-sm" type="submit" name="action" value="addrow:{{ tname }}">+ {{ "Add row" if kind == "grid" else "Add blank row" }}</button></span></div>
+      {% if tname == "tally" and sources %}<p class="caption muted">Counting {{ sources|join(", ") }}. Change the ticket types in Settings.</p>{% endif %}
       <input type="hidden" name="t_{{ tname }}_order" value="" data-order>
-      {% if tname == "tickets" %}
+      {% if kind == "list" %}
       <div class="rb-tickets" data-rows>
       {% for r in t.rows %}{% set ri = loop.index0 %}
         <div class="rb-ticket {% if r.hidden %}is-off{% endif %}" data-row="{{ ri }}">
@@ -71,48 +72,48 @@
             {% if r.gone %}<span class="chip">no longer in the data</span>{% endif %}
             <span class="rb-ticket-acts">
               <button type="button" class="rb-mv" data-up aria-label="Move up">↑</button><button type="button" class="rb-mv" data-down aria-label="Move down">↓</button>
-              <label class="check caption"><input type="checkbox" name="t_tickets_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span>Hide</span></label>
-              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:tickets:{{ r.id }}" aria-label="Remove row">✕ Remove</button>{% endif %}
+              <label class="check caption"><input type="checkbox" name="t_{{ tname }}_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span>Hide</span></label>
+              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row">✕ Remove</button>{% endif %}
             </span>
           </div>
           <div class="rb-ticket-cells">
-            {% for cell in r.cells %}<label class="rb-tcell {% if loop.first %}wide{% endif %}"><span class="caption muted">{{ t.head[loop.index0].value }}</span>{{ cellinput("t_tickets_r%d_c%d"|format(ri, loop.index0), cell, "rb-cin", t.head[loop.index0].value) }}</label>{% endfor %}
+            {% for cell in r.cells %}<label class="rb-tcell {% if loop.first and (t['keys'] or ['title'])[0] == 'title' %}wide{% endif %}"><span class="caption muted">{{ t.head[loop.index0].value }}</span>{{ cellinput("t_%s_r%d_c%d"|format(tname, ri, loop.index0), cell, "rb-cin", t.head[loop.index0].value) }}</label>{% endfor %}
           </div>
+          {% if notes %}
           <details class="rb-note" {% if not r.note and loop.first %}open{% endif %}>
             <summary>{% if r.note %}<span class="rb-prose">{{ md(r.note)|safe }}</span><span class="rb-note-edit">✎ Edit note</span>{% else %}<span class="rb-note-edit">+ Add note</span>{% endif %}</summary>
-            {{ md_editor("t_tickets_r%d_note"|format(ri), r.note, "Note for " ~ (r.number or "row %d"|format(ri + 1)), 4,
+            {{ md_editor("t_%s_r%d_note"|format(tname, ri), r.note, "Note for " ~ (r.number or "row %d"|format(ri + 1)), 4,
                          url_for('tools.rb_timeline', report_id=report._id, record_id=r.record_id) if r.record_id else None) }}
           </details>
+          {% endif %}
         </div>
       {% else %}
         <p class="muted">No tickets in the data for this period. Add them by number or by hand.</p>
       {% endfor %}
       </div>
       <details class="rb-colnames"><summary class="caption">Rename columns</summary>
-        <div class="rb-ticket-cells">{% for h in t.head %}<label class="rb-tcell"><span class="caption muted">Column {{ loop.index }}</span>{{ cellinput("t_tickets_h%d"|format(loop.index0), h, "rb-hin", "Column title") }}</label>{% endfor %}</div>
+        <div class="rb-ticket-cells">{% for h in t.head %}<label class="rb-tcell"><span class="caption muted">Column {{ loop.index }}</span>{{ cellinput("t_%s_h%d"|format(tname, loop.index0), h, "rb-hin", "Column title") }}</label>{% endfor %}</div>
       </details>
       {% else %}
       <div class="table-wrap">
-      <table class="table rb-edit-table">
-        <thead><tr><th class="rb-move-col"><span class="sr-only">Order</span></th>{% for h in t.head %}<th>{{ cellinput("t_%s_h%d"|format(tname, loop.index0), h, "rb-hin", "Column title") }}</th>{% endfor %}{% if tname == "tickets" %}<th class="rb-note-col">Notes</th>{% endif %}<th>Hide</th></tr></thead>
+      <table class="table rb-edit-table {% if kind == 'grid' %}rb-grid-table{% endif %}">
+        <thead><tr><th class="rb-move-col"><span class="sr-only">Order</span></th>{% for h in t.head %}<th>{{ cellinput("t_%s_h%d"|format(tname, loop.index0), h, "rb-hin", "Column title") }}</th>{% endfor %}<th>{{ "Remove" if kind == "grid" else "Hide" }}</th></tr></thead>
         <tbody data-rows>
         {% for r in t.rows %}{% set ri = loop.index0 %}
           <tr class="{% if r.hidden %}is-off{% endif %}" data-row="{{ ri }}">
             <td class="rb-move-col"><button type="button" class="rb-mv" data-up aria-label="Move row up">↑</button><button type="button" class="rb-mv" data-down aria-label="Move row down">↓</button></td>
-            {% for cell in r.cells %}<td>{{ cellinput("t_%s_r%d_c%d"|format(tname, ri, loop.index0), cell, "rb-cin" ~ (" rb-num" if t.totals and loop.index0 >= 1 else ""), t.head[loop.index0].value) }}</td>{% endfor %}
-            {% if tname == "tickets" %}
-            <td class="rb-note-col">
-              <details class="rb-note" {% if not r.note %}open{% endif %}>
-                <summary>{% if r.note %}<span class="rb-prose">{{ md(r.note)|safe }}</span><span class="rb-note-edit">✎ Edit note</span>{% else %}<span class="muted">No note yet</span>{% endif %}</summary>
-                {{ md_editor("t_tickets_r%d_note"|format(ri), r.note, "Note for " ~ (r.number or "row %d"|format(ri + 1)), 4,
-                             url_for('tools.rb_timeline', report_id=report._id, record_id=r.record_id) if r.record_id else None) }}
-              </details>
-            </td>{% endif %}
-            <td><label class="check"><input type="checkbox" name="t_{{ tname }}_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span class="sr-only">Hide row</span></label>
-              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row" title="{{ 'No longer in the data' if r.gone else 'Remove row' }}">✕</button>{% endif %}</td>
+            {% for cell in r.cells %}{% set j = loop.index0 %}
+            {% if kind == "grid" and j >= t.status_from %}
+            <td><span class="rb-in rb-state {% if cell.value != cell.data %}is-edited{% endif %}"><i class="rb-dot" style="background: {{ state_colour(t, cell.value) }}" aria-hidden="true"></i><select class="input select rb-cin" name="t_{{ tname }}_r{{ ri }}_c{{ j }}" aria-label="{{ r.cells[0].value }} {{ t.head[j].value }}">{% for st in t.states %}<option {% if st == cell.value %}selected{% endif %}>{{ st }}</option>{% endfor %}{% if cell.value not in t.states %}<option selected>{{ cell.value }}</option>{% endif %}</select></span></td>
+            {% else %}
+            <td>{{ cellinput("t_%s_r%d_c%d"|format(tname, ri, j), cell, "rb-cin" ~ (" rb-num" if t.totals and j >= 1 else ""), t.head[j].value) }}</td>
+            {% endif %}{% endfor %}
+            <td>{% if kind == "grid" %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row" data-confirm-click="Remove this row? It also leaves the next reports.">✕</button>
+              {% else %}<label class="check"><input type="checkbox" name="t_{{ tname }}_r{{ ri }}_hide" value="1" {% if r.hidden %}checked{% endif %}><span class="sr-only">Hide row</span></label>
+              {% if r.manual or r.gone %}<button class="rb-mv" type="submit" name="action" value="remove:{{ tname }}:{{ r.id }}" aria-label="Remove row" title="{{ 'No longer in the data' if r.gone else 'Remove row' }}">✕</button>{% endif %}{% endif %}</td>
           </tr>
         {% else %}
-          <tr><td colspan="{{ t.head|length + 3 }}" class="muted">Nothing in the data for this period. Add rows by hand if you need them.</td></tr>
+          <tr><td colspan="{{ t.head|length + 2 }}" class="muted">{% if kind == "grid" %}No rows yet. Use “+ Add row” for each server or system; rows are kept for the next reports.{% else %}Nothing in the data for this period. Add rows by hand if you need them.{% endif %}</td></tr>
         {% endfor %}
         </tbody>
         {% if t.totals %}<tfoot><tr><td></td>{% for v in totals_row(t) %}<td><b>{{ v }}</b></td>{% endfor %}<td></td></tr></tfoot>{% endif %}
@@ -120,6 +121,7 @@
       </div>
       {% endif %}
       {% if t.totals %}<p class="caption muted">Totals add up the cells as edited, after you save.</p>{% endif %}
+      {% if kind == "grid" %}<p class="caption muted">Every cell starts as “{{ t.states[0] }}”. Change the statuses that differ. Rows and column names carry over to the next reports; statuses and week columns come from Settings.</p>{% endif %}
     </div>
     {% endfor %}
 

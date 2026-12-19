@@ -44,7 +44,7 @@
     <div class="field"><label for="rb-type">Add a section</label>
       <select class="input select" id="rb-type" name="type">{% for k, l in types %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
     <div class="field"><label for="rb-parent">Ticket type</label>
-      <select class="input select" id="rb-parent" name="parent_id"><option value="">(not needed for text)</option>{% for pm in parents %}<option value="{{ pm._id }}">{{ pm.emoji }} {{ pm.name }}</option>{% endfor %}</select></div>
+      <select class="input select" id="rb-parent" name="parent_id"><option value="">(not needed for text, status grid, tally)</option>{% for pm in parents %}<option value="{{ pm._id }}">{{ pm.emoji }} {{ pm.name }}</option>{% endfor %}</select></div>
     <div class="field"><label for="rb-stitle">Title</label><input class="input" id="rb-stitle" name="title" maxlength="160" placeholder="e.g. Problem tickets – Issuers"></div>
     <div class="field rb-add-go"><button class="btn btn-secondary" type="submit">+ Add section</button></div>
   </form>

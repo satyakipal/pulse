@@ -322,7 +322,7 @@ def test_pages_end_to_end(data, client, app):
     assert "Only tickets where" in st and "Columns" in st
     r = client.post("/tools/reports/%s/s/%s/settings" % (doc["_id"], tsec["id"]),
                     data={"csrf_token": token, "version": str(doc["version"]), "parent_id": str(data["parent"]["_id"]),
-                          "filter_key": "severity", "filter_value": "p1", "kpi_open": "1", "columns": ["title", "owner"]})
+                          "f0_key": "severity", "f0_v_severity": "p1", "kpi_open": "1", "columns": ["title", "owner"]})
     assert r.status_code == 302
     doc = get_doc(app, doc["_id"])
     t = doc["sections"][1]["content"]["tables"]["tickets"]

@@ -205,6 +205,57 @@ def _chart(pdf, ch, x, y, w, h):
                     pdf.cell(bw + 12, 3, lab(v), align="C")
 
 
+def _width(rows, j):
+    """Relative column width from the average length of its cells."""
+    lens = [len(r["cells"][j]["value"]) for r in rows if j < len(r["cells"])]
+    avg = sum(lens) / len(lens) if lens else 10
+    return max(1.0, min(4.0, avg / 14.0))
+
+
+def _grid(pdf, t, rows):
+    """Status grid: the status word with a small coloured dot drawn before it, white cells."""
+    k = t.get("status_from", 1)
+    head = [h["value"] for h in t["head"]]
+    widths = [1.6] * k + [1.0] * (len(head) - k)
+    total = sum(widths)
+    colw = [pdf.epw * w / total for w in widths]
+    pdf.set_font("Inter", "B", 7.5)
+    pdf.set_fill_color(*NAVY)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_draw_color(*NAVY)
+    x0 = pdf.l_margin
+    for i, h in enumerate(head):
+        pdf.cell(colw[i], 6.5, h, border=1, fill=True, align="C" if i >= k else "L")
+    pdf.ln(6.5)
+    pdf.set_font("Inter", "", 7.5)
+    pdf.set_draw_color(*LINE)
+    if not rows:
+        pdf.set_text_color(*MUTE)
+        pdf.cell(pdf.epw, 6, "No rows.", border=1, new_x="LMARGIN", new_y="NEXT")
+    for r in rows:
+        if pdf.get_y() > pdf.h - pdf.b_margin - 7:
+            pdf.add_page()
+        y = pdf.get_y()
+        pdf.set_x(x0)
+        for i, c in enumerate(r["cells"]):
+            v = c["value"]
+            pdf.set_text_color(*INK)
+            if i < k:
+                pdf.cell(colw[i], 6, v, border=1)
+                continue
+            cx = pdf.get_x()
+            pdf.cell(colw[i], 6, "", border=1)
+            tw = pdf.get_string_width(v)
+            start = cx + (colw[i] - tw - 3.2) / 2
+            pdf.set_fill_color(*_rgb(rb.state_colour(t, v)))
+            pdf.ellipse(start, y + 2.1, 1.8, 1.8, "F")
+            pdf.set_xy(start + 3.2, y)
+            pdf.cell(tw + 0.5, 6, v)
+            pdf.set_xy(cx + colw[i], y)
+        pdf.ln(6)
+    pdf.ln(3)
+
+
 def build_pdf(report: dict, app_name: str = "Pulse") -> bytes:
     p = rb.stored_period(report)
     pdf = _PDF(report["title"])
@@ -222,7 +273,7 @@ def build_pdf(report: dict, app_name: str = "Pulse") -> bytes:
         pdf.add_page()
         _kpis(pdf, [k for k in c.get("kpis", []) if not k.get("hidden")], prev_word)
         tb = c.get("tables") or {}
-        small = [n for n in ("age", "top_new", "top_res") if n in tb]
+        small = [n for n, t in tb.items() if rb.table_kind(n, t) == "small"]
         if small:
             gap = 5
             w = (pdf.epw - gap * (len(small) - 1)) / len(small)
@@ -246,18 +297,26 @@ def build_pdf(report: dict, app_name: str = "Pulse") -> bytes:
                 pdf.set_left_margin(saved)
                 bottoms.append(pdf.get_y())
             pdf.set_y(max(bottoms))
-        if "tickets" in tb:
-            t = tb["tickets"]
+        for n, t in tb.items():
+            kind = rb.table_kind(n, t)
+            if kind == "small":
+                continue
             if t["title"]["value"]:
                 pdf.set_font("Inter", "B", 10)
+                pdf.set_text_color(*NAVY)
                 pdf.cell(0, 6, t["title"]["value"], new_x="LMARGIN", new_y="NEXT")
-            head = ["#"] + [h["value"] for h in t["head"]] + ["Notes"]
-            rows = [[str(i)] + [c_["value"] for c_ in r["cells"]] + [r.get("note") or ""]
-                    for i, r in enumerate([r for r in t["rows"] if not r.get("hidden")], 1)]
+            rows_ = [r for r in t["rows"] if not r.get("hidden")]
+            if kind == "grid":
+                _grid(pdf, t, rows_)
+                continue
+            notes = rb.table_notes(n, t)
+            head = ["#"] + [h["value"] for h in t["head"]] + (["Notes"] if notes else [])
+            rows = [[str(i)] + [c_["value"] for c_ in r["cells"]] + ([r.get("note") or ""] if notes else [])
+                    for i, r in enumerate(rows_, 1)]
             ncol = len(head)
-            widths = [0.4] + [3 if j == 0 else 1.3 for j in range(ncol - 2)] + [4.2]
-            _table(pdf, head, rows or [[""] + ["No tickets in this period."] + [""] * (ncol - 2)], widths=widths,
-                   markdown_cols=(ncol - 1,))
+            widths = [0.4] + [_width(rows_, j) for j in range(len(t["head"]))] + ([4.2] if notes else [])
+            _table(pdf, head, rows or [[""] + ["None in this period."] + [""] * (ncol - 2)], widths=widths,
+                   markdown_cols=(ncol - 1,) if notes else ())
         ch = c.get("chart")
         if ch:
             y = pdf.get_y()

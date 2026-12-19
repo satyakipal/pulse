@@ -146,13 +146,13 @@ def rb_add_section(report_id):
     parent_id = request.form.get("parent_id") or None
     title = (request.form.get("title") or "").strip()
     try:
-        if type_ != "text":
+        if type_ not in rb.NO_TICKETS:
             parent = next((p for p in _parents() if str(p["_id"]) == parent_id), None)
             if not parent:
                 raise rb.BuilderError("Pick a ticket type for the section.")
             title = title or parent["name"]
         else:
-            title = title or "Notes"
+            title = title or {"grid": "Health status", "tally": "Tickets tally"}.get(type_, "Notes")
         s = rb.new_section(db, type_, title, rb.default_config(db, type_, parent_id))
         s["content"] = rb.fill(db, s, rb.stored_period(report))
         report["sections"].append(s)
@@ -261,8 +261,8 @@ def rb_section(report_id, sid):
         try:
             if action.startswith("addrow:"):
                 rb.add_row(s, action[7:])
-            elif action == "addticket":
-                rb.add_ticket(db, s, request.form.get("ticket_number", ""), rb.stored_period(report))
+            elif action.startswith("addticket"):
+                rb.add_ticket(db, s, request.form.get("ticket_number", ""), rb.stored_period(report), action[10:])
             elif action == "addseries":
                 rb.add_series(s)
             elif action.startswith("remove:"):
@@ -280,13 +280,15 @@ def rb_section(report_id, sid):
                     return redirect(url_for("tools.rb_section", report_id=report_id, sid=ids[i + 1]))
                 return redirect(url_for("tools.rb_report", report_id=report_id) + "#generate")
         return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid) + (request.form.get("anchor") or ""))
-    ts = rb.TicketSet(db, s["config"]) if s["type"] != "text" else None
+    ts = rb.TicketSet(db, s["config"]) if s["type"] not in rb.NO_TICKETS else None
     ids = [x["id"] for x in report["sections"]]
     return render_template("tools/rb_section.html", **_ctx(
         report=report, s=s, ts=ts, p=rb.stored_period(report), edited=rb.edited_count,
         prev_id=ids[ids.index(sid) - 1] if ids.index(sid) > 0 else None,
         next_id=ids[ids.index(sid) + 1] if ids.index(sid) + 1 < len(ids) else None,
         svg=rb.chart_svg, legend=rb.legend, chart_types=rb.CHART_TYPES, md=rb.md_html, totals_row=rb.totals_row,
+        table_kind=rb.table_kind, table_notes=rb.table_notes, state_colour=rb.state_colour,
+        sources=[ts_.parent["name"] for ts_, _ in rb.tally_sources(db, s["config"])] if s["type"] == "tally" else [],
         page_title=s["title"]["value"]))
 
 
@@ -308,11 +310,25 @@ def rb_settings(report_id, sid):
     cfg = s["config"]
     if request.args.get("parent_id"):
         cfg = dict(cfg, parent_id=request.args["parent_id"])
-    ts = rb.TicketSet(db, cfg) if s["type"] != "text" else None
+    ts = rb.TicketSet(db, rb.unfiltered(cfg)) if s["type"] not in rb.NO_TICKETS else None
+    parents = _parents()
+    filters = rb.filters_of(cfg) if not request.args.get("parent_id") else []
+    filters += [{"key": "", "op": "is", "values": []}] * (rb.MAX_FILTERS - len(filters))
+    sources = list(cfg.get("sources") or [])
+    sources += [{"parent_id": "", "field_key": ""}] * (rb.MAX_SOURCES - len(sources))
+    parent_fields = {}
+    if s["type"] == "tally":
+        parent_fields = {str(pm["_id"]): rb.option_fields(rb.main_screen(rb.screens_of(db, pm["_id"])))
+                         for pm in parents}
     return render_template("tools/rb_settings.html", **_ctx(
-        report=report, s=s, cfg=cfg, ts=ts, parents=_parents(), kpis=rb.KPIS,
+        report=report, s=s, cfg=cfg, ts=ts, parents=parents,
+        kpis=rb.INC_KPIS if s["type"] == "incidents" else rb.KPIS,
         options=rb.option_fields(ts.screen) if ts and ts.ok else [],
         columns=rb.column_fields(ts.screen) if ts and ts.ok else [], column_label=rb.column_label,
+        dates=rb.date_fields(ts.screen) if ts and ts.ok else [],
+        numbers=rb.number_fields(ts.screen) if ts and ts.ok else [],
+        filters=filters, filter_ops=rb.FILTER_OPS, count_basis=rb.COUNT_BASIS, tally_basis=rb.TALLY_BASIS,
+        sources=sources, parent_fields=parent_fields,
         page_title="Settings · " + s["title"]["value"]))
 
 

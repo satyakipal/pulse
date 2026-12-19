@@ -1020,3 +1020,15 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-ticket .rb-note { margin-top: 10px; border-top: 1px dashed var(--card-border); padding-top: 8px; }
 .rb-colnames { margin-top: 10px; }
 .rb-prose strong, .rb-md-preview strong { font-weight: 700; } .rb-prose em { font-style: italic; }
+
+/* Report builder: status grid, filters, tally sources */
+.rb-state { display: inline-flex; align-items: center; gap: 6px; }
+.rb-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.rb-state select { min-width: 116px; }
+.rb-grid-table .rb-hin { min-width: 120px; }
+.rb-grid-table td .rb-cin:not(select) { min-width: 140px; }
+.rb-filter, .rb-src { border-top: 1px dashed var(--card-border); padding-top: 8px; margin-top: 8px; }
+.rb-filter:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.rb-fvals { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.rb-fvals .rb-op { width: auto; flex: none; }
+.rb-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 160px; overflow: auto; flex: 1; min-width: 220px; }

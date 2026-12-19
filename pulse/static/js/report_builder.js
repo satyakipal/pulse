@@ -189,16 +189,25 @@
   if (reload) reload.addEventListener("change", function () {
     window.location.search = "?parent_id=" + encodeURIComponent(reload.value);
   });
-  var fk = document.querySelector("[data-rb-filter]");
-  if (fk) {
-    var showVal = function () {
-      document.querySelectorAll("[data-rb-filter-val]").forEach(function (el) {
-        var on = el.getAttribute("data-rb-filter-val") === fk.value;
+  // status grid: the dot next to a status follows the choice (first green, second amber, third red)
+  var STATE = ["#1a7f37", "#b7791f", "#c62828"];
+  document.querySelectorAll(".rb-state select").forEach(function (sel) {
+    sel.addEventListener("change", function () {
+      var dot = sel.parentNode.querySelector(".rb-dot");
+      if (dot) dot.style.background = STATE[sel.selectedIndex] || "#8592a6";
+    });
+  });
+  // a select that shows the block for its value: data-rb-switch="g" + data-rb-case="g:value"
+  document.querySelectorAll("[data-rb-switch]").forEach(function (sel) {
+    var g = sel.getAttribute("data-rb-switch");
+    var show = function () {
+      document.querySelectorAll('[data-rb-case^="' + g + ':"]').forEach(function (el) {
+        var on = el.getAttribute("data-rb-case") === g + ":" + sel.value;
         el.hidden = !on;
-        el.querySelectorAll("select").forEach(function (s) { s.disabled = !on; });
+        el.querySelectorAll("select, input").forEach(function (x) { x.disabled = !on; });
       });
     };
-    fk.addEventListener("change", showVal);
-    showVal();
-  }
+    sel.addEventListener("change", show);
+    show();
+  });
 })();

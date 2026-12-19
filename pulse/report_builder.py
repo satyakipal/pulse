@@ -17,7 +17,13 @@ Section types
   summary  KPI cards, open tickets by age per group field, top categories (new and resolved)
   tickets  KPI cards and a ticket table with a Markdown note per ticket
   chart    KPI cards, a bar/line chart of tickets per period by a field, and highlights
+  incidents  incident list with duration, availability / downtime KPIs, impact by entity
+  tally    counts by priority across ticket types, with grand totals
+  grid     a status grid: rows people keep (servers, systems) with one status per week or day
   text     a Markdown text block only
+
+Any ticket section can also show count tiles: one KPI card per value of an option field
+(for example releases by release type).
 """
 import html
 import re
@@ -34,14 +40,35 @@ from .util import new_id, utcnow
 
 KINDS = [("monthly", "Monthly"), ("weekly", "Weekly"), ("custom", "Custom range")]
 TYPES = [("summary", "Ticket summary: KPIs, open tickets by age, top categories"),
-         ("tickets", "Ticket list: KPIs and tickets with notes"),
+         ("tickets", "Ticket list: KPIs, count tiles and tickets with notes"),
          ("chart", "Dashboard: KPIs, chart and highlights"),
+         ("incidents", "Incidents and availability: incident list, availability, downtime, impact by entity"),
+         ("tally", "Tickets tally: counts by priority across ticket types"),
+         ("grid", "Status grid: your own rows (e.g. servers) with a status per week"),
          ("text", "Text only")]
+NO_TICKETS = ("text", "grid", "tally")   # sections not tied to one ticket type
 KPIS = [("open", "Open tickets", "at end of period"), ("new", "New tickets", "this period"),
         ("resolved", "Resolved", "this period"), ("closed", "Closed tickets", "this period"),
         ("avg", "Avg resolution time", "past 3 periods")]
+INC_KPIS = [("avail_all", "Overall availability", "all incidents of this type"),
+            ("avail", "Availability", "these incidents"), ("downtime", "Downtime (min)", "these incidents"),
+            ("count", "Incidents", "this period")]
 DEFAULT_KPIS = {"summary": ["open", "new", "closed"], "tickets": ["open", "new", "resolved", "closed", "avg"],
-                "chart": ["open", "new", "resolved", "closed", "avg"], "text": []}
+                "chart": ["open", "new", "resolved", "closed", "avg"], "incidents": ["avail_all", "avail", "downtime"],
+                "text": [], "grid": [], "tally": []}
+COUNT_BASIS = [("active", "Created, closed or open in the period (same as the ticket list)"),
+               ("new", "Created in the period"), ("closed", "Closed in the period")]
+TALLY_BASIS = [("new", "Created in the period"), ("open", "Open at the end of the period"),
+               ("closed", "Closed in the period")]
+FILTER_OPS = [("is", "is"), ("not", "is not")]
+MAX_FILTERS = 3
+MAX_SOURCES = 4
+MAX_INCIDENTS = 200
+DEFAULT_STATES = "OK, Warning, Down"
+STATE_COLOURS = ["#1a7f37", "#b7791f", "#c62828"]   # dot only, next to the word; never a cell background
+START_HINT = re.compile(r"start|from|begin|occur|detect|open", re.I)
+END_HINT = re.compile(r"end|resol|restor|close|until|to\b", re.I)
+DURATION_HINT = re.compile(r"duration|downtime|minutes", re.I)
 CHART_TYPES = [("grouped", "Grouped bars"), ("stacked", "Stacked bars"), ("line", "Line"), ("table", "Table only")]
 AGE_BUCKETS = [("0–14", 0, 14), ("15–30", 15, 30), (">30", 31, None)]
 RESOLVED_RX = re.compile(r"resolv|monitor", re.I)
@@ -281,7 +308,7 @@ def option_fields(screen: Optional[dict]) -> List[dict]:
 
 
 def column_fields(screen: Optional[dict]) -> List[dict]:
-    skip = ("file", "table", "markdown", "textarea")
+    skip = ("file", "table", "markdown")
     return [f for f in ScreenRepository.fields(screen) if f["control"] not in skip] if screen else []
 
 
@@ -295,6 +322,26 @@ def _field(screen: Optional[dict], key: str) -> Optional[dict]:
     return next((f for f in ScreenRepository.fields(screen) if f["key"] == key), None)
 
 
+def filters_of(cfg: Dict) -> List[Dict]:
+    """The section's filters: [{key, op: is|not, values: [...]}]. Older sections kept one
+    filter_key = filter_value; that still works."""
+    if cfg.get("filters") is not None:
+        out = []
+        for f in cfg["filters"] or []:
+            vals = f.get("values") or []
+            vals = [vals] if isinstance(vals, str) else list(vals)
+            if f.get("key") and vals:
+                out.append({"key": f["key"], "op": "not" if f.get("op") == "not" else "is", "values": vals})
+        return out
+    if cfg.get("filter_key") and cfg.get("filter_value") not in (None, ""):
+        return [{"key": cfg["filter_key"], "op": "is", "values": [cfg["filter_value"]]}]
+    return []
+
+
+def unfiltered(cfg: Dict) -> Dict:
+    return dict(cfg, filters=[], filter_key="", filter_value="")
+
+
 class TicketSet:
     """The tickets of one section: a ticket type (parent menu), optionally narrowed by one
     option field = value. Cancelled tickets are left out."""
@@ -303,6 +350,7 @@ class TicketSet:
         from bson import ObjectId
 
         self.db = db
+        self.cfg = cfg
         pid = cfg.get("parent_id")
         try:
             pid = ObjectId(pid) if isinstance(pid, str) else pid
@@ -316,15 +364,30 @@ class TicketSet:
         hidden = hide_cancelled(self.screens)
         if hidden:
             self.base.update(hidden)
-        self.filter_field = _field(self.screen, cfg.get("filter_key", ""))
-        if self.filter_field and cfg.get("filter_value") not in (None, ""):
-            self.base["data." + self.filter_field["key"]] = cfg["filter_value"]
+        self.filters: List[Tuple[dict, str, List[str]]] = []
+        for flt in filters_of(cfg):
+            f = _field(self.screen, flt["key"])
+            if not f or not flt["values"]:
+                continue
+            self.filters.append((f, flt["op"], flt["values"]))
+            self.base.setdefault("$and", []).append(
+                {"data." + f["key"]: {"$nin" if flt["op"] == "not" else "$in": list(flt["values"])}})
+        self.filter_field = self.filters[0][0] if self.filters else None
         self.resolved_values = [o["value"] for o in (self.sf or {}).get("options", [])
                                 if RESOLVED_RX.search(o["label"])]
 
     @property
     def ok(self) -> bool:
         return self.screen is not None
+
+    @property
+    def filter_text(self) -> str:
+        parts = []
+        for f, op, values in self.filters:
+            labels = _labels(f)
+            parts.append("%s %s %s" % (f["label"], "is not" if op == "not" else "is",
+                                       " or ".join(labels.get(v, v) for v in values)))
+        return " · ".join(parts)
 
     def q(self, **extra) -> Dict:
         out = dict(self.base)
@@ -446,7 +509,7 @@ def ticket_columns(screen: Optional[dict]) -> List[str]:
 
 def column_label(screen: Optional[dict], key: str) -> str:
     fixed = {"number": "Ticket", "title": "Issue", "created": "Reported", "status": "Status",
-             "owner": "Owner", "closed": "Closed"}
+             "owner": "Owner", "closed": "Closed", "duration": "Duration (min)"}
     if key in fixed:
         return fixed[key]
     f = _field(screen, key)
@@ -469,6 +532,9 @@ def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
         return timefmt.fmt(r.get("closed_at"), "%d %b %Y", with_label=False)
     if key == "status":
         return _labels(ts.sf).get(d.get(ts.sf["key"]), "") if ts.sf else ""
+    if key == "duration":
+        m = duration_min(ts, r)
+        return "" if m is None else str(m)
     if key == "owner":
         u = r.get("owner") or r.get("created_by") or ""
         return (user_directory().get(u) or {}).get("name", u)
@@ -477,7 +543,7 @@ def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
         return ""
     v = d.get(key)
     if isinstance(v, datetime):
-        return v.strftime("%d %b %Y")
+        return v.strftime("%d %b %Y, %I:%M %p" if f.get("data_type") == "datetime" else "%d %b %Y")
     return display_value(f, v)
 
 
@@ -494,7 +560,7 @@ def _tickets(ts: TicketSet, p: Dict, columns: List[str]) -> Dict:
                      "cells": [_cell(_cell_for(ts, r, k)) for k in columns], "note": "",
                      "hidden": False, "manual": False})
     return {"title": _cell(""), "head": [_cell(column_label(ts.screen, k)) for k in columns], "rows": rows,
-            "totals": False, "keys": columns}
+            "totals": False, "keys": columns, "kind": "list", "notes": True}
 
 
 def _chart(ts: TicketSet, p: Dict, series_key: str, periods: int) -> Dict:
@@ -524,11 +590,306 @@ def _chart(ts: TicketSet, p: Dict, series_key: str, periods: int) -> Dict:
             "type": "grouped", "show_values": True}
 
 
+# ------------------------------------------------------------------ count tiles (any ticket section)
+def _basis_query(ts: TicketSet, a: datetime, b: datetime, basis: str) -> Dict:
+    if basis == "new":
+        return ts.q(created_at={"$gte": a, "$lt": b})
+    if basis == "closed":
+        return ts.q(closed_at={"$gte": a, "$lt": b})
+    return ts.q(**{"$and": [{"$or": [
+        {"created_at": {"$gte": a, "$lt": b}},
+        {"closed_at": {"$gte": a, "$lt": b}},
+        {"created_at": {"$lt": b}, "closed_at": None},
+    ]}]})
+
+
+def _count_by(ts: TicketSet, query: Dict, f: dict) -> Counter:
+    c = Counter()
+    for r in ts.db.records.find(query, {"data." + f["key"]: 1}):
+        v = r.get("data", {}).get(f["key"])
+        for x in (v if isinstance(v, list) else [v]):
+            if x not in (None, ""):
+                c[x] += 1
+    return c
+
+
+def _count_tiles(ts: TicketSet, p: Dict, key: str, basis: str) -> List[Dict]:
+    """One KPI card per option of an option field: tickets of that value in the period."""
+    f = _field(ts.screen, key)
+    if not f:
+        return []
+    cur = _count_by(ts, _basis_query(ts, p["start"], p["end"], basis), f)
+    prev = _count_by(ts, _basis_query(ts, p["prev_start"], p["prev_end"], basis), f)
+    opts = [o for o in f.get("options", []) if cur.get(o["value"]) or prev.get(o["value"])] or f.get("options", [])
+    word = {"monthly": "this month", "weekly": "this week"}.get(p["kind"], "this period")
+    sub = {"new": "created " + word, "closed": "closed " + word}.get(basis, word)
+    return [{"key": "cnt:" + o["value"], "label": _cell(o["label"]), "sub": _cell(sub),
+             "value": _cell("%02d" % cur.get(o["value"], 0)), "prev": _cell("%02d" % prev.get(o["value"], 0))}
+            for o in opts[:8]]
+
+
+# ------------------------------------------------------------------ incidents and availability
+def _local_naive(d: datetime) -> datetime:
+    return timefmt.to_local(d).replace(tzinfo=None)
+
+
+def date_fields(screen: Optional[dict]) -> List[dict]:
+    return [f for f in ScreenRepository.fields(screen) if f["control"] in ("date", "datetime")] if screen else []
+
+
+def number_fields(screen: Optional[dict]) -> List[dict]:
+    return [f for f in ScreenRepository.fields(screen)
+            if f["control"] == "calculated" or (f["control"] == "text" and f.get("data_type") in ("integer", "decimal"))
+            ] if screen else []
+
+
+def _as_dt(v) -> Optional[datetime]:
+    if isinstance(v, datetime):
+        return v.replace(tzinfo=None) if v.tzinfo is None else _local_naive(v)
+    if isinstance(v, str) and v:
+        for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                return datetime.strptime(v[:19], fmt)
+            except ValueError:
+                pass
+    return None
+
+
+def duration_min(ts: TicketSet, r: dict) -> Optional[int]:
+    """Minutes of one incident: the duration field if set, else end - start."""
+    cfg, d = ts.cfg, r.get("data", {})
+    if cfg.get("duration_key"):
+        n = _num(d.get(cfg["duration_key"]))
+        if n is not None:
+            return int(round(n))
+    a, b = _as_dt(d.get(cfg.get("start_key", ""))), _as_dt(d.get(cfg.get("end_key", "")))
+    if a and b and b >= a:
+        return int(round((b - a).total_seconds() / 60.0))
+    return None
+
+
+def _incident_query(ts: TicketSet, a: datetime, b: datetime) -> Dict:
+    key = ts.cfg.get("start_key")
+    if key and _field(ts.screen, key):
+        return ts.q(**{"data." + key: {"$gte": _local_naive(a), "$lt": _local_naive(b)}})
+    return ts.q(created_at={"$gte": a, "$lt": b})
+
+
+def _incidents_in(ts: TicketSet, a: datetime, b: datetime, limit: int = 0) -> List[dict]:
+    cur = ts.db.records.find(_incident_query(ts, a, b))
+    key = ts.cfg.get("start_key")
+    cur = cur.sort(("data." + key) if key else "created_at", 1)
+    return list(cur.limit(limit) if limit else cur)
+
+
+def _minutes(a: datetime, b: datetime) -> float:
+    return max(1.0, (b - a).total_seconds() / 60.0)
+
+
+def _pct(x: float) -> str:
+    return "%.2f%%" % x
+
+
+def _inc_kpis(db, ts: TicketSet, p: Dict, keys: List[str]) -> List[Dict]:
+    allts = TicketSet(db, unfiltered(ts.cfg))
+    word = {"monthly": "this month", "weekly": "this week"}.get(p["kind"], "this period")
+
+    def stats(t, a, b):
+        rows = _incidents_in(t, a, b)
+        down = sum(duration_min(t, r) or 0 for r in rows)
+        return len(rows), down, 100.0 - down * 100.0 / _minutes(a, b)
+
+    cur, prev = stats(ts, p["start"], p["end"]), stats(ts, p["prev_start"], p["prev_end"])
+    cur_all = prev_all = None
+    if "avail_all" in keys:
+        cur_all, prev_all = stats(allts, p["start"], p["end"]), stats(allts, p["prev_start"], p["prev_end"])
+    vals = {"count": (str(cur[0]), str(prev[0])), "downtime": ("{:,}".format(cur[1]), "{:,}".format(prev[1])),
+            "avail": (_pct(cur[2]), _pct(prev[2]))}
+    if cur_all:
+        vals["avail_all"] = (_pct(cur_all[2]), _pct(prev_all[2]))
+    out = []
+    for key, label, sub in INC_KPIS:
+        if key in keys and key in vals:
+            if key == "avail_all" and ts.filters:
+                sub = "all %s" % (ts.parent["name"] if ts.parent else "incidents")
+            elif key == "avail_all":
+                sub = word
+            elif key == "count":
+                sub = word
+            elif ts.filters:
+                sub = ts.filter_text
+            out.append({"key": key, "label": _cell(label), "sub": _cell(sub),
+                        "value": _cell(vals[key][0]), "prev": _cell(vals[key][1])})
+    return out
+
+
+def _impact(ts: TicketSet, p: Dict, rows: List[dict], group_key: str) -> Dict:
+    gf = _field(ts.screen, group_key)
+    labels = _labels(gf)
+    mins = Counter()
+    for r in rows:
+        m = duration_min(ts, r) or 0
+        v = r.get("data", {}).get(gf["key"]) if gf else None
+        for x in (v if isinstance(v, list) else [v]):
+            mins[labels.get(x, str(x)) if x not in (None, "") else "Not set"] += m
+    total = _minutes(p["start"], p["end"])
+    body = [{"id": "d:" + k, "cells": [_cell(k), _cell("{:,}".format(v)), _cell(_pct(v * 100.0 / total))],
+             "hidden": False, "manual": False} for k, v in sorted(mins.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return {"title": _cell("Impact by %s" % (gf["label"].lower() if gf else "entity")),
+            "head": [_cell(gf["label"] if gf else "Entity"), _cell("Total impact duration (min)"), _cell("Impact %")],
+            "rows": body, "totals": False, "kind": "small"}
+
+
+def _incident_table(ts: TicketSet, rows: List[dict], columns: List[str]) -> Dict:
+    body = [{"id": "r:%s" % r["_id"], "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]),
+             "number": r.get("number", ""), "cells": [_cell(_cell_for(ts, r, k)) for k in columns], "note": "",
+             "hidden": False, "manual": False} for r in rows]
+    return {"title": _cell(""), "head": [_cell(column_label(ts.screen, k)) for k in columns], "rows": body,
+            "totals": False, "keys": columns, "kind": "list", "notes": False}
+
+
+def incident_columns(screen: Optional[dict], cfg: Dict) -> List[str]:
+    cols = ["number", "title"]
+    for f in option_fields(screen):
+        if (GROUP_HINT.search(f["label"]) or CATEGORY_HINT.search(f["label"])) and len(cols) < 5:
+            cols.append(f["key"])
+    cols += [k for k in (cfg.get("start_key"), cfg.get("end_key")) if k]
+    return cols + ["duration"]
+
+
+# ------------------------------------------------------------------ tickets tally
+def _tally_label(label: str) -> str:
+    m = re.match(r"\s*(P\d)\b", label or "", re.I)
+    return m.group(1).upper() if m else (label or "Not set").strip()
+
+
+def tally_sources(db, cfg: Dict) -> List[Tuple[TicketSet, Optional[dict]]]:
+    out = []
+    for src in cfg.get("sources") or []:
+        ts = TicketSet(db, {"parent_id": src.get("parent_id")})
+        if ts.ok:
+            out.append((ts, _field(ts.screen, src.get("field_key", ""))))
+    return out
+
+
+def _tally(db, cfg: Dict, p: Dict) -> Dict:
+    basis = cfg.get("tally_basis") or "new"
+    cols, counts = [], []
+    for ts, f in tally_sources(db, cfg):
+        if basis == "open":
+            q = ts.open_at(p["end"])
+        elif basis == "closed":
+            q = ts.q(closed_at={"$gte": p["start"], "$lt": p["end"]})
+        else:
+            q = ts.q(created_at={"$gte": p["start"], "$lt": p["end"]})
+        labels = _labels(f)
+        c = Counter()
+        if f:
+            for v, n in _count_by(ts, q, f).items():
+                c[_tally_label(labels.get(v, str(v)))] += n
+            missing = ts.count(q) - sum(c.values())
+            if missing > 0:
+                c["Not set"] += missing
+        else:
+            c["All"] = ts.count(q)
+        cols.append(ts.parent["name"])
+        counts.append(c)
+    names = sorted({k for c in counts for k in c}, key=lambda k: (k in ("Not set", "All"), k))
+    body = [{"id": "d:" + n, "cells": [_cell(n)] + [_cell(c.get(n, 0) or "") for c in counts]
+             + [_cell(sum(c.get(n, 0) for c in counts))], "hidden": False, "manual": False} for n in names]
+    first = next((f for _, f in tally_sources(db, cfg) if f), None)
+    return {"title": _cell(""), "head": [_cell(first["label"] if first else "Priority")] + [_cell(x) for x in cols]
+            + [_cell("Grand total")], "rows": body, "totals": True, "numeric_from": 1, "kind": "small"}
+
+
+# ------------------------------------------------------------------ status grid (manual)
+def grid_columns(p: Dict, by: str = "auto") -> List[str]:
+    """One column per week (Monday to Sunday, cut at the period's edges) or per day."""
+    first = timefmt.to_local(p["start"]).date()
+    last = timefmt.to_local(p["end"] - timedelta(seconds=1)).date()
+    if by == "auto":
+        by = "day" if (last - first).days < 7 else "week"
+    out, d = [], first
+    while d <= last and len(out) < 62:
+        if by == "day":
+            out.append(d.strftime("%a %d %b"))
+            d += timedelta(days=1)
+            continue
+        end = min(last, d + timedelta(days=6 - d.weekday()))
+        out.append(d.strftime("%d %b") if end == d else
+                   ("%s–%s" % (d.strftime("%d"), end.strftime("%d %b")) if end.month == d.month
+                    else "%s–%s" % (d.strftime("%d %b"), end.strftime("%d %b"))))
+        d = end + timedelta(days=1)
+    return out
+
+
+def grid_states(cfg: Dict) -> List[str]:
+    states = [x.strip() for x in (cfg.get("grid_states") or DEFAULT_STATES).split(",") if x.strip()]
+    return states[:6] or ["OK"]
+
+
+def grid_fixed(cfg: Dict) -> List[str]:
+    cols = [x.strip() for x in (cfg.get("grid_cols") or "Name").split(",") if x.strip()]
+    return cols[:4] or ["Name"]
+
+
+def _grid(cfg: Dict, p: Dict) -> Dict:
+    fixed, states, periods = grid_fixed(cfg), grid_states(cfg), grid_columns(p, cfg.get("grid_by") or "auto")
+    rows = []
+    for gr in cfg.get("grid_rows") or []:
+        cells = list(gr.get("cells") or [])[:len(fixed)]
+        cells += [""] * (len(fixed) - len(cells))
+        rows.append({"id": gr["id"], "cells": [_cell(c) for c in cells] + [_cell(states[0]) for _ in periods],
+                     "hidden": False, "manual": False})
+    return {"title": _cell(cfg.get("grid_title") or ""), "head": [_cell(h) for h in fixed + periods], "rows": rows,
+            "totals": False, "kind": "grid", "status_from": len(fixed), "states": states}
+
+
+def sync_grid(section_doc: Dict) -> None:
+    """A status grid's rows live in its settings, so the next report (and the template) has them."""
+    if section_doc.get("type") != "grid":
+        return
+    t = (section_doc.get("content") or {}).get("tables", {}).get("grid")
+    if not t:
+        return
+    n = t.get("status_from", 1)
+    rows = []
+    for r in t["rows"]:
+        for c in r["cells"][:n]:
+            c["data"] = c["value"]
+        r["manual"], r["gone"] = False, False
+        rows.append({"id": r["id"], "cells": [c["value"] for c in r["cells"][:n]]})
+    section_doc["config"]["grid_rows"] = rows
+    section_doc["config"]["grid_title"] = t["title"]["value"]
+
+
+def state_colour(t: Dict, value: str) -> str:
+    states = [x.lower() for x in t.get("states") or []]
+    i = states.index(value.lower()) if value and value.lower() in states else -1
+    return STATE_COLOURS[i] if 0 <= i < len(STATE_COLOURS) else "#8592a6"
+
+
+def table_kind(name: str, t: Dict) -> str:
+    return t.get("kind") or ("list" if name == "tickets" else "small")
+
+
+def table_notes(name: str, t: Dict) -> bool:
+    return t.get("notes", table_kind(name, t) == "list")
+
+
+
 def default_config(db, type_: str, parent_id=None, filter_key: str = "", filter_value: str = "") -> Dict:
     cfg = {"parent_id": str(parent_id) if parent_id else "", "filter_key": filter_key, "filter_value": filter_value,
            "group_key": "", "category_key": "", "series_key": "", "columns": [], "top_n": 3, "periods": 3,
            "kpis": list(DEFAULT_KPIS.get(type_, [])), "show_age": True, "show_top_new": True,
-           "show_top_res": True, "show_notes": type_ == "text"}
+           "show_top_res": True, "show_notes": type_ == "text", "count_key": "", "count_basis": "active"}
+    if type_ == "grid":
+        cfg.update(parent_id="", grid_cols="Server Category, Server, IP", grid_states=DEFAULT_STATES,
+                   grid_by="auto", grid_rows=[], grid_title="Health status")
+        return cfg
+    if type_ == "tally":
+        cfg.update(parent_id="", tally_basis="new", sources=_default_sources(db, parent_id))
+        return cfg
     ts = TicketSet(db, cfg) if parent_id else None
     if ts and ts.ok:
         fields = option_fields(ts.screen)
@@ -536,7 +897,35 @@ def default_config(db, type_: str, parent_id=None, filter_key: str = "", filter_
         cfg["category_key"] = next((f["key"] for f in fields if CATEGORY_HINT.search(f["label"])), "")
         cfg["series_key"] = cfg["category_key"] or cfg["group_key"]
         cfg["columns"] = ticket_columns(ts.screen)
+        if type_ == "incidents":
+            dates = date_fields(ts.screen)
+            cfg["start_key"] = next((f["key"] for f in dates if START_HINT.search(f["label"])), "")
+            cfg["end_key"] = next((f["key"] for f in dates if END_HINT.search(f["label"])
+                                   and f["key"] != cfg["start_key"]), "")
+            cfg["duration_key"] = next((f["key"] for f in number_fields(ts.screen)
+                                        if DURATION_HINT.search(f["label"])), "")
+            cfg["columns"] = incident_columns(ts.screen, cfg)
     return cfg
+
+
+def _priority_field(screen: Optional[dict]) -> Optional[dict]:
+    return next((f for f in option_fields(screen) if PRIORITY_HINT.search(f["label"])), None)
+
+
+def _default_sources(db, parent_id=None) -> List[Dict]:
+    """Ticket types with a priority / severity field, the chosen one first."""
+    from .menus import MenuRepository
+
+    parents = [p for p in MenuRepository(db).parents() if p.get("active", True)]
+    parents.sort(key=lambda p: str(p["_id"]) != str(parent_id or ""))
+    out = []
+    for p in parents:
+        f = _priority_field(main_screen(screens_of(db, p["_id"])))
+        if f or str(p["_id"]) == str(parent_id or ""):
+            out.append({"parent_id": str(p["_id"]), "field_key": f["key"] if f else ""})
+        if len(out) >= 2:
+            break
+    return out
 
 
 def fill(db, section: Dict, p: Dict) -> Dict:
@@ -545,10 +934,21 @@ def fill(db, section: Dict, p: Dict) -> Dict:
     out: Dict = {"kpis": [], "tables": {}, "chart": None}
     if section["type"] == "text":
         return out
+    if section["type"] == "grid":
+        out["tables"]["grid"] = _grid(cfg, p)
+        return out
+    if section["type"] == "tally":
+        out["tables"]["tally"] = _tally(db, cfg, p)
+        return out
     ts = TicketSet(db, cfg)
     if not ts.ok:
         return out
-    out["kpis"] = _kpis(ts, p, cfg.get("kpis") or [])
+    if section["type"] == "incidents":
+        out["kpis"] = _inc_kpis(db, ts, p, cfg.get("kpis") or [])
+    else:
+        out["kpis"] = _kpis(ts, p, cfg.get("kpis") or [])
+    if cfg.get("count_key"):
+        out["kpis"] += _count_tiles(ts, p, cfg["count_key"], cfg.get("count_basis") or "active")
     if section["type"] == "summary":
         if cfg.get("show_age", True):
             out["tables"]["age"] = _age_table(ts, p, cfg.get("group_key", ""))
@@ -558,6 +958,12 @@ def fill(db, section: Dict, p: Dict) -> Dict:
             out["tables"]["top_res"] = _top(ts, p, cfg.get("category_key", ""), True, int(cfg.get("top_n") or 3))
     elif section["type"] == "tickets":
         out["tables"]["tickets"] = _tickets(ts, p, cfg.get("columns") or ticket_columns(ts.screen))
+    elif section["type"] == "incidents":
+        rows = _incidents_in(ts, p["start"], p["end"])
+        if cfg.get("show_impact", True):
+            out["tables"]["impact"] = _impact(ts, p, rows, cfg.get("group_key", ""))
+        out["tables"]["incidents"] = _incident_table(ts, rows[:MAX_INCIDENTS],
+                                                     cfg.get("columns") or incident_columns(ts.screen, cfg))
     elif section["type"] == "chart":
         out["chart"] = _chart(ts, p, cfg.get("series_key", ""), max(1, min(12, int(cfg.get("periods") or 3))))
     return out
@@ -616,7 +1022,8 @@ def merge(old: Dict, new: Dict) -> Dict:
     kpis = []
     for k in new.get("kpis", []):
         o = kp.get(k["key"])
-        kpis.append({"key": k["key"], **{f: _merge_cell(o.get(f) if o else None, k[f]) for f in ("label", "sub", "value", "prev")}})
+        kpis.append({"key": k["key"], "hidden": bool(o and o.get("hidden")),
+                     **{f: _merge_cell(o.get(f) if o else None, k[f]) for f in ("label", "sub", "value", "prev")}})
     tables = {name: _merge_table(old.get("tables", {}).get(name), t) for name, t in new.get("tables", {}).items()}
     chart = new.get("chart")
     oc = old.get("chart")
@@ -860,6 +1267,7 @@ def apply_form(section_doc: Dict, form) -> None:
             ch["type"] = form.get("ch_type")
         if "ch_type" in form:
             ch["show_values"] = form.get("ch_values") == "1"
+    sync_grid(s)
 
 
 def add_row(section_doc: Dict, table: str) -> None:
@@ -867,15 +1275,24 @@ def add_row(section_doc: Dict, table: str) -> None:
     if not t:
         raise BuilderError("That table is not in this section.")
     n = len(t["head"])
+    if t.get("kind") == "grid":
+        k = t.get("status_from", 1)
+        first = (t.get("states") or ["OK"])[0]
+        t["rows"].append({"id": "g:" + new_id(), "cells": [{"value": "", "data": ""} for _ in range(k)]
+                          + [{"value": first, "data": first} for _ in range(n - k)], "hidden": False, "manual": False})
+        sync_grid(section_doc)
+        return
     t["rows"].append({"id": "m:" + new_id(), "cells": [{"value": "", "data": ""} for _ in range(n)],
                       "note": "", "hidden": False, "manual": True})
 
 
-def add_ticket(db, section_doc: Dict, number: str, p: Dict) -> dict:
-    t = (section_doc.get("content") or {}).get("tables", {}).get("tickets")
-    if not t:
+def add_ticket(db, section_doc: Dict, number: str, p: Dict, table: str = "") -> dict:
+    tables = (section_doc.get("content") or {}).get("tables", {})
+    table = table or ("incidents" if "incidents" in tables else "tickets")
+    t = tables.get(table)
+    if not t or table_kind(table, t) != "list":
         raise BuilderError("This section has no ticket list.")
-    ts = TicketSet(db, dict(section_doc["config"], filter_key="", filter_value=""))
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
     r = db.records.find_one({"screen_id": {"$in": [s["_id"] for s in ts.screens]}, "deleted": {"$ne": True},
                              "number": (number or "").strip().upper()})
     if not r:
@@ -901,35 +1318,86 @@ def add_series(section_doc: Dict) -> None:
 def remove_row(section_doc: Dict, table: str, row_id: str) -> None:
     t = (section_doc.get("content") or {}).get("tables", {}).get(table)
     if t:
-        t["rows"] = [r for r in t["rows"] if not (r["id"] == row_id and (r.get("manual") or r.get("gone")))]
+        grid = t.get("kind") == "grid"
+        t["rows"] = [r for r in t["rows"] if not (r["id"] == row_id and (grid or r.get("manual") or r.get("gone")))]
+        sync_grid(section_doc)
+
+
+def _int(form, name: str, default: int, lo: int, hi: int) -> int:
+    try:
+        return max(lo, min(hi, int(form.get(name) or default)))
+    except ValueError:
+        raise BuilderError("Use whole numbers for counts and periods.")
 
 
 def apply_settings(db, section_doc: Dict, form) -> None:
     cfg = section_doc["config"]
-    old_parent = cfg.get("parent_id")
-    if section_doc["type"] != "text":
+    type_ = section_doc["type"]
+    if type_ == "grid":
+        cols = [x.strip() for x in (form.get("grid_cols") or "").split(",") if x.strip()][:4]
+        states = [x.strip() for x in (form.get("grid_states") or "").split(",") if x.strip()][:6]
+        if not cols or not states:
+            raise BuilderError("A status grid needs at least one column name and one status.")
+        cfg["grid_cols"], cfg["grid_states"] = ", ".join(cols), ", ".join(states)
+        cfg["grid_by"] = form.get("grid_by") if form.get("grid_by") in ("auto", "week", "day") else "auto"
+    elif type_ == "tally":
+        srcs = []
+        for i in range(MAX_SOURCES):
+            pid = form.get("src%d_parent" % i) or ""
+            if not pid:
+                continue
+            ts = TicketSet(db, {"parent_id": pid})
+            if not ts.ok:
+                continue
+            fk = form.get("src%d_field_%s" % (i, pid)) or ""
+            srcs.append({"parent_id": pid, "field_key": fk if _field(ts.screen, fk) else ""})
+        if not srcs:
+            raise BuilderError("Pick at least one ticket type to count.")
+        cfg["sources"] = srcs
+        cfg["tally_basis"] = form.get("tally_basis") if form.get("tally_basis") in dict(TALLY_BASIS) else "new"
+    elif type_ != "text":
+        old_parent = cfg.get("parent_id")
         cfg["parent_id"] = form.get("parent_id", cfg.get("parent_id", ""))
-        ts = TicketSet(db, cfg)
+        ts = TicketSet(db, unfiltered(cfg))
         if not ts.ok:
             raise BuilderError("Pick a ticket type that opens a screen.")
-        keys = {f["key"] for f in option_fields(ts.screen)}
+        opts = {f["key"]: f for f in option_fields(ts.screen)}
         changed = cfg["parent_id"] != old_parent
-        for k in ("filter_key", "group_key", "category_key", "series_key"):
+        for k in ("group_key", "category_key", "series_key", "count_key"):
             v = form.get(k, "" if changed else cfg.get(k, ""))
-            cfg[k] = v if v in keys else ""
-        cfg["filter_value"] = form.get("filter_value", "") if cfg["filter_key"] else ""
-        cfg["kpis"] = [k for k, _, _ in KPIS if form.get("kpi_" + k) == "1"]
+            cfg[k] = v if v in opts else ""
+        filters = []
+        for i in range(MAX_FILTERS):
+            key = form.get("f%d_key" % i) or ""
+            if key not in opts:
+                continue
+            allowed = {o["value"] for o in opts[key].get("options", [])}
+            vals = [v for v in dict.fromkeys(form.getlist("f%d_v_%s" % (i, key))) if v in allowed]
+            if vals:
+                filters.append({"key": key, "op": "not" if form.get("f%d_op_%s" % (i, key)) == "not" else "is", "values": vals})
+        cfg["filters"], cfg["filter_key"], cfg["filter_value"] = filters, "", ""
+        choices = INC_KPIS if type_ == "incidents" else KPIS
+        cfg["kpis"] = [k for k, _, _ in choices if form.get("kpi_" + k) == "1"]
+        cfg["count_basis"] = form.get("count_basis") if form.get("count_basis") in dict(COUNT_BASIS) else "active"
+        if type_ == "incidents":
+            dkeys = {f["key"] for f in date_fields(ts.screen)}
+            nkeys = {f["key"] for f in number_fields(ts.screen)}
+            for k, allowed in (("start_key", dkeys), ("end_key", dkeys), ("duration_key", nkeys)):
+                v = form.get(k, "" if changed else cfg.get(k, ""))
+                cfg[k] = v if v in allowed else ""
+            cfg["show_impact"] = form.get("show_impact") == "1"
         colkeys = {"title", "number", "created", "status", "owner", "closed"} | {f["key"] for f in column_fields(ts.screen)}
-        cols = [c for c in dict.fromkeys(form.getlist("columns")) if c in colkeys]
-        cfg["columns"] = cols or ticket_columns(ts.screen)
+        if type_ == "incidents":
+            colkeys.add("duration")
+        picked = [c for c in dict.fromkeys(form.getlist("columns")) if c in colkeys]
+        before = [c for c in (cfg.get("columns") or []) if c in picked]   # keep the order people had
+        cols = before + [c for c in picked if c not in before]
+        cfg["columns"] = cols or (incident_columns(ts.screen, cfg) if type_ == "incidents" else ticket_columns(ts.screen))
         for k in ("show_age", "show_top_new", "show_top_res"):
             cfg[k] = form.get(k) == "1"
-        try:
-            cfg["top_n"] = max(1, min(20, int(form.get("top_n") or 3)))
-            cfg["periods"] = max(1, min(12, int(form.get("periods") or 3)))
-        except ValueError:
-            raise BuilderError("Top N and periods must be whole numbers.")
-    cfg["show_notes"] = form.get("show_notes") == "1" or section_doc["type"] == "text"
+        cfg["top_n"] = _int(form, "top_n", 3, 1, 20)
+        cfg["periods"] = _int(form, "periods", 3, 1, 12)
+    cfg["show_notes"] = form.get("show_notes") == "1" or type_ == "text"
 
 
 def move_section(report: dict, sid: str, step: int) -> None:
@@ -960,7 +1428,7 @@ def gaps(report: dict) -> List[str]:
         if s.get("hidden"):
             continue
         t = (s.get("content") or {}).get("tables", {}).get("tickets")
-        if t:
+        if t and table_notes("tickets", t):
             missing = sum(1 for r in t["rows"] if not r.get("hidden") and not (r.get("note") or "").strip())
             if missing:
                 out.append("%d ticket%s in “%s” %s no note." % (missing, "" if missing == 1 else "s",
@@ -1089,7 +1557,8 @@ def legend(ch: Dict) -> List[Tuple[str, str]]:
 def render_context(report: dict, app_name: str = "Pulse") -> Dict:
     p = stored_period(report)
     return {"report": report, "p": p, "app_name": app_name, "md": md_html, "svg": chart_svg, "legend": legend,
-            "totals_row": totals_row, "kind_label": dict(KINDS).get(report["kind"], ""),
+            "totals_row": totals_row, "table_kind": table_kind, "table_notes": table_notes,
+            "state_colour": state_colour, "kind_label": dict(KINDS).get(report["kind"], ""),
             "visible": [s for s in report["sections"] if not s.get("hidden")]}
 
 
