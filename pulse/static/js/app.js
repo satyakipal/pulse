@@ -1054,3 +1054,32 @@ document.addEventListener("click", function (e) {
   var pre = document.getElementById("db-json");
   if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(function () { btn.textContent = "Copied"; });
 });
+
+// Bulk update: select all, live count, submit enabled only with tickets and a change picked.
+(function () {
+  var form = document.querySelector("[data-bup]");
+  var range = document.querySelector("[data-bup-range]");
+  if (range) range.addEventListener("change", function () {
+    var c = document.querySelector("[data-bup-custom]");
+    if (c) c.hidden = range.value !== "custom";
+  });
+  if (!form) return;
+  var all = form.querySelector("[data-bup-all]");
+  var btn = form.querySelector("[data-bup-submit]");
+  function rows() { return Array.prototype.slice.call(form.querySelectorAll("[data-bup-row]")); }
+  function sync() {
+    var picked = rows().filter(function (r) { return r.checked; }).length;
+    var change = Array.prototype.some.call(form.querySelectorAll("[data-bup-field]"), function (s) { return s.value; });
+    form.querySelector("[data-bup-count]").textContent = picked;
+    if (all) { all.checked = picked && picked === rows().length; all.indeterminate = picked > 0 && picked < rows().length; }
+    btn.disabled = !(picked && change);
+    btn.textContent = picked ? "Update " + picked + " ticket" + (picked === 1 ? "" : "s") : "Update selected";
+  }
+  if (all) all.addEventListener("change", function () { rows().forEach(function (r) { r.checked = all.checked; }); sync(); });
+  form.addEventListener("change", sync);
+  form.addEventListener("submit", function (e) {
+    var n = rows().filter(function (r) { return r.checked; }).length;
+    if (!window.confirm("Update " + n + " ticket" + (n === 1 ? "" : "s") + "? Each change is recorded in the ticket history and the Audit Trail.")) e.preventDefault();
+  });
+  sync();
+})();

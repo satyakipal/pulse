@@ -41,13 +41,13 @@ def test_access_by_role_from_user_management(seeded, client, app):
     assert client.get("/database/").status_code == 403
     admin = app.test_client()
     change_admin_password(admin)
-    assert "Database browser access" in admin.get("/admin/users").get_data(as_text=True)
-    post(admin, "/admin/users/database-access", {"db_roles": ["editor", "super_admin", "x"]}, page="/admin/users")
+    assert "Tool access by role" in admin.get("/admin/users").get_data(as_text=True)
+    post(admin, "/admin/users/tool-access", {"db_browser__roles": ["editor", "super_admin", "x"]}, page="/admin/users")
     with app.app_context():
         assert dbview.allowed_roles(get_db()) == ["editor"]
     assert "Database browser" in client.get("/").get_data(as_text=True)
     assert client.get("/database/records").status_code == 200
-    post(admin, "/admin/users/database-access", {}, page="/admin/users")
+    post(admin, "/admin/users/tool-access", {}, page="/admin/users")
     assert client.get("/database/").status_code == 403
     # The browser never writes: GET only
     assert client.post("/database/records").status_code in (403, 405)

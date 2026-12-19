@@ -17,7 +17,8 @@ from .util import oid, utcnow
 
 PAGE_SIZE = 50
 ACTION_LABELS = {"created": "Created", "updated": "Updated", "commented": "Commented",
-                 "deleted": "Deleted", "emailed": "Emailed", "uploaded": "Bulk upload"}
+                 "deleted": "Deleted", "emailed": "Emailed", "uploaded": "Bulk upload",
+                 "bulk_updated": "Bulk update"}
 
 
 def record_title(screen: dict, record: dict) -> str:
@@ -156,14 +157,14 @@ class AuditRepository:
         return entry
 
     def log_bulk(self, screen: dict, upload: dict, user, title: str, changes: List[dict],
-                 can_see_record: dict) -> dict:
+                 can_see_record: dict, action: str = "uploaded", label: str = "Bulk upload") -> dict:
         """One audit entry and one notification per user for a whole bulk upload. The entry
         points at the upload (record_id = upload id, number = its reference)."""
         now = utcnow()
-        entry = {"at": now, "action": "uploaded", "username": user.username,
+        entry = {"at": now, "action": action, "username": user.username,
                  "user_name": getattr(user, "display_name", user.username),
                  "screen_id": screen["_id"], "screen_slug": screen["slug"], "screen_name": screen["name"],
-                 "record_label": "Bulk upload", "record_id": upload["_id"], "number": upload["ref"],
+                 "record_label": label, "record_id": upload["_id"], "number": upload["ref"],
                  "title": title, "ref_id": "", "ref_type": "", "changes": changes, "bulk": True}
         entry["_id"] = self.db.audit.insert_one(entry).inserted_id
         recipients = [u for u in self.db.users.find({"active": True})

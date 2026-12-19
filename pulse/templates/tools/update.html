@@ -1,0 +1,84 @@
+{% extends "layout.html" %}
+{% block title %}Bulk update{% endblock %}
+{% block subtitle %}<p class="subtitle">Pick a ticket type, a time range and (optionally) an owner, tick the tickets, then set a new status, a new owner, or both.</p>{% endblock %}
+{% block content %}
+<form class="card bup-filters" method="get" action="{{ url_for('tools.bulk_update_page') }}">
+  <div class="bup-grid">
+    <div class="field"><label for="bup-type">Ticket type <span class="req">*</span></label>
+      <select class="input select" id="bup-type" name="type" onchange="this.form.submit()">
+        <option value="">Choose a ticket type…</option>
+        {% for t in types %}<option value="{{ t.parent._id }}" {% if f.type == t.parent._id|string %}selected{% endif %}>{{ t.label }}</option>{% endfor %}
+      </select></div>
+    {% if screen_choices|length > 1 %}
+    <div class="field"><label for="bup-screen">Screen</label>
+      <select class="input select" id="bup-screen" name="screen" onchange="this.form.submit()">
+        {% for s in screen_choices %}<option value="{{ s._id }}" {% if screen and s._id == screen._id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+      </select></div>
+    {% endif %}
+    <div class="field"><label for="bup-range">Created</label>
+      <select class="input select" id="bup-range" name="range" data-bup-range>
+        {% for k, label in ranges %}<option value="{{ k }}" {% if f.range == k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></div>
+    <div class="field bup-custom" data-bup-custom {% if f.range != "custom" %}hidden{% endif %}><label>From – to</label>
+      <div class="bup-dates"><input class="input" type="date" name="from" value="{{ f['from'] }}" aria-label="From date"><input class="input" type="date" name="to" value="{{ f.to }}" aria-label="To date"></div></div>
+    <div class="field"><label for="bup-user">Owner</label>
+      <select class="input select" id="bup-user" name="user" data-combo>
+        <option value="">Anyone</option>
+        {% for u, n in owners %}<option value="{{ u }}" {% if f.user == u %}selected{% endif %}>{{ n }}</option>{% endfor %}
+      </select></div>
+    {% if sf %}
+    <div class="field"><label for="bup-status">Current status</label>
+      <select class="input select" id="bup-status" name="status">
+        <option value="">Any status</option>
+        {% for o in sf.options %}<option value="{{ o.value }}" {% if f.status == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+      </select></div>
+    {% endif %}
+    <div class="field bup-go"><button class="btn btn-primary" type="submit" {% if not chosen %}disabled{% endif %}>Show tickets</button></div>
+  </div>
+  {% if not types %}<p class="caption muted">You don't have edit access to any ticket type.</p>{% endif %}
+  {% if error %}<ul class="flash"><li class="error">{{ error }}</li></ul>{% endif %}
+</form>
+
+{% if chosen and screen and not error %}
+<form class="card table-card" method="post" action="{{ request.full_path }}" data-bup data-confirm-bup>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="bup-bar">
+    <span class="bup-count"><b data-bup-count>0</b> of {{ rows|length }} selected</span>
+    {% if sf %}
+    <select class="input select" name="new_status" aria-label="New status" data-bup-field>
+      <option value="">Status: keep as is</option>
+      {% for o in sf.options if o.get('active', True) %}<option value="{{ o.value }}">Set status: {{ o.label }}</option>{% endfor %}
+    </select>
+    {% endif %}
+    <select class="input select" name="new_owner" aria-label="New owner" data-bup-field data-combo>
+      <option value="">Owner: keep as is</option>
+      {% for u, n in owners %}<option value="{{ u }}">Set owner: {{ n }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit" data-bup-submit disabled>Update selected</button>
+  </div>
+  {% if total > rows|length and total > 500 %}<p class="caption bup-cap">More than 500 tickets match. Only the newest 500 are listed; narrow the time range or pick an owner to see the rest.</p>{% endif %}
+  <div class="table-wrap">
+  <table class="table bup-table">
+    <thead><tr>
+      <th class="bup-check"><input type="checkbox" data-bup-all aria-label="Select all"></th>
+      <th>Ticket no</th><th>Title</th><th>Status</th><th>Owner</th><th>Created ({{ tz_label() }})</th>
+    </tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="bup-check"><input type="checkbox" name="ids" value="{{ r._id }}" data-bup-row aria-label="Select {{ r.number }}"></td>
+        <td class="mono"><b>{{ r.number }}</b></td>
+        <td class="wrap">{{ record_title(screen, r) }}</td>
+        <td>{% if sf and r.data.get(sf.key) %}<span class="chip {{ chip_class(sf, r.data.get(sf.key)) }}">{{ display_value(sf, r.data.get(sf.key)) }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{{ user_name(r.owner or r.created_by) }}</td>
+        <td class="tnum">{{ r.created_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No tickets match these filters.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

@@ -98,6 +98,15 @@ def _init_login(app: Flask) -> None:
         return user if user and user.is_active else None
 
 
+def _can_feature(key: str) -> bool:
+    from .features import allowed
+
+    try:
+        return allowed(current_user, get_db(), key)
+    except Exception:
+        return False
+
+
 def _can_db() -> bool:
     from .dbview import can_browse
 
@@ -195,6 +204,7 @@ def _register_template_helpers(app: Flask) -> None:
             "my_dashboards": allowed_dashboards(current_user),
             "can_bulk": can_bulk_upload(current_user),
             "can_db": _can_db(),
+            "can_bulk_update": _can_feature("bulk_update"),
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,

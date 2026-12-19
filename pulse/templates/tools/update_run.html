@@ -1,0 +1,30 @@
+{% extends "layout.html" %}
+{% block title %}Bulk update {{ run.ref }}{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ run.at|gst }} by {{ user_name(run.username) }}{% if parent %} · {{ parent.emoji }} {{ parent.name }}{% endif %}</p>{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="bup-summary">
+    <div><span class="caption muted">Reference</span><b class="mono">{{ run.ref }}</b></div>
+    {% if run.status %}<div><span class="caption muted">New status</span><b>{{ run.status_label }}</b></div>{% endif %}
+    {% if run.owner %}<div><span class="caption muted">New owner</span><b>{{ run.owner_name }}</b></div>{% endif %}
+    <div><span class="caption muted">Updated</span><b class="tnum">{{ run.updated|length }}</b></div>
+    {% if run.unchanged %}<div><span class="caption muted">Already had these values</span><b class="tnum">{{ run.unchanged|length }}</b></div>{% endif %}
+  </div>
+  {% if can_update %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.bulk_update_page', type=run.parent_id) }}">← New bulk update</a>{% endif %}
+</div>
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Ticket no</th><th>Title</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for u in run.updated %}
+      <tr><td class="mono"><b>{{ u.number }}</b></td><td class="wrap">{{ u.title }}</td>
+        <td class="right">{% if screen %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.record', screen_slug=screen.slug, record_id=u.id, mode='view') }}">View</a>{% endif %}</td></tr>
+    {% else %}
+      <tr><td colspan="3" class="muted">No ticket needed a change.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

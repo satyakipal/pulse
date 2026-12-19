@@ -616,6 +616,8 @@ def open_notification(record_id):
         if can_bulk_upload(current_user):
             return redirect(url_for("tools.upload", upload_id=record_id))
         return redirect(url_for("main.audit_trail", q=upload.get("ref", "")))
+    if get_db().bulk_updates.find_one({"_id": rid}, {"_id": 1}):
+        return redirect(url_for("tools.bulk_update_run", run_id=record_id))
     rec = get_db().records.find_one({"_id": rid})
     screen = ScreenRepository(get_db()).get(rec["screen_id"]) if rec else None
     if rec is None or screen is None or rec.get("deleted"):

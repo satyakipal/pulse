@@ -9,7 +9,7 @@ from bson import json_util
 from bson.errors import InvalidId
 from bson.objectid import ObjectId
 
-from .rbac import ROLES, SUPER_ADMIN, is_super_admin
+from . import features
 
 SETTINGS_ID = "db_browser"
 MAX_MS = 5000                       # every query stops after 5 seconds
@@ -24,20 +24,11 @@ class QueryError(ValueError):
 
 # ---- Access: Super Admin always; other roles when ticked in User management. ----
 def allowed_roles(db) -> List[str]:
-    doc = db.settings.find_one({"_id": SETTINGS_ID}) or {}
-    return [r for r in doc.get("roles", []) if r in ROLES and r != SUPER_ADMIN]
-
-
-def save_roles(db, roles, by: str) -> List[str]:
-    clean = [r for r in ROLES if r in set(roles or []) and r != SUPER_ADMIN]
-    db.settings.update_one({"_id": SETTINGS_ID}, {"$set": {"roles": clean, "by": by}}, upsert=True)
-    return clean
+    return features.allowed_roles(db, SETTINGS_ID)
 
 
 def can_browse(user, db) -> bool:
-    if user is None or not getattr(user, "is_authenticated", False):
-        return False
-    return is_super_admin(user) or getattr(user, "role", None) in allowed_roles(db)
+    return features.allowed(user, db, SETTINGS_ID)
 
 
 # ---- Reading ----
