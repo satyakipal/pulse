@@ -218,6 +218,12 @@
       }
     });
   });
+  // find tickets: tick / untick every result
+  document.querySelectorAll("[data-pick-all]").forEach(function (all) {
+    all.addEventListener("change", function () {
+      document.querySelectorAll('input[name="pick"]:not(:disabled)').forEach(function (x) { x.checked = all.checked; });
+    });
+  });
   // status grid: the dot next to a status follows the choice (first green, second amber, third red)
   var STATE = ["#1a7f37", "#b7791f", "#c62828"];
   document.querySelectorAll(".rb-state select").forEach(function (sel) {

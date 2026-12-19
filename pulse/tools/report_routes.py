@@ -306,6 +306,9 @@ def rb_section(report_id, sid):
         except rb.BuilderError as exc:
             flash(str(exc), "error")
         try:
+            if action.startswith("find:"):
+                rb.store_section(db, report, s, current_user.username, what, _rev())
+                return redirect(url_for("tools.rb_find", report_id=report_id, sid=sid, table=action[5:]))
             if action == "generate" and not report.get("layout"):
                 rb.generate_section(db, report, s, current_user.username, _rev())
                 flash("“%s” generated (version %d). The report now shows this version." %
@@ -336,6 +339,57 @@ def rb_section(report_id, sid):
         builders=_builders(), changed=rb.changed_since_generated(s), col_choices=rb.column_choices(db, s), tips=rb.gaps(dict(report, sections=[s])),
         history=rb.section_versions(db, report["_id"], sid)[:30],
         page_title=s["title"]["value"]))
+
+
+@bp.route("/reports/<report_id>/s/<sid>/find/<table>", methods=["GET", "POST"])
+@builder_required
+def rb_find(report_id, sid, table):
+    """Pick tickets for a section's table with a query: a date range (required, the report
+    period by default) and field conditions; then tick the ones to add."""
+    db = get_db()
+    report = _report(report_id)
+    if report.get("layout") and not is_super_admin(current_user):
+        abort(403)
+    s = _section(report, sid)
+    p = rb.stored_period(report)
+    back = url_for("tools.rb_section", report_id=report_id, sid=sid)
+    try:
+        t = rb._list_table(s, table)
+    except rb.BuilderError as exc:
+        flash(str(exc), "error")
+        return redirect(back)
+    if request.method == "POST":
+        before = copy.deepcopy(s.get("content") or {})
+        try:
+            n = rb.add_tickets(db, s, table, request.form.getlist("pick"), p)
+            rb.recalc(s, p, before)
+            if n:
+                rb.store_section(db, report, s, current_user.username, "Added %d ticket%s" % (n, "" if n == 1 else "s"),
+                                 _rev())
+            flash("%d ticket%s added." % (n, "" if n == 1 else "s") if n else "No new tickets picked.",
+                  "success" if n else "info")
+        except rb.BuilderError as exc:
+            flash(str(exc), "error")
+        return redirect(back + "#t-" + table)
+    o = rb.find_options(db, s)
+    rows, total, error, spec = [], None, None, None
+    try:
+        q, spec = rb.find_query(db, s, request.args, p)
+        if not spec["cols"]:
+            spec["cols"] = [k for k in t["keys"] if k in dict(o["columns"])][:8]
+        order = {k: n for n, k in enumerate(t["keys"])}     # the table's column order first
+        spec["cols"].sort(key=lambda k: order.get(k, len(order)))
+        if request.args.get("run"):
+            rows, total = rb.find_tickets(db, s, q, spec["cols"])
+    except rb.BuilderError as exc:
+        error = str(exc)
+        spec = spec or {"date_key": "created", "from": p["first"], "to": p["last"], "conditions": [], "cols": t["keys"]}
+    conds = list(spec["conditions"]) + [{"key": "", "op": "is", "values": []}] * (rb.MAX_CONDITIONS - len(spec["conditions"]))
+    in_table = {x.get("record_id") for x in t["rows"]}
+    return render_template("tools/rb_find.html", **_ctx(
+        report=report, s=s, table=table, t=t, p=p, o=o, spec=spec, conds=conds, rows=rows, total=total, error=error,
+        in_table=in_table, max_find=rb.MAX_FIND, col_label=dict(o["columns"]),
+        page_title="Find tickets · " + s["title"]["value"]))
 
 
 @bp.route("/reports/<report_id>/s/<sid>/versions/<int:rev>")

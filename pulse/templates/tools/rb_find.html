@@ -1,0 +1,72 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = None if report.layout else "build" %}
+{% block page_name %}Report builder / Find tickets{% endblock %}
+{% block subtitle %}<p class="subtitle">For “{{ s.title.value }}” · {{ o.ts.parent.emoji if o.ts.parent }} {{ o.ts.parent.name if o.ts.parent }}. Pick a date range and any field values, search, then tick the tickets to add to the table.</p>{% endblock %}
+{% block content %}
+<form class="pm-block rb-find" method="get">
+  <input type="hidden" name="run" value="1">
+  {% if error %}<ul class="flash"><li class="error">{{ error }}</li></ul>{% endif %}
+  <div class="pm-sections">
+    <div class="card">
+      <h2><span class="n">1</span> Date <span class="caption">(required)</span></h2>
+      <div class="rb-find-date">
+        <div class="field"><label for="f-dk">Date field</label>
+          <select class="input select" id="f-dk" name="date_key">{% for k, l in o.dates %}<option value="{{ k }}" {% if spec.date_key == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="f-from">From</label><input class="input" id="f-from" type="date" name="from" required value="{{ spec['from'].isoformat() }}"></div>
+        <div class="field"><label for="f-to">To (inclusive)</label><input class="input" id="f-to" type="date" name="to" required value="{{ spec['to'].isoformat() }}"></div>
+      </div>
+      <p class="caption">Starts as the report period ({{ p.label }}).</p>
+    </div>
+    <div class="card">
+      <h2><span class="n">2</span> Field conditions <span class="caption">(optional)</span></h2>
+      <p class="caption">Tick several values to take any of them (for example Responsible Entity is ICP or DDA). Every condition must match (and Status is Closed or Pending).</p>
+      {% for c in conds %}{% set i = loop.index0 %}
+      <div class="rb-filter">
+        <div class="field"><label for="f-c{{ i }}">{{ "Where" if i == 0 else "and" }}</label>
+          <select class="input select" id="f-c{{ i }}" name="c{{ i }}_key" data-rb-switch="c{{ i }}">
+            <option value="">(no condition)</option>
+            {% for f in o.fields %}<option value="{{ f.key }}" {% if c.key == f.key %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+          </select></div>
+        {% for f in o.fields %}
+        <div class="field rb-fvals" data-rb-case="c{{ i }}:{{ f.key }}" {% if c.key != f.key %}hidden{% endif %}>
+          <select class="input select rb-op" name="c{{ i }}_op_{{ f.key }}" aria-label="{{ f.label }}: is or is not"><option value="is">is</option><option value="not" {% if c.key == f.key and c.op == 'not' %}selected{% endif %}>is not</option></select>
+          <div class="rb-checks" role="group" aria-label="{{ f.label }} values">{% for v in f.options %}<label class="check"><input type="checkbox" name="c{{ i }}_v_{{ f.key }}" value="{{ v.value }}" {% if c.key == f.key and v.value in c['values'] %}checked{% endif %}><span>{{ v.label }}</span></label>{% endfor %}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="card">
+      <h2><span class="n">3</span> Columns in the results</h2>
+      <div class="rb-checks rb-find-cols" role="group" aria-label="Columns to show">
+        {% for k, l in o.columns %}<label class="check"><input type="checkbox" name="cols" value="{{ k }}" {% if k in spec.cols %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}
+      </div>
+      <p class="caption">Only for this list. Tickets you add get the table's own columns.</p>
+    </div>
+  </div>
+  <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">← Back to the section</a><button class="btn btn-primary" type="submit">🔎 Search</button></div>
+</form>
+
+{% if total is not none %}
+<form class="card table-card" method="post" id="results">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="rev" value="{{ s.rev or 0 }}">
+  <div class="rb-table-head"><h2>{{ total }} ticket{{ "" if total == 1 else "s" }} found{% if total > max_find %} · first {{ max_find }} shown; narrow the search to see the rest{% endif %}</h2>
+    <button class="btn btn-primary btn-sm" type="submit">Add the ticked tickets to the table</button></div>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th><label class="check"><input type="checkbox" data-pick-all aria-label="Tick every ticket"><span class="sr-only">All</span></label></th><th>Ticket</th>{% for k in spec.cols %}<th>{{ col_label[k] }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}{% set here = r.id in in_table %}
+      <tr class="{% if here %}is-off{% endif %}"><td><label class="check"><input type="checkbox" name="pick" value="{{ r.id }}" {% if here %}disabled checked{% endif %} aria-label="Add {{ r.number }}"><span class="sr-only">Pick</span></label></td>
+        <td class="mono">{{ r.number }}{% if here %} <span class="chip">in the table</span>{% endif %}</td>{% for v in r.cells %}<td class="wrap">{{ v }}</td>{% endfor %}</tr>
+    {% else %}
+      <tr><td colspan="{{ spec.cols|length + 2 }}" class="muted">No tickets match. Widen the dates or remove a condition.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% endif %}
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

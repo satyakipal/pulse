@@ -389,3 +389,46 @@ def test_column_choices_all_fields_a_to_z_and_add_remove(data, app):
         assert t["keys"] == ["duration", "field:title"] and len(t["rows"][0]["cells"]) == 2
         with pytest.raises(rb.BuilderError):
             rb.add_column(db, s, "incidents", "nope", NOV)
+
+
+def test_find_tickets_by_query_and_add_them(data, client, app):
+    from .conftest import login
+    from .test_records import EDITOR
+
+    _allow(app)
+    with app.test_request_context():
+        db = get_db()
+        doc = rb.create(db, "monthly", NOV, "editor1")
+        i = next(n for n, x in enumerate(doc["sections"]) if "tickets" in (x["content"].get("tables") or {}))
+        s = doc["sections"][i]
+        # the query: date defaults to the report period, conditions combine
+        q, spec = rb.find_query(db, s, MultiDict({"c0_key": "severity", "c0_v_severity": ["p1", "p2"],
+                                                  "c1_key": "category", "c1_op_category": "not",
+                                                  "c1_v_category": "network", "cols": ["severity", "nope"]}), NOV)
+        assert spec["from"].isoformat() == "2026-11-01" and spec["to"].isoformat() == "2026-11-30"
+        assert spec["cols"] == ["severity"] and len(spec["conditions"]) == 2
+        rows, total = rb.find_tickets(db, s, q, spec["cols"])
+        assert total == 3 and [r["number"] for r in rows] == ["11-26-IM-003", "11-26-IM-004", "11-26-IM-005"]
+        q2, _ = rb.find_query(db, s, MultiDict({"c0_key": "severity", "c0_v_severity": "p2"}), NOV)
+        assert rb.find_tickets(db, s, q2, [])[1] == 1
+        q3, _ = rb.find_query(db, s, MultiDict({"from": "2026-09-01", "to": "2026-12-31", "date_key": "created"}), NOV)
+        assert rb.find_tickets(db, s, q3, [])[1] == 7
+        with pytest.raises(rb.BuilderError):
+            rb.find_query(db, s, MultiDict({"from": "2026-11-30", "to": "2026-11-01"}), NOV)
+        old = db.records.find_one({"number": "11-26-IM-006"})
+    login(client, *EDITOR)
+    url = "/tools/reports/%s/s/%s/find/tickets" % (doc["_id"], s["id"])
+    page = client.get(url + "?run=1&c0_key=severity&c0_v_severity=p2&cols=severity").get_data(as_text=True)
+    assert "1 ticket found" in page and "11-26-IM-005" in page and "in the table" in page
+    token = csrf_from(page)
+    r = client.post(url, data={"csrf_token": token, "rev": "0", "pick": [str(old["_id"])]})
+    assert r.status_code == 302
+    doc = get_doc(app, doc["_id"])
+    rows = doc["sections"][i]["content"]["tables"]["tickets"]["rows"]
+    added = [x for x in rows if x.get("number") == "11-26-IM-006"]
+    assert added and added[0]["manual"] and len(added[0]["cells"]) == len(doc["sections"][i]["content"]["tables"]["tickets"]["keys"])
+    with app.app_context():      # kept on refresh even though December is outside the period
+        merged = rb.merge(doc["sections"][i]["content"], rb.fill(get_db(), doc["sections"][i], NOV))
+    assert any(x.get("number") == "11-26-IM-006" for x in merged["tables"]["tickets"]["rows"])
+    sec = client.get("/tools/reports/%s/s/%s" % (doc["_id"], s["id"])).get_data(as_text=True)
+    assert "Find tickets" in sec and "ticket_number" not in sec

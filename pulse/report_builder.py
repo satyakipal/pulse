@@ -1549,6 +1549,108 @@ def add_row(section_doc: Dict, table: str) -> None:
                       "note": "", "hidden": False, "manual": True})
 
 
+# ------------------------------------------------------------------ find tickets by a query
+MAX_FIND = 500
+MAX_CONDITIONS = 5
+
+
+def find_options(db, section_doc: Dict) -> Dict:
+    """What the query page offers for a section: date fields, option fields (A to Z), columns."""
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
+    dates = [("created", "Date created"), ("closed", "Date closed")] + \
+        sorted([(f["key"], f["label"]) for f in date_fields(ts.screen)], key=lambda kv: kv[1].lower())
+    opts = sorted(option_fields(ts.screen), key=lambda f: f["label"].lower())
+    return {"ts": ts, "dates": dates, "fields": opts, "columns": column_choices(db, section_doc)}
+
+
+def _local_day(text: str) -> Optional[date]:
+    try:
+        return datetime.strptime((text or "").strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def find_query(db, section_doc: Dict, args, p: Dict) -> Tuple[Dict, Dict]:
+    """The query (Mongo) and the cleaned spec from the query page's fields:
+    date_key, from, to (required; default = report period), c{i}_key, c{i}_op_<key>, c{i}_v_<key>."""
+    o = find_options(db, section_doc)
+    ts = o["ts"]
+    if not ts.ok:
+        raise BuilderError("This section has no ticket type.")
+    dkeys = dict(o["dates"])
+    spec: Dict = {"date_key": args.get("date_key") if args.get("date_key") in dkeys else "created"}
+    first, last = _local_day(args.get("from", "")), _local_day(args.get("to", ""))
+    spec["from"] = first or p["first"]
+    spec["to"] = last or p["last"]
+    if spec["to"] < spec["from"]:
+        raise BuilderError("The date range ends before it starts.")
+    a, b = _start(spec["from"]), _start(spec["to"] + timedelta(days=1))
+    if spec["date_key"] == "created":
+        q = ts.q(created_at={"$gte": a, "$lt": b})
+    elif spec["date_key"] == "closed":
+        q = ts.q(closed_at={"$gte": a, "$lt": b})
+    else:
+        q = ts.q(**{"data." + spec["date_key"]: {"$gte": _local_naive(a), "$lt": _local_naive(b)}})
+    fields = {f["key"]: f for f in o["fields"]}
+    spec["conditions"] = []
+    for i in range(MAX_CONDITIONS):
+        key = args.get("c%d_key" % i) or ""
+        if key not in fields:
+            continue
+        allowed = {x["value"] for x in fields[key].get("options", [])}
+        vals = [v for v in dict.fromkeys(args.getlist("c%d_v_%s" % (i, key))) if v in allowed]
+        if not vals:
+            continue
+        op = "not" if args.get("c%d_op_%s" % (i, key)) == "not" else "is"
+        spec["conditions"].append({"key": key, "op": op, "values": vals})
+        q["$and"] = list(q.get("$and", [])) + [{"data." + key: {"$nin" if op == "not" else "$in": vals}}]
+    cols = [c for c in dict.fromkeys(args.getlist("cols")) if c in dict(o["columns"])]
+    spec["cols"] = cols
+    return q, spec
+
+
+def find_tickets(db, section_doc: Dict, q: Dict, cols: List[str]) -> Tuple[List[Dict], int]:
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
+    total = db.records.count_documents(q)
+    rows = []
+    for r in db.records.find(q).sort("created_at", 1).limit(MAX_FIND):
+        rows.append({"id": str(r["_id"]), "number": r.get("number", ""),
+                     "cells": [_cell_for(ts, r, k) if k != "counted" else "" for k in cols]})
+    return rows, total
+
+
+def add_tickets(db, section_doc: Dict, table: str, ids: List[str], p: Dict) -> int:
+    """Add the tickets picked on the query page to a ticket table (kept on refresh)."""
+    from .util import oid
+
+    t = _list_table(section_doc, table)
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
+    have = {x["id"] for x in t["rows"]}
+    keys = t["keys"]
+    tags: Dict = {}
+    if "counted" in keys:
+        for k_ in [k for k in section_doc["config"].get("kpis") or [] if k in LIST_SETS]:
+            q = ts.kpi_query(k_, p["start"], p["end"])
+            for r in (db.records.find(q, {"_id": 1}) if q is not None else []):
+                tags.setdefault(str(r["_id"]), []).append(SET_LABELS[k_])
+    n = 0
+    wanted = [oid(x) for x in ids[:MAX_FIND] if x]
+    for r in db.records.find({"_id": {"$in": wanted}, "screen_id": {"$in": [s_["_id"] for s_ in ts.screens]},
+                              "deleted": {"$ne": True}}).sort("created_at", 1):
+        rid = "r:%s" % r["_id"]
+        if rid in have:
+            continue
+        cells = [_cell(" · ".join(tags.get(str(r["_id"]), [])) if k == "counted" else _cell_for(ts, r, k))
+                 for k in keys]
+        row = {"id": rid, "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]), "number": r.get("number", ""),
+               "cells": cells, "note": "", "hidden": False, "manual": True}
+        if table == "incidents":
+            row["group"] = _group_label(ts, r)
+        t["rows"].append(row)
+        n += 1
+    return n
+
+
 def add_ticket(db, section_doc: Dict, number: str, p: Dict, table: str = "") -> dict:
     tables = (section_doc.get("content") or {}).get("tables", {})
     table = table or ("incidents" if "incidents" in tables else "tickets")

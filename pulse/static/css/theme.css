@@ -1055,3 +1055,7 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-colkey { font-size: 12px; }
 .rb-col-top { display: flex; justify-content: space-between; align-items: center; }
 .rb-col-new { border: 1px dashed var(--card-border); border-radius: 10px; padding: 6px 8px; }
+
+/* Report builder: find tickets */
+.rb-find-date { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.rb-find-cols { max-height: 220px; }
