@@ -1,7 +1,7 @@
 {% extends "tools/_rb_base.html" %}
 {% set rb_step = None if report.layout else "build" %}
-{% block page_name %}Report builder / Find tickets{% endblock %}
-{% block subtitle %}<p class="subtitle">For “{{ s.title.value }}” · {{ o.ts.parent.emoji if o.ts.parent }} {{ o.ts.parent.name if o.ts.parent }}. Pick a date range and any field values, search, then tick the tickets to add to the table.</p>{% endblock %}
+{% block page_name %}Report builder / {{ "Section query" if child else "Find tickets" }}{% endblock %}
+{% block subtitle %}<p class="subtitle">For “{{ s.title.value }}” · {{ o.ts.parent.emoji if o.ts.parent }} {{ o.ts.parent.name if o.ts.parent }}. {% if child %}Pick the date field and any field values, search, then tick the tickets for the section's table. The section keeps this query.{% else %}Pick a date range and any field values, search, then tick the tickets to add to the table.{% endif %}</p>{% endblock %}
 {% block content %}
 <form class="pm-block rb-find" method="get">
   <input type="hidden" name="run" value="1">
@@ -12,10 +12,14 @@
       <div class="rb-find-date">
         <div class="field"><label for="f-dk">Date field</label>
           <select class="input select" id="f-dk" name="date_key">{% for k, l in o.dates %}<option value="{{ k }}" {% if spec.date_key == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+        {% if child %}
+        <div class="field"><span class="caption">Time range</span><span class="rb-find-fixed"><b>{{ spec['from'].strftime('%d %b %Y') }} – {{ spec['to'].strftime('%d %b %Y') }}</b></span></div>
+        {% else %}
         <div class="field"><label for="f-from">From</label><input class="input" id="f-from" type="date" name="from" required value="{{ spec['from'].isoformat() }}"></div>
         <div class="field"><label for="f-to">To (inclusive)</label><input class="input" id="f-to" type="date" name="to" required value="{{ spec['to'].isoformat() }}"></div>
+        {% endif %}
       </div>
-      <p class="caption">Starts as the report period ({{ p.label }}).</p>
+      {% if child %}<p class="caption">The ticket type's time range: change it on <a href="{{ url_for('tools.rb_child', report_id=report._id, pid=child) }}">its page</a>, and every section runs again.</p>{% else %}<p class="caption">Starts as the report period ({{ p.label }}).</p>{% endif %}
     </div>
     <div class="card">
       <h2><span class="n">2</span> Field conditions <span class="caption">(optional)</span></h2>
@@ -51,8 +55,9 @@
 <form class="card table-card" method="post" id="results">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="rev" value="{{ s.rev or 0 }}">
+  {% if child %}<input type="hidden" name="qs" value="{{ qs }}">{% endif %}
   <div class="rb-table-head"><h2>{{ total }} ticket{{ "" if total == 1 else "s" }} found{% if total > max_find %} · first {{ max_find }} shown; narrow the search to see the rest{% endif %}</h2>
-    <button class="btn btn-primary btn-sm" type="submit">Add the ticked tickets to the table</button></div>
+    <button class="btn btn-primary btn-sm" type="submit">{{ "Save query and add the ticked tickets" if child else "Add the ticked tickets to the table" }}</button></div>
   <div class="table-wrap">
   <table class="table">
     <thead><tr><th><label class="check"><input type="checkbox" data-pick-all aria-label="Tick every ticket"><span class="sr-only">All</span></label></th><th>Ticket</th>{% for k in spec.cols %}<th>{{ col_label[k] }}</th>{% endfor %}</tr></thead>

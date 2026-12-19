@@ -359,7 +359,7 @@ def test_section_view_and_no_page_numbers(data, client, app):
     _allow(app)
     login(client, *EDITOR)
     with app.app_context():
-        doc = rb.create(get_db(), "monthly", NOV, "editor1")
+        doc = rb.create(get_db(), "monthly", NOV, "editor1", sections=rb.layout_sections(get_db()))
     whole = client.get("/tools/reports/%s/view" % doc["_id"]).get_data(as_text=True)
     one = client.get("/tools/reports/%s/view?sid=%s" % (doc["_id"], doc["sections"][3]["id"])).get_data(as_text=True)
     assert whole.count('<section class="pg') == len(doc["sections"])
@@ -398,7 +398,7 @@ def test_find_tickets_by_query_and_add_them(data, client, app):
     _allow(app)
     with app.test_request_context():
         db = get_db()
-        doc = rb.create(db, "monthly", NOV, "editor1")
+        doc = rb.create(db, "monthly", NOV, "editor1", sections=rb.layout_sections(db))
         i = next(n for n, x in enumerate(doc["sections"]) if "tickets" in (x["content"].get("tables") or {}))
         s = doc["sections"][i]
         # the query: date defaults to the report period, conditions combine

@@ -25,6 +25,7 @@ Section types
 Any ticket section can also show count tiles: one KPI card per value of an option field
 (for example releases by release type).
 """
+import copy
 import html
 import re
 from collections import Counter, defaultdict
@@ -44,9 +45,11 @@ TYPES = [("summary", "Ticket summary: KPIs, open tickets by age, top categories"
          ("chart", "Dashboard: KPIs, chart and highlights"),
          ("incidents", "Incidents and availability: incident list, availability, downtime, impact by entity"),
          ("tally", "Tickets tally: counts by priority across ticket types"),
+         ("query", "Tickets picked with a query"),
          ("grid", "Status grid: your own rows (e.g. servers) with a status per week"),
          ("text", "Text only")]
-NO_TICKETS = ("text", "grid", "tally")   # sections not tied to one ticket type
+NO_TICKETS = ("text", "grid", "tally")
+QUERY_TYPE = "query"   # sections not tied to one ticket type
 KPIS = [("open", "Open tickets", "at end of period"), ("new", "New tickets", "this period"),
         ("resolved", "Resolved", "this period"), ("closed", "Closed tickets", "this period"),
         ("avg", "Avg resolution time", "past 3 periods")]
@@ -971,6 +974,8 @@ def fill(db, section: Dict, p: Dict) -> Dict:
     """What the data says for one section (a fresh copy, nothing edited)."""
     cfg = section["config"]
     out: Dict = {"kpis": [], "tables": {}, "chart": None}
+    if section["type"] == QUERY_TYPE:     # its rows come from its query (rerun_section)
+        return copy.deepcopy(section.get("content") or out)
     if section["type"] == "text":
         return out
     if section["type"] == "grid":
@@ -1286,7 +1291,7 @@ def create(db, kind: str, p: Dict, by: str, sections: Optional[List[Dict]] = Non
     if old:
         old["existing"] = True
         return old
-    secs = sections if sections is not None else layout_sections(db)
+    secs = sections if sections is not None else []
     for s in secs:
         s["content"] = fill(db, s, p)
     name = title.strip() or "%s report · %s" % (dict(KINDS)[kind].replace(" range", ""), p["label"])
@@ -1302,6 +1307,10 @@ def create(db, kind: str, p: Dict, by: str, sections: Optional[List[Dict]] = Non
         return old
     for s in secs:
         _snapshot(db, doc, s, by, "Built from data")
+    if sections is None:   # each ticket type starts from its saved template, run for this period
+        for k in children(db):
+            if child_template(db, str(k["_id"])):
+                apply_child_template(db, doc, str(k["_id"]), by)
     return doc
 
 
@@ -1378,6 +1387,9 @@ def set_title(db, report: dict, title: str, by: str) -> None:
 
 
 def refresh_section(db, report: dict, s: Dict, by: str, expect_rev: Optional[int] = None) -> Dict:
+    if s.get("type") == QUERY_TYPE:
+        refresh_query_rows(db, s, stored_period(report))
+        return store_section(db, report, s, by, "Refreshed from data", expect_rev, touch=False)
     s["content"] = merge(s.get("content") or {}, fill(db, s, stored_period(report)))
     return store_section(db, report, s, by, "Refreshed from data", expect_rev, touch=False)
 
@@ -1570,16 +1582,17 @@ def _local_day(text: str) -> Optional[date]:
         return None
 
 
-def find_query(db, section_doc: Dict, args, p: Dict) -> Tuple[Dict, Dict]:
+def find_query(db, section_doc: Dict, args, p: Dict, rng: Optional[Tuple[date, date]] = None) -> Tuple[Dict, Dict]:
     """The query (Mongo) and the cleaned spec from the query page's fields:
-    date_key, from, to (required; default = report period), c{i}_key, c{i}_op_<key>, c{i}_v_<key>."""
+    date_key, from, to (required; default = report period), c{i}_key, c{i}_op_<key>, c{i}_v_<key>.
+    With rng, the date range is fixed (a child's single time range)."""
     o = find_options(db, section_doc)
     ts = o["ts"]
     if not ts.ok:
         raise BuilderError("This section has no ticket type.")
     dkeys = dict(o["dates"])
     spec: Dict = {"date_key": args.get("date_key") if args.get("date_key") in dkeys else "created"}
-    first, last = _local_day(args.get("from", "")), _local_day(args.get("to", ""))
+    first, last = (rng if rng else (_local_day(args.get("from", "")), _local_day(args.get("to", ""))))
     spec["from"] = first or p["first"]
     spec["to"] = last or p["last"]
     if spec["to"] < spec["from"]:
@@ -2141,6 +2154,219 @@ def render_html(report: dict, app_name: str = "Pulse", **extra) -> str:
     from flask import render_template
 
     return render_template("tools/rb_final.html", **render_context(report, app_name), **extra)
+
+
+# ------------------------------------------------------------------ children: one per ticket type
+def children(db) -> List[dict]:
+    """The report's children: every active ticket type (parent menu with screens), menu order."""
+    from .menus import MenuRepository
+
+    return [p for p in MenuRepository(db).parents() if p.get("active", True) and screens_of(db, p["_id"])]
+
+
+def child_info(report: dict, pid: str) -> Dict:
+    p = stored_period(report)
+    c = dict((report.get("children") or {}).get(str(pid)) or {})
+    first = _local_day(c.get("from", "")) or p["first"]
+    last = _local_day(c.get("to", "")) or p["last"]
+    secs = child_sections(report, pid)
+    state = "complete" if c.get("complete") else ("working" if secs else "todo")
+    return dict(c, first=first, last=last, state=state, sections=secs,
+                custom_range=(first, last) != (p["first"], p["last"]))
+
+
+CHILD_STATES = {"todo": "Not started", "working": "In progress", "complete": "Complete"}
+
+
+def child_sections(report: dict, pid: str) -> List[Dict]:
+    return [x for x in report.get("sections", []) if x.get("child") == str(pid)]
+
+
+def child_progress(db, report: dict) -> Dict:
+    kids = children(db)
+    states = [child_info(report, str(k["_id"]))["state"] for k in kids]
+    c = Counter(states)
+    return {"total": len(kids), "complete": c.get("complete", 0), "working": c.get("working", 0),
+            "todo": c.get("todo", 0)}
+
+
+def _set_child(db, report: dict, pid: str, **values) -> None:
+    report.setdefault("children", {}).setdefault(str(pid), {}).update(values)
+    db.rb_reports.update_one({"_id": report["_id"]},
+                             {"$set": {**{"children.%s.%s" % (pid, k): v for k, v in values.items()},
+                                       "updated_at": utcnow()}})
+
+
+def mark_child(db, report: dict, pid: str, complete: bool, by: str) -> None:
+    _set_child(db, report, pid, complete=complete, marked_by=by, marked_at=utcnow())
+    pg = child_progress(db, report)
+    report["state"] = "complete" if pg["total"] and pg["complete"] == pg["total"] else "draft"
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$set": {"state": report["state"]}})
+
+
+def query_section(db, pid: str, title: str, query: Optional[Dict] = None, columns: Optional[List[str]] = None,
+                  heads: Optional[List[str]] = None) -> Dict:
+    cfg = {"parent_id": str(pid), "query": query or {"date_key": "created", "conditions": []},
+           "columns": [], "kpis": [], "show_notes": False}
+    sec = new_section(db, QUERY_TYPE, title.strip()[:160] or "Section", cfg)
+    sec["child"] = str(pid)
+    ts = TicketSet(db, cfg)
+    keys = list(columns or ["number", "title", "status", "created"])
+    allowed = dict(column_choices(db, sec)) if ts.ok else {}
+    keys = [k for k in keys if k in allowed] or [k for k in ("number", "title") if k in allowed]
+    head = [_cell(h) for h in (heads or [])][:len(keys)]
+    head += [_cell(allowed.get(k, k)) for k in keys[len(head):]]
+    cfg["columns"] = keys
+    sec["content"] = {"kpis": [], "chart": None, "tables": {"tickets": {
+        "title": _cell(""), "head": head, "rows": [], "totals": False, "keys": keys, "kind": "list", "notes": True}}}
+    return sec
+
+
+def add_section(db, report: dict, pid: str, title: str, by: str, **kw) -> Dict:
+    sec = query_section(db, pid, title, **kw)
+    sec["edited_by"], sec["edited_at"], sec["owner"], sec["state"] = by, utcnow(), by, "working"
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$push": {"sections": sec},
+                                                      "$set": {"updated_by": by, "updated_at": utcnow()}})
+    report["sections"].append(sec)
+    _snapshot(db, report, sec, by, "Section added")
+    return sec
+
+
+def remove_section(db, report: dict, sid: str, by: str) -> None:
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$pull": {"sections": {"id": sid}},
+                                                      "$set": {"updated_by": by, "updated_at": utcnow()}})
+    report["sections"] = [x for x in report["sections"] if x["id"] != sid]
+
+
+def section_query_args(sec: Dict) -> "MultiDictLike":
+    q = (sec.get("config") or {}).get("query") or {}
+    pairs = [("date_key", q.get("date_key", "created"))]
+    for i, c in enumerate(q.get("conditions") or []):
+        pairs.append(("c%d_key" % i, c["key"]))
+        pairs.append(("c%d_op_%s" % (i, c["key"]), c.get("op", "is")))
+        pairs += [("c%d_v_%s" % (i, c["key"]), v) for v in c.get("values") or []]
+    return MultiDictLike(pairs)
+
+
+class MultiDictLike:
+    def __init__(self, pairs):
+        self.pairs = list(pairs)
+
+    def get(self, k, default=None):
+        return next((v for kk, v in self.pairs if kk == k), default)
+
+    def getlist(self, k):
+        return [v for kk, v in self.pairs if kk == k]
+
+
+def rerun_section(db, report: dict, sec: Dict) -> int:
+    """Run a section's saved query for its child's time range: the table holds every ticket it
+    finds (notes, hidden rows and edited cells of tickets still found are kept)."""
+    p = stored_period(report)
+    info = child_info(report, sec.get("child", ""))
+    q, _ = find_query(db, sec, section_query_args(sec), p, (info["first"], info["last"]))
+    t = sec["content"]["tables"]["tickets"]
+    old = {r["id"]: r for r in t["rows"]}
+    typed = [r for r in t["rows"] if not r.get("record_id")]     # rows added by hand stay
+    t["rows"] = []
+    ids = [str(r["_id"]) for r in db.records.find(q, {"_id": 1}).sort("created_at", 1).limit(MAX_FIND)]
+    add_tickets(db, sec, "tickets", ids, p)
+    for r in t["rows"]:
+        o = old.get(r["id"])
+        if o:
+            r["note"], r["hidden"] = o.get("note", ""), o.get("hidden", False)
+            for i, c in enumerate(r["cells"]):
+                if i < len(o["cells"]) and _edited(o["cells"][i]):
+                    c["value"] = o["cells"][i]["value"]
+    n = len(t["rows"])
+    t["rows"] += typed
+    recount(t)
+    return n
+
+
+def refresh_query_rows(db, sec: Dict, p: Dict) -> None:
+    """Refresh the cells of the tickets already in a query section (no tickets added or dropped)."""
+    t = sec["content"]["tables"]["tickets"]
+    for j, k in enumerate(t["keys"]):
+        for row, v in zip(t["rows"], _column_values(db, sec, t, k, p)):
+            if not row.get("record_id") or j >= len(row["cells"]):
+                continue
+            c = row["cells"][j]
+            if _edited(c):
+                c["data"] = v
+            else:
+                c["value"] = c["data"] = v
+
+
+def set_child_range(db, report: dict, pid: str, first: date, last: date, by: str) -> int:
+    if last < first:
+        raise BuilderError("The time range ends before it starts.")
+    if (last - first).days > MAX_CUSTOM_DAYS:
+        raise BuilderError("The time range can be one year at most.")
+    _set_child(db, report, pid, **{"from": first.isoformat(), "to": last.isoformat()})
+    n = 0
+    for sec in child_sections(report, pid):
+        rerun_section(db, report, sec)
+        store_section(db, report, sec, by, "Time range %s – %s" % (first.isoformat(), last.isoformat()), touch=False)
+        n += 1
+    return n
+
+
+def _tpl_id(pid: str) -> str:
+    return "rb_child_template:%s" % pid
+
+
+def child_template(db, pid: str) -> Optional[dict]:
+    return db.settings.find_one({"_id": _tpl_id(pid)})
+
+
+def save_child_template(db, report: dict, pid: str, by: str) -> int:
+    secs = []
+    for x in child_sections(report, pid):
+        t = (x.get("content") or {}).get("tables", {}).get("tickets") or {}
+        secs.append({"title": x["title"]["value"], "query": (x.get("config") or {}).get("query") or {},
+                     "columns": list(t.get("keys") or []), "heads": [h["value"] for h in t.get("head") or []]})
+    if not secs:
+        raise BuilderError("Add a section first: the template keeps this ticket type's sections and their queries.")
+    db.settings.update_one({"_id": _tpl_id(pid)}, {"$set": {"sections": secs, "by": by, "at": utcnow()}}, upsert=True)
+    return len(secs)
+
+
+def apply_child_template(db, report: dict, pid: str, by: str) -> int:
+    """Add the ticket type's template sections, their queries run for this report's time range."""
+    tpl = child_template(db, pid)
+    if not tpl or not tpl.get("sections"):
+        raise BuilderError("There is no template for this ticket type yet.")
+    n = 0
+    for x in tpl["sections"]:
+        sec = query_section(db, pid, x["title"], query=x.get("query"), columns=x.get("columns"), heads=x.get("heads"))
+        sec["child"] = str(pid)
+        report_secs = report.setdefault("sections", [])
+        report_secs.append(sec)
+        rerun_section(db, report, sec)
+        report_secs.pop()
+        add_section_doc(db, report, sec, by)
+        n += 1
+    return n
+
+
+def add_section_doc(db, report: dict, sec: Dict, by: str) -> None:
+    sec["edited_by"], sec["edited_at"], sec["state"] = by, utcnow(), "working"
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$push": {"sections": sec},
+                                                      "$set": {"updated_by": by, "updated_at": utcnow()}})
+    report["sections"].append(sec)
+    _snapshot(db, report, sec, by, "Section from template")
+
+
+def ordered(db, report: dict, child: Optional[str] = None) -> dict:
+    """The report for View / PDF: sections grouped by ticket type in menu order (one child only
+    with child=...), each with its ticket type's name."""
+    names = {str(k["_id"]): k["name"] for k in children(db)}
+    order = {pid: n for n, pid in enumerate(names)}
+    secs = [dict(x, child_name=names.get(x.get("child", ""), "")) for x in report.get("sections", [])
+            if not x.get("hidden") and (child is None or x.get("child") == child)]
+    secs.sort(key=lambda x: order.get(x.get("child", ""), len(order)))
+    return dict(report, sections=secs)
 
 
 def ensure_indexes(db) -> None:

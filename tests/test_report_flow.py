@@ -45,7 +45,7 @@ def test_layout_is_the_fixed_skeleton(data, app):
         p1 = lay["sections"][titles.index("DTP partner system major incidents (P1)")]
         assert p1["type"] == "incidents"
         assert {"key": "severity", "op": "is", "values": ["p1"]} in p1["config"]["filters"]
-        doc = rb.create(db, "monthly", NOV, "editor1")
+        doc = rb.create(db, "monthly", NOV, "editor1", sections=rb.layout_sections(db))
         assert [s["title"]["value"] for s in doc["sections"]] == titles
         assert all(s["state"] == "todo" and not s["owner"] for s in doc["sections"])
         assert all(s["layout_id"] for s in doc["sections"])
@@ -55,7 +55,7 @@ def test_layout_is_the_fixed_skeleton(data, app):
 def test_sections_saved_independently(data, app):
     with app.test_request_context():
         db = get_db()
-        doc = rb.create(db, "monthly", NOV, "editor1")
+        doc = rb.create(db, "monthly", NOV, "editor1", sections=rb.layout_sections(db))
         a, b = rb.get(db, doc["_id"]), rb.get(db, doc["_id"])   # two people, two sections
         i = _k(a)
         j = next(n for n in range(len(a["sections"])) if n != i)
@@ -85,7 +85,7 @@ def test_sections_saved_independently(data, app):
 def test_generate_section_and_compiled_report(data, app):
     with app.test_request_context():
         db = get_db()
-        doc = rb.create(db, "monthly", NOV, "editor1")
+        doc = rb.create(db, "monthly", NOV, "editor1", sections=rb.layout_sections(db))
         i = _k(doc)
         s = doc["sections"][i]
         rb.apply_form(s, MultiDict({"k0_value": "111"}))
@@ -109,13 +109,13 @@ def test_generate_section_and_compiled_report(data, app):
 def test_grid_rows_reach_the_layout(data, app):
     with app.test_request_context():
         db = get_db()
-        doc = rb.create(db, "monthly", NOV, "editor1")
+        doc = rb.create(db, "monthly", NOV, "editor1", sections=rb.layout_sections(db))
         g = next(s for s in doc["sections"] if s["type"] == "grid")
         rb.add_row(g, "grid")
         rb.apply_form(g, MultiDict({"t_grid_r0_c1": "HSM-9"}))
         rb.store_section(db, doc, g, "editor1", "edit")
         rb.sync_layout_grid(db, doc, g)
-        dec = rb.create(db, "monthly", rb.period("monthly", "2026-12"), "editor1")
+        dec = rb.create(db, "monthly", rb.period("monthly", "2026-12"), "editor1", sections=rb.layout_sections(db))
         g2 = next(s for s in dec["sections"] if s["type"] == "grid")
         assert g2["content"]["tables"]["grid"]["rows"][0]["cells"][1]["value"] == "HSM-9"
 
@@ -132,11 +132,19 @@ def test_pages_one_flow(data, client, app):
                      follow_redirects=True)
     assert "There is already a report for Nov 2026" in r2.get_data(as_text=True)
     with app.app_context():
-        assert get_db().rb_reports.count_documents({"layout": {"$ne": True}}) == 1
-        doc = get_db().rb_reports.find_one({"layout": {"$ne": True}})
+        db = get_db()
+        assert db.rb_reports.count_documents({"layout": {"$ne": True}}) == 1
+        doc = db.rb_reports.find_one({"layout": {"$ne": True}})
+        assert doc["sections"] == []          # ticket types start empty (no template saved yet)
+        secs = rb.layout_sections(db)         # reports made before ticket types keep their sections
+        for x in secs:
+            x["content"] = rb.fill(db, x, NOV)
+        db.rb_reports.update_one({"_id": doc["_id"]}, {"$set": {"sections": secs}})
+        doc = db.rb_reports.find_one({"_id": doc["_id"]})
     overview = client.get(url).get_data(as_text=True)
-    assert "Customer tickets" in overview and "Not started" in overview and "Download PDF" in overview
-    assert "+ Add section" not in overview and "Settings" not in overview
+    assert "Incident Management" in overview and "Not started" in overview and "Download PDF" in overview
+    assert "Sections from the earlier layout" in overview and "Customer tickets" in overview
+    assert "Settings" not in overview
     i = _k(doc)
     sid = doc["sections"][i]["id"]
     sec = "/tools/reports/%s/s/%s" % (doc["_id"], sid)
@@ -154,17 +162,15 @@ def test_pages_one_flow(data, client, app):
     client.post(sec, data={"csrf_token": token, "rev": str(doc["sections"][i]["rev"]), "action": "generate"})
     doc = get_doc(app, doc["_id"])
     assert doc["sections"][i]["state"] == "generated"
-    overview = client.get(url).get_data(as_text=True)
-    assert "Generated" in overview and "1 of" in overview
     view = client.get("/tools/reports/%s/view" % doc["_id"]).get_data(as_text=True)
-    assert "Customer tickets" in view and "sections generated" in view
+    assert "Customer tickets" in view and "ticket types marked complete" in view
     pdf = client.get("/tools/reports/%s/pdf" % doc["_id"])
     assert pdf.status_code == 200 and pdf.data[:5] == b"%PDF-"
     hist = client.get("/tools/reports/%s/s/%s/versions/1" % (doc["_id"], sid))
     assert hist.status_code == 200
     assert client.get("/tools/reports/layout").status_code == 403    # layout: Super Admin only
     lst = client.get("/tools/reports").get_data(as_text=True)
-    assert "Nov 2026" in lst and "1/" in lst
+    assert "Nov 2026" in lst and "0/1 complete" in lst
     # viewers with the Reports feature can read the report
     post(client, "/logout", page="/")
     login(client, "viewer1", "Viewer#2026x")

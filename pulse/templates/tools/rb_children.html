@@ -1,0 +1,64 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = "build" %}
+{% block page_name %}Report builder / {{ report.ref }}{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ {"monthly": "Monthly", "weekly": "Weekly", "custom": "Custom range"}[report.kind] }} · {{ p.label }} · started by {{ name(report.created_by) }} {{ report.created_at|gst('%d %b %Y') }}</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
+<div class="card rb-head">
+  <form class="rb-title-form" method="post" action="{{ url_for('tools.rb_title', report_id=report._id) }}">{{ csrf }}
+    <label for="rb-name" class="sr-only">Report name</label>
+    <input class="input rb-name" id="rb-name" name="title" value="{{ report.title }}" maxlength="160">
+    <button class="btn btn-outline btn-sm" type="submit">Rename</button>
+  </form>
+  <div class="rb-head-actions">
+    <a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id) }}" target="_blank" rel="noopener">View report</a>
+    <a class="btn btn-primary" href="{{ url_for('tools.rb_pdf', report_id=report._id) }}">Download PDF</a>
+  </div>
+  <div class="rb-progress-line">
+    <span class="rb-prog" aria-hidden="true"><i style="width: {{ (100 * prog.complete / prog.total) if prog.total else 0 }}%"></i></span>
+    <span class="caption"><b>{{ prog.complete }} of {{ prog.total }}</b> ticket types complete · {{ prog.working }} in progress · {{ prog.todo }} not started.</span>
+  </div>
+</div>
+
+<div class="card table-card">
+  <div class="rb-table-head"><h2>Ticket types</h2>
+    <span class="rb-legend-line caption"><span><i class="rb-dot st-todo"></i>No sections</span><span><i class="rb-dot st-working"></i>In progress</span><span><i class="rb-dot st-complete"></i>Complete</span></span></div>
+  <div class="table-wrap">
+  <table class="table rb-sec-table">
+    <thead><tr><th>Ticket type</th><th>Status</th><th>Sections</th><th>Time range</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for k in kids %}{% set i = k.info %}{% set last = i.sections|selectattr('edited_at')|sort(attribute='edited_at', reverse=True)|first %}
+      <tr>
+        <td class="wrap"><a class="rb-sec-name" href="{{ url_for('tools.rb_child', report_id=report._id, pid=k._id) }}">{{ k.emoji }} {{ k.name }}</a>
+          {% if k.has_tpl %}<br><span class="caption muted">Has a saved template</span>{% endif %}</td>
+        <td><span class="rb-kid st-{{ i.state }}"><i class="rb-dot st-{{ i.state }}" aria-hidden="true"></i>{{ child_states[i.state] }}</span></td>
+        <td class="wrap">{% if i.sections %}{{ i.sections|length }}: <span class="caption muted">{{ i.sections|map(attribute='title.value')|join(', ') }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="tnum">{{ i.first.strftime('%d %b') }} – {{ i.last.strftime('%d %b %Y') }}{% if i.custom_range %} <span class="chip">own range</span>{% endif %}</td>
+        <td class="tnum">{% if last %}{{ last.edited_at|gst('%d %b %I:%M %p', false) }} · {{ name(last.edited_by) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="right rb-sec-actions">
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_child', report_id=report._id, pid=k._id) }}">Open</a>
+          {% if i.sections %}<a class="btn btn-ghost btn-sm" href="{{ url_for('tools.rb_view', report_id=report._id, child=k._id) }}" target="_blank" rel="noopener">View</a>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No ticket types yet. A Super Admin adds parent menus with screens in Portal Management.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+{% if legacy %}
+<details class="card rb-history">
+  <summary><b>Sections from the earlier layout</b> <span class="caption muted">({{ legacy|length }}, still in View and PDF)</span></summary>
+  <ul class="rb-legacy">{% for s in legacy %}<li><a href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">{{ s.title.value }}</a>{% if s.hidden %} <span class="caption muted">(left out)</span>{% endif %}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+{% if can_delete %}
+<div class="rb-more">
+  <form method="post" action="{{ url_for('tools.rb_delete', report_id=report._id) }}" data-confirm="Delete the {{ report.period.label }} report ({{ report.ref }}) and all its section history? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+</div>
+{% endif %}
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

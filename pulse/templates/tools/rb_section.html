@@ -10,12 +10,14 @@
 {% block content %}
 <div class="rb-layout">
   <nav class="card rb-nav" aria-label="Sections">
-    <p class="nav-label">Sections</p>
-    {% for x in report.sections %}
+    {% if child %}<p class="nav-label">{{ kid.emoji }} {{ kid.name }}</p>{% else %}<p class="nav-label">Sections</p>{% endif %}
+    {% for x in (nav if child else report.sections) %}
       <a class="rb-nav-link {% if x.id == s.id %}active{% endif %}" href="{{ url_for('tools.rb_section', report_id=report._id, sid=x.id) }}" {% if x.id == s.id %}aria-current="page"{% endif %}>
-        <span>{{ x.title.value }}</span>{% if layout %}{% if x.hidden %}<span class="chip">hidden</span>{% endif %}{% else %}<span class="rb-state-chip mini st-{{ x.state or 'todo' }}" title="{{ states[x.state or 'todo'] }}{% if x.owner %} · {{ name(x.owner) }}{% endif %}"><span class="sr-only">{{ states[x.state or 'todo'] }}</span></span>{% endif %}</a>
+        <span>{{ x.title.value }}</span>{% if child %}<span class="caption muted">{{ x.content.tables.tickets.rows|rejectattr('hidden')|list|length if x.content and x.content.tables and x.content.tables.tickets else 0 }}</span>{% elif layout %}{% if x.hidden %}<span class="chip">hidden</span>{% endif %}{% else %}<span class="rb-state-chip mini st-{{ x.state or 'todo' }}" title="{{ states[x.state or 'todo'] }}{% if x.owner %} · {{ name(x.owner) }}{% endif %}"><span class="sr-only">{{ states[x.state or 'todo'] }}</span></span>{% endif %}</a>
     {% endfor %}
-    <a class="rb-nav-back" href="{{ url_for('tools.rb_layout') if layout else url_for('tools.rb_report', report_id=report._id) }}">← {{ "Report layout" if layout else "All sections and owners" }}</a>
+    {% if child %}<a class="rb-nav-back" href="{{ url_for('tools.rb_child', report_id=report._id, pid=child) }}">← {{ kid.name }}: time range, sections</a>
+    <a class="rb-nav-back" href="{{ url_for('tools.rb_report', report_id=report._id) }}">← All ticket types</a>
+    {% else %}<a class="rb-nav-back" href="{{ url_for('tools.rb_layout') if layout else url_for('tools.rb_report', report_id=report._id) }}">← {{ "Report layout" if layout else "All sections and owners" }}</a>{% endif %}
   </nav>
 
   <form class="rb-main" method="post" data-rb-form>
@@ -26,16 +28,17 @@
       <div class="rb-sec-title">
         <label class="sr-only" for="rb-st">Section title</label>
         {{ cellinput("title", s.title, "rb-title-in", "Section title") }}
-        <span class="caption muted">{% if ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">This section has no ticket type yet. {% if layout %}Pick one in Settings.{% else %}A Super Admin sets it in the Report layout; new reports then pick it up.{% endif %}</span>{% endif %}</span>
+        <span class="caption muted">{% if child %}{{ kid.emoji }} {{ kid.name }} · {{ info.first.strftime('%d %b %Y') }} – {{ info.last.strftime('%d %b %Y') }}{% set nc = ((s.config.query or {}).conditions or [])|length %} · query with {{ nc or "no" }} field condition{{ "" if nc == 1 else "s" }}{% elif ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">This section has no ticket type yet. {% if layout %}Pick one in Settings.{% else %}A Super Admin sets it in the Report layout; new reports then pick it up.{% endif %}</span>{% endif %}</span>
       </div>
       <div class="rb-sec-tools">
         <label class="check"><input type="checkbox" name="hidden_section" value="1" {% if s.hidden %}checked{% endif %}><span>Leave out of the report</span></label>
         {% if layout %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>{% endif %}
         <button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_refresh', report_id=report._id) }}" name="sid" value="{{ s.id }}" data-confirm-click="Refresh this section from data? Values people changed are kept.">↻ Refresh from data</button>
+        {% if child %}<button class="btn btn-ghost btn-sm rb-danger" type="submit" name="action" value="delete_section" data-confirm-click="Delete the section “{{ s.title.value }}”? Its table and notes go too.">Delete section</button>{% endif %}
       </div>
     </div>
 
-    {% if not layout %}
+    {% if not layout and not child %}
     <div class="card rb-owner-card">
       <div class="rb-gen-sec">
         <div class="rb-owner">
@@ -73,9 +76,9 @@
     <div class="card rb-table-card" id="t-{{ tname }}">
       <div class="rb-table-head">{{ cellinput("t_%s_title"|format(tname), t.title, "rb-ttitle", "Table title") }}
         <span class="rb-table-acts">
-          {% if kind == "list" %}<button class="btn btn-secondary btn-sm" type="submit" name="action" value="find:{{ tname }}">🔎 Find tickets</button>{% endif %}
+          {% if kind == "list" %}<button class="btn btn-secondary btn-sm" type="submit" name="action" value="find:{{ tname }}">{{ "🔎 Query: change or add tickets" if child else "🔎 Find tickets" }}</button>{% endif %}
           <button class="btn btn-outline btn-sm" type="submit" name="action" value="addrow:{{ tname }}">+ {{ "Add row" if kind == "grid" else "Add blank row" }}</button></span></div>
-      {% if t.total is defined and t.total > t.rows|selectattr('record_id')|list|length %}<p class="caption rb-warn">The KPI cards count {{ t.total }} tickets; the first {{ t.rows|selectattr('record_id')|list|length }} are listed. Narrow the section in Settings (for example by entity) to list them all.</p>{% elif t.total is defined %}<p class="caption muted">{{ t.total }} ticket{{ "" if t.total == 1 else "s" }}: the tickets behind the KPI cards.</p>{% endif %}
+      {% if t.total is defined and t.total > t.rows|selectattr('record_id')|list|length %}<p class="caption rb-warn">The KPI cards count {{ t.total }} tickets; the first {{ t.rows|selectattr('record_id')|list|length }} are listed. Narrow the section in Settings (for example by entity) to list them all.</p>{% elif child %}<p class="caption muted">{{ t.rows|rejectattr('hidden')|list|length }} ticket{{ "" if t.rows|rejectattr('hidden')|list|length == 1 else "s" }} in the report. The query runs again when {{ kid.name }}'s time range changes.</p>{% elif t.total is defined %}<p class="caption muted">{{ t.total }} ticket{{ "" if t.total == 1 else "s" }}: the tickets behind the KPI cards.</p>{% endif %}
       {% if tname == "tally" and sources %}<p class="caption muted">Counting {{ sources|join(", ") }}. Change the ticket types in Settings.</p>{% endif %}
       <input type="hidden" name="t_{{ tname }}_order" value="" data-order>
       {% if kind == "list" %}
@@ -128,7 +131,7 @@
           {% endif %}
         </div>
       {% else %}
-        <p class="muted">No tickets in the data for this period. Use 🔎 Find tickets, or add a blank row.</p>
+        <p class="muted">{% if child %}No tickets yet. Use 🔎 Query to search and tick tickets for this table.{% else %}No tickets in the data for this period. Use 🔎 Find tickets, or add a blank row.{% endif %}</p>
       {% endfor %}
       </div>
       {% else %}
@@ -193,7 +196,7 @@
     </div>
     {% endif %}
 
-    {% if not layout %}
+    {% if not layout and not child %}
     <div class="card" id="generate">
       <div class="rb-gen-sec">
         <div>
@@ -224,7 +227,7 @@
       <span class="rb-bar-r">
         {% if not layout %}<a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id, sid=s.id) }}" target="_blank" rel="noopener">View this section</a>{% endif %}
         <button class="btn btn-outline" type="submit" name="action" value="save">Save draft</button>
-        <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else "Save & back to all sections" }}</button>
+        <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else ("Save & back to " ~ kid.name if child else "Save & back to all sections") }}</button>
       </span>
     </div>
   </form>

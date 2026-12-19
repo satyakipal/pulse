@@ -1059,3 +1059,19 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 /* Report builder: find tickets */
 .rb-find-date { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .rb-find-cols { max-height: 220px; }
+
+/* report builder: ticket types (children) with grey / yellow / green status */
+.rb-dot.st-todo { background: #a3adbd; }
+.rb-dot.st-working { background: #e0a526; }
+.rb-dot.st-complete { background: #1a7f37; }
+.rb-kid { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.rb-kid.st-todo { color: var(--text-muted, #5b6a7d); }
+.rb-kid.st-working { color: #8a5a00; }
+.rb-kid.st-complete { color: #1a7f37; }
+.rb-kid-name { margin: 0; font-size: 18px; }
+.rb-legend-line { display: inline-flex; gap: 14px; flex-wrap: wrap; }
+.rb-legend-line span { display: inline-flex; align-items: center; gap: 5px; }
+.rb-nav-link .rb-dot { margin-left: auto; }
+.rb-actions-left { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.rb-legacy { margin: 8px 0 0; padding-left: 18px; }
+.rb-find-fixed { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }

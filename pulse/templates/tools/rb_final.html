@@ -52,7 +52,7 @@ tfoot td{font-weight:700;border-top:2px solid #2d3f5c}
 {% for s in visible %}{% set c = s.content or {} %}
 {% set nrows = namespace(n=0) %}{% for t in (c.tables or {}).values() %}{% set nrows.n = nrows.n + t.rows|length %}{% endfor %}
 <section class="pg {% if nrows.n > 8 %}tall{% endif %}" id="{{ s.id }}" aria-label="{{ s.title.value }}">
-  <div class="ph"><h2>{{ s.title.value }}</h2><div class="pn">{{ report.title }}{% if p.label not in report.title %}<br>{{ p.label }}{% endif %}</div></div>
+  <div class="ph"><h2>{{ s.title.value }}</h2><div class="pn">{% if s.child_name %}<b>{{ s.child_name }}</b><br>{% endif %}{{ report.title }}{% if p.label not in report.title %}<br>{{ p.label }}{% endif %}</div></div>
   <div class="pb">
     {% set ks = (c.kpis or [])|rejectattr('hidden')|list %}
     {% if ks %}<div class="kpis">{% for k in ks %}<div class="kpi"><div class="kt">{{ k.label.value }}</div><div class="ks">{{ k.sub.value }}</div><div class="kv">{{ k.value.value }}</div><div class="kp">{{ prev_word }}: <b>{{ k.prev.value }}</b></div></div>{% endfor %}</div>{% endif %}

@@ -34,6 +34,7 @@ class _PDF(FPDF):
         self.alias_nb_pages()
         self.section_title = ""
         self.period_label = ""
+        self.child_name = ""
 
     def header(self):
         self.set_font("Inter", "B", 17)
@@ -42,7 +43,7 @@ class _PDF(FPDF):
         self.set_font("Inter", "", 8)
         self.set_text_color(*MUTE)
         self.set_xy(self.l_margin + self.epw * 0.7, 12)
-        self.multi_cell(self.epw * 0.3, 4, "%s\n%s" % (self.report_title, self.period_label), align="R")
+        self.multi_cell(self.epw * 0.3, 3.4, "\n".join(x for x in (self.child_name, self.report_title, self.period_label) if x), align="R")
         self.set_draw_color(*NAVY)
         self.set_line_width(0.6)
         self.line(self.l_margin, 23, self.w - self.r_margin, 23)
@@ -267,6 +268,7 @@ def build_pdf(report: dict, app_name: str = "Pulse") -> bytes:
     for s in secs:
         c = s.get("content") or {}
         pdf.section_title = s["title"]["value"]
+        pdf.child_name = s.get("child_name", "")
         pdf.add_page()
         _kpis(pdf, [k for k in c.get("kpis", []) if not k.get("hidden")], prev_word)
         tb = c.get("tables") or {}

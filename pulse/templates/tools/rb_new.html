@@ -1,7 +1,7 @@
 {% extends "tools/_rb_base.html" %}
 {% set rb_step = "choose" %}
 {% block page_name %}Report builder / New report{% endblock %}
-{% block subtitle %}<p class="subtitle">Pick the type and period. The report opens with every section of the layout filled from data.</p>{% endblock %}
+{% block subtitle %}<p class="subtitle">Pick the type and period. The report opens with one part per ticket type; ticket types with a saved template get their sections, run for this period.</p>{% endblock %}
 {% block content %}
 <form class="card rb-new-form" method="post" action="{{ url_for('tools.rb_new') }}" data-rb-new>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -20,7 +20,7 @@
     <div class="field" data-rb-for="custom" hidden><label for="rb-to">To (inclusive)</label><input class="input" id="rb-to" type="date" name="to" value="{{ form.get('to', '') }}"></div>
   </div>
   <p class="caption muted">There is one report per period. If the period already has a report, you go straight to it.</p>
-  {% if recent %}<p class="caption">Recent: {% for r in recent[:6] %}{% set pg = progress(r) %}<a href="{{ url_for('tools.rb_report', report_id=r._id) }}">{{ r.period.label }}</a> ({{ pg.generated }}/{{ pg.total }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  {% if recent %}<p class="caption">Recent: {% for r in recent[:6] %}{% set pg = progress(r) %}<a href="{{ url_for('tools.rb_report', report_id=r._id) }}">{{ r.period.label }}</a> ({{ pg.complete }}/{{ pg.total }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
   <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_list') }}">Cancel</a><button class="btn btn-primary" type="submit">Open report →</button></div>
 </form>
 <script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
