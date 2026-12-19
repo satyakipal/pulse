@@ -189,6 +189,35 @@
   if (reload) reload.addEventListener("change", function () {
     window.location.search = "?parent_id=" + encodeURIComponent(reload.value);
   });
+  // incidents: changing a start or end time sets the duration at once (totals follow on save)
+  var MON = {jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11};
+  function parseWhen(t) {
+    var m = /^\s*(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4}),? ?(?:(\d{1,2}):(\d{2}) ?(AM|PM|am|pm)?)?\s*$/.exec(t || "");
+    if (m && MON[m[2].toLowerCase()] !== undefined) {
+      var h = m[4] ? parseInt(m[4], 10) : 0;
+      if (m[6]) { h = h % 12 + (/pm/i.test(m[6]) ? 12 : 0); }
+      return Date.UTC(+m[3], MON[m[2].toLowerCase()], +m[1], h, m[5] ? +m[5] : 0);
+    }
+    m = /^\s*(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(t || "");
+    return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+  }
+  document.querySelectorAll("[data-calc-dur]").forEach(function (box) {
+    var si = box.getAttribute("data-calc-start"), ei = box.getAttribute("data-calc-end"),
+        di = box.getAttribute("data-calc-dur");
+    box.addEventListener("input", function (e) {
+      var name = e.target.name || "";
+      var m = /^t_incidents_r(\d+)_c(\d+)$/.exec(name);
+      if (!m || (m[2] !== si && m[2] !== ei)) return;
+      var pre = "t_incidents_r" + m[1] + "_c";
+      var a = parseWhen(box.querySelector('[name="' + pre + si + '"]').value),
+          b = parseWhen(box.querySelector('[name="' + pre + ei + '"]').value),
+          d = box.querySelector('[name="' + pre + di + '"]');
+      if (a !== null && b !== null && b >= a && d) {
+        d.value = String(Math.round((b - a) / 60000));
+        d.dispatchEvent(new Event("change", {bubbles: true}));
+      }
+    });
+  });
   // status grid: the dot next to a status follows the choice (first green, second amber, third red)
   var STATE = ["#1a7f37", "#b7791f", "#c62828"];
   document.querySelectorAll(".rb-state select").forEach(function (sel) {

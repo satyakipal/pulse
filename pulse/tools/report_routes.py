@@ -1,4 +1,5 @@
 """Tools > Report builder: monthly, weekly and custom reports, filled from data, edited by people."""
+import copy
 import re
 from functools import wraps
 
@@ -274,8 +275,12 @@ def rb_section(report_id, sid):
     s = _section(report, sid)
     if request.method == "POST":
         action = request.form.get("action", "save")
+        before = copy.deepcopy(s.get("content") or {})
         rb.apply_form(s, request.form)
         what = "Edited"
+        if rb.remap_columns(db, s, request.form, rb.stored_period(report)):
+            what = "Changed column fields"
+        rb.recalc(s, rb.stored_period(report), before)
         try:
             if action.startswith("addrow:"):
                 rb.add_row(s, action[7:])
@@ -320,7 +325,7 @@ def rb_section(report_id, sid):
         svg=rb.chart_svg, legend=rb.legend, chart_types=rb.CHART_TYPES, md=rb.md_html, totals_row=rb.totals_row,
         table_kind=rb.table_kind, table_notes=rb.table_notes, state_colour=rb.state_colour,
         sources=[ts_.parent["name"] for ts_, _ in rb.tally_sources(db, s["config"])] if s["type"] == "tally" else [],
-        builders=_builders(), changed=rb.changed_since_generated(s), tips=rb.gaps(dict(report, sections=[s])),
+        builders=_builders(), changed=rb.changed_since_generated(s), col_choices=rb.column_choices(db, s), tips=rb.gaps(dict(report, sections=[s])),
         history=rb.section_versions(db, report["_id"], sid)[:30],
         page_title=s["title"]["value"]))
 
@@ -419,6 +424,13 @@ def _view_allowed():
 def rb_view(report_id):
     _view_allowed()
     report = _report(report_id)
+    sid = request.args.get("sid")
+    if sid:   # one section: its current draft, as it will look in the report
+        s = _section(report, sid)
+        one = dict(report, sections=[dict(s, hidden=False)])
+        note = "" if s.get("state") == "generated" and not rb.changed_since_generated(s) else "Draft of this section"
+        return render_template("tools/rb_final.html", **rb.render_context(one, _app_name()),
+                               draft=bool(note), draft_note=note, one_section=True)
     prog = rb.progress(report)
     note = "" if prog["generated"] == prog["total"] else \
         "%d of %d sections generated; the others show their current draft" % (prog["generated"], prog["total"])

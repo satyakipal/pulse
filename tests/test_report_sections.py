@@ -291,3 +291,75 @@ def test_ticket_list_notes_kept_on_refresh_in_summary(data, app):
         merged = rb.merge(s["content"], rb.fill(get_db(), s, NOV))
     assert merged["tables"]["tickets"]["rows"][0]["note"] == "**Escalated** to the entity"
     assert t["rows"][0]["id"] == merged["tables"]["tickets"]["rows"][0]["id"]
+
+
+def test_column_field_mapping_refills_the_column(data, app):
+    _incidents(app, data)
+    s = _sec(app, "incidents", group_key="severity")
+    t = s["content"]["tables"]["incidents"]
+    j = t["keys"].index("title")
+    with app.app_context():
+        db = get_db()
+        choices = dict(rb.column_choices(db, s))
+        assert "duration" in choices and "severity" in choices
+        n = rb.remap_columns(db, s, MultiDict({"t_incidents_k%d" % j: "severity"}), NOV)
+    assert n == 1 and t["keys"][j] == "severity" and t["head"][j]["value"] == "Severity"
+    assert {r["cells"][j]["value"] for r in t["rows"]} == {"P1", "P2"}
+    assert s["config"]["columns"][j] == "severity"
+    with app.app_context():       # refresh keeps the new column
+        merged = rb.merge(s["content"], rb.fill(get_db(), s, NOV))
+    assert merged["tables"]["incidents"]["keys"][j] == "severity"
+    # ticket lists: "counted as" can be picked back after it was dropped
+    tk = _sec(app, "tickets", counted_col=False, columns=["title", "status"])
+    with app.app_context():
+        rb.remap_columns(get_db(), tk, MultiDict({"t_tickets_k1": "counted"}), NOV)
+    assert tk["config"]["counted_col"] is True and tk["config"]["columns"] == ["title"]
+    assert any("Open" in r["cells"][1]["value"] for r in tk["content"]["tables"]["tickets"]["rows"])
+
+
+def test_time_and_duration_edits_recalculate(data, app):
+    import copy
+
+    _incidents(app, data)
+    s = _sec(app, "incidents", group_key="severity", kpis=["avail_all", "avail", "downtime", "count"],
+             columns=["number", "severity", "detected_at", "resolved_at", "duration"])
+    t = s["content"]["tables"]["incidents"]
+    minutes = 30 * 24 * 60
+    before = copy.deepcopy(s["content"])
+    # row 0: 65 min -> end moved one hour later = 125 min; row 1 (P2, 201) hidden
+    end0 = t["rows"][0]["cells"][3]["value"]
+    assert end0 == "03 Nov 2026, 11:05 AM"
+    rb.apply_form(s, MultiDict({"t_incidents_r0_c3": "03 Nov 2026, 12:05 PM", "t_incidents_r1_hide": "1"}))
+    assert rb.recalc(s, NOV, before)
+    assert t["rows"][0]["cells"][4]["value"] == "125"
+    k = {x["key"]: x for x in s["content"]["kpis"]}
+    assert k["downtime"]["value"]["value"] == "125" and k["count"]["value"]["value"] == "2"
+    assert k["avail"]["value"]["value"] == "%.2f%%" % (100 - 125 * 100.0 / minutes)
+    assert k["avail_all"]["value"]["value"] == "%.2f%%" % (100 - 125 * 100.0 / minutes)   # 266 + (125 - 266)
+    imp = {r["cells"][0]["value"]: r["cells"][1]["value"] for r in s["content"]["tables"]["impact"]["rows"]}
+    assert imp == {"P1": "125", "P2": "0"}
+    # a duration typed by hand is used as is
+    before = copy.deepcopy(s["content"])
+    rb.apply_form(s, MultiDict({"t_incidents_r0_c4": "30", "t_incidents_r1_hide": "1"}))
+    rb.recalc(s, NOV, before)
+    assert {x["key"]: x for x in s["content"]["kpis"]}["downtime"]["value"]["value"] == "30"
+    # KPI typed by hand with no time change is left alone
+    before = copy.deepcopy(s["content"])
+    rb.apply_form(s, MultiDict({"k2_value": "999", "t_incidents_r1_hide": "1"}))
+    assert not rb.recalc(s, NOV, before)
+    assert rb.parse_when("2026-11-03 10:00") and rb.parse_when("03 Nov 2026") and not rb.parse_when("soon")
+
+
+def test_section_view_and_no_page_numbers(data, client, app):
+    from .conftest import login
+    from .test_records import EDITOR
+
+    _allow(app)
+    login(client, *EDITOR)
+    with app.app_context():
+        doc = rb.create(get_db(), "monthly", NOV, "editor1")
+    whole = client.get("/tools/reports/%s/view" % doc["_id"]).get_data(as_text=True)
+    one = client.get("/tools/reports/%s/view?sid=%s" % (doc["_id"], doc["sections"][3]["id"])).get_data(as_text=True)
+    assert whole.count('<section class="pg') == len(doc["sections"])
+    assert one.count('<section class="pg') == 1 and doc["sections"][3]["title"]["value"] in one
+    assert "page 1 of" not in whole.lower() and "page 1 of" not in one.lower()

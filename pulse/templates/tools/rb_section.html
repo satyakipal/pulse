@@ -79,7 +79,23 @@
       {% if tname == "tally" and sources %}<p class="caption muted">Counting {{ sources|join(", ") }}. Change the ticket types in Settings.</p>{% endif %}
       <input type="hidden" name="t_{{ tname }}_order" value="" data-order>
       {% if kind == "list" %}
-      <div class="rb-tickets" data-rows>
+      <div class="rb-cols" role="group" aria-label="Columns">
+        <p class="caption muted">Columns: rename them, or pick the field each one shows (the column refills from that field when you save).</p>
+        <div class="rb-cols-grid">
+        {% for h in t.head %}{% set j = loop.index0 %}
+          <div class="rb-col">
+            <span class="caption muted">Column {{ loop.index }}</span>
+            {{ cellinput("t_%s_h%d"|format(tname, j), h, "rb-hin", "Column %d name"|format(loop.index)) }}
+            {% if t['keys'] and col_choices %}<select class="input select rb-colkey" name="t_{{ tname }}_k{{ j }}" aria-label="Column {{ loop.index }} field">
+              {% for k, l in col_choices %}<option value="{{ k }}" {% if t['keys'][j] == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
+              {% if t['keys'][j] not in dict(col_choices) %}<option value="{{ t['keys'][j] }}" selected>{{ h.data or t['keys'][j] }}</option>{% endif %}
+            </select>{% endif %}
+          </div>
+        {% endfor %}
+        </div>
+      </div>
+      {% set ks = t['keys'] or [] %}
+      <div class="rb-tickets" data-rows {% if tname == "incidents" and s.config.start_key in ks and s.config.end_key in ks and "duration" in ks %}data-calc-start="{{ ks.index(s.config.start_key) }}" data-calc-end="{{ ks.index(s.config.end_key) }}" data-calc-dur="{{ ks.index('duration') }}"{% endif %}>
       {% for r in t.rows %}{% set ri = loop.index0 %}
         <div class="rb-ticket {% if r.hidden %}is-off{% endif %}" data-row="{{ ri }}">
           <div class="rb-ticket-top">
@@ -107,9 +123,6 @@
         <p class="muted">No tickets in the data for this period. Add them by number or by hand.</p>
       {% endfor %}
       </div>
-      <details class="rb-colnames"><summary class="caption">Rename columns</summary>
-        <div class="rb-ticket-cells">{% for h in t.head %}<label class="rb-tcell"><span class="caption muted">Column {{ loop.index }}</span>{{ cellinput("t_%s_h%d"|format(tname, loop.index0), h, "rb-hin", "Column title") }}</label>{% endfor %}</div>
-      </details>
       {% else %}
       <div class="table-wrap">
       <table class="table rb-edit-table {% if kind == 'grid' %}rb-grid-table{% endif %}">
@@ -201,7 +214,7 @@
       {% if prev_id %}<a class="btn btn-outline" href="{{ url_for('tools.rb_section', report_id=report._id, sid=prev_id) }}">← Previous section</a>{% endif %}
       <span class="caption muted">Section version {{ s.rev or 0 }}{% if s.edited_at %} · saved {{ s.edited_at|gst('%d %b %I:%M %p') }} by {{ name(s.edited_by) }}{% endif %}</span>
       <span class="rb-bar-r">
-        {% if not layout %}<a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id) }}#{{ s.id }}" target="_blank" rel="noopener">View report</a>{% endif %}
+        {% if not layout %}<a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id, sid=s.id) }}" target="_blank" rel="noopener">View this section</a>{% endif %}
         <button class="btn btn-outline" type="submit" name="action" value="save">Save draft</button>
         <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else "Save & back to all sections" }}</button>
       </span>

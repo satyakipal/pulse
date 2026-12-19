@@ -1047,3 +1047,9 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-gen-sec { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .rb-state-chip.mini { padding: 0; border: 0; }
 .rb-state-chip.mini::before { margin: 0; width: 9px; height: 9px; }
+
+/* Report builder: column names and fields at the top of a ticket table */
+.rb-cols { border: 1px solid var(--card-border); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.rb-cols-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.rb-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rb-colkey { font-size: 12px; }

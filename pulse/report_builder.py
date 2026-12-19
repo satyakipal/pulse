@@ -765,10 +765,19 @@ def _impact(ts: TicketSet, p: Dict, rows: List[dict], group_key: str) -> Dict:
             "rows": body, "totals": False, "kind": "small"}
 
 
+def _group_label(ts: TicketSet, r: dict) -> str:
+    gf = _field(ts.screen, ts.cfg.get("group_key", ""))
+    if not gf:
+        return "Not set"
+    v = r.get("data", {}).get(gf["key"])
+    v = v[0] if isinstance(v, list) and v else v
+    return _labels(gf).get(v, str(v)) if v not in (None, "") else "Not set"
+
+
 def _incident_table(ts: TicketSet, rows: List[dict], columns: List[str]) -> Dict:
     body = [{"id": "r:%s" % r["_id"], "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]),
              "number": r.get("number", ""), "cells": [_cell(_cell_for(ts, r, k)) for k in columns], "note": "",
-             "hidden": False, "manual": False} for r in rows]
+             "group": _group_label(ts, r), "hidden": False, "manual": False} for r in rows]
     return {"title": _cell(""), "head": [_cell(column_label(ts.screen, k)) for k in columns], "rows": body,
             "totals": False, "keys": columns, "kind": "list", "notes": False}
 
@@ -1678,6 +1687,162 @@ def gaps(report: dict) -> List[str]:
         if s["type"] == "chart" and s["config"].get("show_notes", True) and not (s.get("notes") or "").strip():
             out.append("“%s” has no highlights." % s["title"]["value"])
     return out
+
+
+# ------------------------------------------------------------------ column mapping and recalculation
+def column_choices(db, section_doc: Dict) -> List[Tuple[str, str]]:
+    """What a ticket table column can show: ticket number, title, dates, status, owner and any
+    field of the screen (plus duration for incidents, "counted as" for ticket lists)."""
+    if section_doc["type"] in NO_TICKETS:
+        return []
+    ts = TicketSet(db, unfiltered(section_doc["config"]))
+    keys = ["title", "number", "created", "closed", "status", "owner"]
+    if section_doc["type"] == "incidents":
+        keys.append("duration")
+    elif section_doc["config"].get("kpis"):
+        keys.append("counted")
+    out = [(k, column_label(ts.screen, k)) for k in keys]
+    out += [(f["key"], f["label"]) for f in column_fields(ts.screen) if f["key"] not in keys]
+    return out
+
+
+def remap_columns(db, section_doc: Dict, form, p: Dict) -> int:
+    """Columns whose field was changed in the dropdown are refilled from that field (rows from
+    tickets; rows added by hand get an empty cell). Returns how many columns changed."""
+    from .util import oid
+
+    tables = (section_doc.get("content") or {}).get("tables") or {}
+    allowed = dict(column_choices(db, section_doc))
+    changed = 0
+    for name, t in tables.items():
+        keys = t.get("keys")
+        if not keys or table_kind(name, t) != "list":
+            continue
+        todo = {}
+        for j in range(len(keys)):
+            k = form.get("t_%s_k%d" % (name, j))
+            if k and k != keys[j] and k in allowed:
+                todo[j] = k
+        if not todo:
+            continue
+        ts = TicketSet(db, unfiltered(section_doc["config"]))
+        recs = {str(r["_id"]): r for r in db.records.find(
+            {"_id": {"$in": [oid(x["record_id"]) for x in t["rows"] if x.get("record_id")]}})}
+        tags = {}
+        if "counted" in todo.values():
+            for k_ in [k for k in section_doc["config"].get("kpis") or [] if k in LIST_SETS]:
+                q = ts.kpi_query(k_, p["start"], p["end"])
+                for r in (ts.db.records.find(q, {"_id": 1}) if q is not None else []):
+                    tags.setdefault(str(r["_id"]), []).append(SET_LABELS[k_])
+        for j, k in todo.items():
+            keys[j] = k
+            t["head"][j] = _cell(allowed[k])
+            for row in t["rows"]:
+                rec = recs.get(row.get("record_id") or "")
+                if k == "counted":
+                    v = " · ".join(tags.get(row.get("record_id") or "", []))
+                else:
+                    v = _cell_for(ts, rec, k) if rec else ""
+                row["cells"][j] = _cell(v)
+            changed += 1
+        t["keys"] = keys
+        cfg = section_doc["config"]
+        if section_doc["type"] == "incidents":
+            cfg["columns"] = list(keys)
+        else:
+            cfg["columns"] = [k for k in keys if k != "counted"]
+            cfg["counted_col"] = "counted" in keys
+    return changed
+
+
+_DT_FORMATS = ("%d %b %Y, %I:%M %p", "%d %b %Y %I:%M %p", "%d %b %Y, %H:%M", "%d %b %Y %H:%M",
+               "%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%d/%m/%Y %H:%M", "%d %b %Y", "%Y-%m-%d")
+
+
+def parse_when(text: str) -> Optional[datetime]:
+    t = re.sub(r"\s+", " ", (text or "").strip())
+    for fmt in _DT_FORMATS:
+        try:
+            return datetime.strptime(t, fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def _signature(content: Dict) -> list:
+    t = (content.get("tables") or {}).get("incidents")
+    if not t:
+        return []
+    return [(r["id"], bool(r.get("hidden")), tuple(c["value"] for c in r["cells"])) for r in t["rows"]]
+
+
+def recalc(section_doc: Dict, p: Dict, before: Optional[Dict]) -> bool:
+    """Incidents: a changed start or end time sets the duration; changed durations (or rows
+    hidden, added, removed) update downtime, availability, incident count and impact by entity.
+    Returns True when anything was recalculated."""
+    if section_doc.get("type") != "incidents":
+        return False
+    c = section_doc.get("content") or {}
+    t = (c.get("tables") or {}).get("incidents")
+    if not t:
+        return False
+    keys = t.get("keys") or []
+    cfg = section_doc["config"]
+    i_s = keys.index(cfg["start_key"]) if cfg.get("start_key") in keys else None
+    i_e = keys.index(cfg["end_key"]) if cfg.get("end_key") in keys else None
+    i_d = keys.index("duration") if "duration" in keys else None
+    old_rows = {r[0]: r for r in _signature(before or {})}
+    for r in t["rows"]:
+        o = old_rows.get(r["id"])
+        if i_d is None or i_s is None or i_e is None:
+            break
+        times_changed = o is None or o[2][i_s] != r["cells"][i_s]["value"] or o[2][i_e] != r["cells"][i_e]["value"]
+        if not times_changed:
+            continue
+        a, b = parse_when(r["cells"][i_s]["value"]), parse_when(r["cells"][i_e]["value"])
+        if a and b and b >= a:
+            r["cells"][i_d]["value"] = str(int(round((b - a).total_seconds() / 60.0)))
+    if before is not None and _signature(c) == _signature(before):
+        return False
+    if i_d is None:
+        return False
+    rows = [r for r in t["rows"] if not r.get("hidden")]
+    down = sum((_num(r["cells"][i_d]["value"]) or 0) for r in rows)
+    minutes = _minutes(p["start"], p["end"])
+    old_down = sum((_num(x[2][i_d]) or 0) for x in _signature(before or {}) if not x[1]) if before else down
+    for k in c.get("kpis") or []:
+        if k["key"] == "downtime":
+            k["value"]["value"] = "{:,}".format(down)
+        elif k["key"] == "avail":
+            k["value"]["value"] = _pct(100.0 - down * 100.0 / minutes)
+        elif k["key"] == "count":
+            k["value"]["value"] = str(len(rows))
+        elif k["key"] == "avail_all":
+            cur = _num(str(k["value"]["value"]).rstrip("%"))
+            if cur is not None:
+                all_down = (100.0 - cur) * minutes / 100.0 + (down - old_down)
+                k["value"]["value"] = _pct(100.0 - all_down * 100.0 / minutes)
+    imp = (c.get("tables") or {}).get("impact")
+    if imp is not None:
+        gk = cfg.get("group_key")
+        i_g = keys.index(gk) if gk in keys else None
+        per = Counter()
+        for r in rows:
+            g = (r["cells"][i_g]["value"] if i_g is not None else r.get("group")) or r.get("group") or "Not set"
+            per[g] += _num(r["cells"][i_d]["value"]) or 0
+        seen = set()
+        for row in imp["rows"]:
+            g = row["cells"][0]["value"]
+            seen.add(g)
+            m = per.get(g, 0)
+            row["cells"][1]["value"] = "{:,}".format(m)
+            row["cells"][2]["value"] = _pct(m * 100.0 / minutes)
+        for g, m in sorted(per.items(), key=lambda kv: -kv[1]):
+            if g not in seen and m:
+                imp["rows"].append({"id": "m:" + new_id(), "cells": [_cell(g), {"value": "{:,}".format(m), "data": ""},
+                                                                     {"value": _pct(m * 100.0 / minutes), "data": ""}],
+                                    "hidden": False, "manual": True})
+    return True
 
 
 # ------------------------------------------------------------------ timeline (follow-up comments)
