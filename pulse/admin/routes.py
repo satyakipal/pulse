@@ -1,6 +1,7 @@
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
+from .. import dbview
 from ..db import get_db
 from ..menus import EMOJI_CHOICES, VIEW_LABELS, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
@@ -405,7 +406,19 @@ def users():
     page, per_page = page_args()
     return render_template("admin/users.html", users=paginate(everyone, page, per_page),
                            total=len(everyone), page=page, page_size=per_page,
-                           role_labels=ROLE_LABELS, values=request.form, admin_section="users", page_title="Users & access")
+                           role_labels=ROLE_LABELS, values=request.form, admin_section="users", page_title="Users & access",
+                           db_roles=dbview.allowed_roles(get_db()))
+
+
+@bp.route("/users/database-access", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def database_access():
+    roles = dbview.save_roles(get_db(), request.form.getlist("db_roles"), current_user.username)
+    from ..rbac import ROLE_LABELS
+
+    names = ", ".join(ROLE_LABELS[r] for r in roles)
+    flash("Database browser: Super Admins%s can open it." % ((" and " + names) if names else " only"), "success")
+    return redirect(url_for("admin.users"))
 
 
 @bp.route("/users/<user_id>", methods=["GET", "POST"])

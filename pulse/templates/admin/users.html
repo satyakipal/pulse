@@ -23,6 +23,7 @@
     </div>
     {{ ui.pager(page, total, page_size, "users") }}
   </div>
+  <div class="side-col">
   <form class="card" method="post" autocomplete="off">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <h2>Add user</h2>
@@ -38,5 +39,16 @@
       <span class="caption">At least 10 characters with letters and numbers or symbols. They must change it at first sign-in.</span></div>
     <button class="btn btn-primary" type="submit">Add user</button>
   </form>
+  <form class="card db-access" method="post" action="{{ url_for('admin.database_access') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <h2>🗄️ Database browser access</h2>
+    <p class="caption muted">A read-only view of every MongoDB collection, opened from the user menu. Password hashes and tokens are always hidden.</p>
+    <label class="check"><input type="checkbox" checked disabled><span>Super Admin (always)</span></label>
+    {% for k, label in role_labels.items() if k != "super_admin" %}
+    <label class="check"><input type="checkbox" name="db_roles" value="{{ k }}" {% if k in db_roles %}checked{% endif %}><span>{{ label }}</span></label>
+    {% endfor %}
+    <button class="btn btn-outline" type="submit">Save access</button>
+  </form>
+  </div>
 </div>
 {% endblock %}

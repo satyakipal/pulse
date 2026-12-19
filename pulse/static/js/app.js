@@ -1046,3 +1046,11 @@ var pulsePlace = (function () {
   parts = parse(raw.value);
   render();
 })();
+
+// Database browser: copy the document's JSON.
+document.addEventListener("click", function (e) {
+  var btn = e.target.closest && e.target.closest("[data-copy-json]");
+  if (!btn) return;
+  var pre = document.getElementById("db-json");
+  if (pre && navigator.clipboard) navigator.clipboard.writeText(pre.textContent).then(function () { btn.textContent = "Copied"; });
+});

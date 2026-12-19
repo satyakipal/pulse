@@ -98,14 +98,24 @@ def _init_login(app: Flask) -> None:
         return user if user and user.is_active else None
 
 
+def _can_db() -> bool:
+    from .dbview import can_browse
+
+    try:
+        return can_browse(current_user, get_db())
+    except Exception:
+        return False
+
+
 def _register_blueprints(app: Flask) -> None:
     from .account import bp as account_bp
     from .admin import bp as admin_bp
     from .auth import bp as auth_bp
+    from .database import bp as database_bp
     from .main import bp as main_bp
     from .tools import bp as tools_bp
 
-    for bp in (auth_bp, account_bp, main_bp, admin_bp, tools_bp):
+    for bp in (auth_bp, account_bp, main_bp, admin_bp, tools_bp, database_bp):
         app.register_blueprint(bp)
 
     @app.before_request
@@ -184,6 +194,7 @@ def _register_template_helpers(app: Flask) -> None:
             "role_labels": ROLE_LABELS,
             "my_dashboards": allowed_dashboards(current_user),
             "can_bulk": can_bulk_upload(current_user),
+            "can_db": _can_db(),
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,
