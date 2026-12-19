@@ -3,11 +3,11 @@
 {% block strip %}
 {% if rb_step %}
 <nav class="bu-steps" aria-label="Report steps">
-  {% for key, label in [("choose", "Choose report"), ("build", "Build & edit"), ("generate", "Generate")] %}
+  {% for key, label in [("choose", "Choose period"), ("build", "Work on sections"), ("generate", "View / download")] %}
     {% set cur = ["choose", "build", "generate"].index(rb_step) %}
     <span class="bu-step {% if loop.index0 == cur %}cur{% elif loop.index0 < cur %}done{% endif %}" {% if loop.index0 == cur %}aria-current="step"{% endif %}>{% if loop.index0 < cur %}✓ {% endif %}{{ loop.index }}. {{ label }}</span>
   {% endfor %}
-  {% if report %}<span class="bu-file caption muted"><span class="mono">{{ report.ref }}</span> · {{ report.period.label }} · draft v{{ report.version }}</span>{% endif %}
+  {% if report %}<span class="bu-file caption muted">{% if report.layout %}Report layout · preview with {{ report.period.label }} data{% else %}<span class="mono">{{ report.ref }}</span> · {{ report.period.label }}{% endif %}</span>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

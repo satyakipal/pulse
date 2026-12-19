@@ -154,7 +154,9 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
         for name in RESET_COLLECTIONS + (("screens",) if clear_options else ()):
             with open(os.path.join(backup_dir, name + ".json"), "w", encoding="utf-8") as fh:
                 json.dump(list(db[name].find()), fh, default=json_util.default)
-    counts = {name: db[name].delete_many({}).deleted_count for name in RESET_COLLECTIONS}
+    # the Report builder's layout is structure, like screens: kept
+    counts = {name: db[name].delete_many({"layout": {"$ne": True}} if name == "rb_reports" else {}).deleted_count
+              for name in RESET_COLLECTIONS}
     cleared = 0
     if clear_options:
         from .screens import OPTION_CONTROLS

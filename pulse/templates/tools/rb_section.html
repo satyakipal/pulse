@@ -13,28 +13,43 @@
     <p class="nav-label">Sections</p>
     {% for x in report.sections %}
       <a class="rb-nav-link {% if x.id == s.id %}active{% endif %}" href="{{ url_for('tools.rb_section', report_id=report._id, sid=x.id) }}" {% if x.id == s.id %}aria-current="page"{% endif %}>
-        <span>{{ x.title.value }}</span>{% set n = edited(x) %}{% if n %}<span class="chip chip-c-indigo">{{ n }} edited</span>{% elif x.hidden %}<span class="chip">hidden</span>{% else %}<span class="chip">data</span>{% endif %}</a>
+        <span>{{ x.title.value }}</span>{% if layout %}{% if x.hidden %}<span class="chip">hidden</span>{% endif %}{% else %}<span class="rb-state-chip mini st-{{ x.state or 'todo' }}" title="{{ states[x.state or 'todo'] }}{% if x.owner %} · {{ name(x.owner) }}{% endif %}"><span class="sr-only">{{ states[x.state or 'todo'] }}</span></span>{% endif %}</a>
     {% endfor %}
-    <a class="rb-nav-back" href="{{ url_for('tools.rb_report', report_id=report._id) }}">← All sections, history, generate</a>
+    <a class="rb-nav-back" href="{{ url_for('tools.rb_layout') if layout else url_for('tools.rb_report', report_id=report._id) }}">← {{ "Report layout" if layout else "All sections and owners" }}</a>
   </nav>
 
   <form class="rb-main" method="post" data-rb-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="version" value="{{ report.version }}">
+    <input type="hidden" name="rev" value="{{ s.rev or 0 }}">
     <button class="rb-default-submit" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
     <div class="card rb-sec-head">
       <div class="rb-sec-title">
         <label class="sr-only" for="rb-st">Section title</label>
         {{ cellinput("title", s.title, "rb-title-in", "Section title") }}
-        <span class="caption muted">{% if ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">The ticket type of this section no longer exists. Pick one in Settings.</span>{% endif %}</span>
+        <span class="caption muted">{% if ts and ts.parent %}{{ ts.parent.emoji }} {{ ts.parent.name }}{% if ts.filter_text %} · {{ ts.filter_text }}{% endif %}{% elif s.type == 'text' %}Text section{% elif s.type == 'grid' %}Status grid, filled in by hand{% elif s.type == 'tally' %}Counts by priority across ticket types{% else %}<span class="rb-warn">This section has no ticket type yet. {% if layout %}Pick one in Settings.{% else %}A Super Admin sets it in the Report layout; new reports then pick it up.{% endif %}</span>{% endif %}</span>
       </div>
       <div class="rb-sec-tools">
         <label class="check"><input type="checkbox" name="hidden_section" value="1" {% if s.hidden %}checked{% endif %}><span>Leave out of the report</span></label>
-        <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>
+        {% if layout %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>{% endif %}
         <button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_refresh', report_id=report._id) }}" name="sid" value="{{ s.id }}" data-confirm-click="Refresh this section from data? Values people changed are kept.">↻ Refresh from data</button>
       </div>
     </div>
 
+    {% if not layout %}
+    <div class="card rb-owner-card">
+      <div class="rb-gen-sec">
+        <div class="rb-owner">
+          <span class="rb-state-chip st-{{ s.state or 'todo' }}">{{ states[s.state or 'todo'] }}</span>
+          {% if s.final %}<span class="caption muted">Generated v{{ s.final.n }} on {{ s.final.at|gst('%d %b %Y %I:%M %p') }} by {{ name(s.final.by) }}{% if changed %} · <b>edited since</b>: the report still shows v{{ s.final.n }} until you generate again{% endif %}</span>{% endif %}
+        </div>
+        <div class="rb-owner">
+          <label for="rb-owner" class="caption">Owner</label>
+          <select class="input select" id="rb-owner" name="owner"><option value="">(nobody)</option>{% for u in builders %}<option value="{{ u.username }}" {% if s.owner == u.username %}selected{% endif %}>{{ u.name }}</option>{% endfor %}</select>
+          <button class="btn btn-outline btn-sm" type="submit" name="action" value="owner">Set owner</button>
+        </div>
+      </div>
+    </div>
+    {% endif %}
     {% set c = s.content or {} %}
     {% if c.kpis %}
     <div class="card">
@@ -50,7 +65,7 @@
         </div>
       {% endfor %}
       </div>
-      <p class="caption muted">Cards to show are chosen in Settings.</p>
+      {% if layout %}<p class="caption muted">Cards to show are chosen in Settings.</p>{% endif %}
     </div>
     {% endif %}
 
@@ -157,13 +172,38 @@
     </div>
     {% endif %}
 
+    {% if not layout %}
+    <div class="card" id="generate">
+      <div class="rb-gen-sec">
+        <div>
+          <h2>Generate this section</h2>
+          <p class="caption muted">Saves your changes and makes this version the one the report shows. You can keep editing and generate again later.</p>
+          {% if tips %}<ul class="rb-tips">{% for t in tips %}<li>{{ t }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+        <button class="btn btn-primary" type="submit" name="action" value="generate">{{ "Generate again" if s.final else "Generate section" }}</button>
+      </div>
+    </div>
+    {% endif %}
+    {% if history %}
+    <details class="card rb-history">
+      <summary><b>Section history</b> <span class="caption muted">({{ history|length }} versions)</span></summary>
+      <div class="table-wrap"><table class="table">
+        <thead><tr><th>Version</th><th>Saved ({{ tz_label() }})</th><th>By</th><th>What</th><th class="right"></th></tr></thead>
+        <tbody>{% for v in history %}
+          <tr><td><b>v{{ v.rev }}</b>{% if v.rev == s.rev %} <span class="chip">current</span>{% endif %}</td><td class="tnum">{{ v.at|gst('%d %b %Y %I:%M %p', false) }}</td><td>{{ name(v.by) }}</td><td class="wrap">{{ v.what }}</td>
+            <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_section_version', report_id=report._id, sid=s.id, rev=v.rev) }}" target="_blank" rel="noopener">View</a>
+            {% if v.rev != s.rev %}<button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_section_restore', report_id=report._id, sid=s.id, rev=v.rev) }}" data-confirm-click="Restore version {{ v.rev }}? It becomes a new version; nothing is lost.">Restore</button>{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div>
+    </details>
+    {% endif %}
+
     <div class="rb-bar">
       {% if prev_id %}<a class="btn btn-outline" href="{{ url_for('tools.rb_section', report_id=report._id, sid=prev_id) }}">← Previous section</a>{% endif %}
-      <span class="caption muted">Draft v{{ report.version }} · saved {{ report.updated_at|gst('%I:%M %p') }} by {{ name(report.updated_by) }}</span>
+      <span class="caption muted">Section version {{ s.rev or 0 }}{% if s.edited_at %} · saved {{ s.edited_at|gst('%d %b %I:%M %p') }} by {{ name(s.edited_by) }}{% endif %}</span>
       <span class="rb-bar-r">
-        <a class="btn btn-outline" href="{{ url_for('tools.rb_preview', report_id=report._id) }}" target="_blank" rel="noopener">Preview</a>
+        {% if not layout %}<a class="btn btn-outline" href="{{ url_for('tools.rb_view', report_id=report._id) }}#{{ s.id }}" target="_blank" rel="noopener">View report</a>{% endif %}
         <button class="btn btn-outline" type="submit" name="action" value="save">Save draft</button>
-        <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else "Save & go to generate →" }}</button>
+        <button class="btn btn-primary" type="submit" name="action" value="next">{{ "Save & next section →" if next_id else "Save & back to all sections" }}</button>
       </span>
     </div>
   </form>

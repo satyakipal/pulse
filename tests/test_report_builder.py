@@ -202,39 +202,6 @@ def test_timeline(data, app):
 
 
 # ------------------------------------------------------------------ reports, versions, finals
-def test_report_lifecycle(data, app):
-    with app.test_request_context():
-        db = get_db()
-        doc = rb.create(db, "monthly", NOV, "editor1")
-        assert doc["ref"].startswith("RP-") and doc["version"] == 1 and len(doc["sections"]) == 1
-        assert doc["title"] == "Monthly report · Nov 2026"
-        doc["sections"][0]["content"]["kpis"][0]["value"]["value"] = "999"
-        rb.store(db, doc, "admin", "edit", expect_version=1)
-        assert doc["version"] == 2 and set(db.rb_reports.find_one({"_id": doc["_id"]})["editors"]) == {"editor1", "admin"}
-        with pytest.raises(rb.BuilderError):
-            rb.store(db, doc, "editor1", "stale", expect_version=1)     # someone saved in between
-        rb.restore(db, doc, 1, "editor1")
-        assert doc["version"] == 3 and doc["sections"][0]["content"]["kpis"][0]["value"]["value"] == "4"
-        assert [v["version"] for v in rb.versions(db, doc["_id"])] == [3, 2, 1]
-        final = rb.generate(db, doc, "editor1")
-        html = final["html"]
-        assert "Monthly report · Nov 2026" in html and "Previous month" in html
-        assert not re.search(r"source|data from|maintained by", html, re.I)
-        assert "#ff5050" not in html and "#c43a3a" not in html and "background:#f4b183" not in html
-        assert db.rb_reports.find_one({"_id": doc["_id"]})["finals"][0]["final"] == 1
-        from pulse.rb_pdf import build_pdf
-
-        pdf = build_pdf(dict(doc, sections=final["sections"]), "Pulse")
-        assert pdf[:5] == b"%PDF-" and len(pdf) > 2000
-        copy = rb.duplicate(db, doc, "admin")
-        assert copy["ref"] != doc["ref"] and len(copy["sections"]) == 1 and copy["title"].startswith("Copy of")
-        assert rb.save_template(db, doc, "admin") == 1
-        nxt = rb.create(db, "weekly", rb.period("weekly", "2026-11-18"), "editor1")
-        assert nxt["sections"][0]["title"]["value"] == doc["sections"][0]["title"]["value"]
-        rb.delete(db, copy)
-        assert db.rb_reports.count_documents({"_id": copy["_id"]}) == 0
-
-
 def test_pdf_all_section_types(data, app):
     with app.test_request_context():
         db = get_db()
@@ -248,12 +215,16 @@ def test_pdf_all_section_types(data, app):
         secs[1]["content"]["tables"]["tickets"]["rows"][0]["note"] = "**[4 Nov 2026]** Fix — deployed"
         doc = rb.create(db, "custom", rb.period("custom", date_from="2026-11-01", date_to="2026-11-30"), "editor1",
                         sections=secs)
+        secs = doc["sections"]
+        secs[1]["content"]["tables"]["tickets"]["rows"][0]["note"] = "**[4 Nov 2026]** Fix — deployed"
+        for x in secs:
+            x["notes"] = "**Bold** and *italic* and ==mark==\n- a\n- b"
         from pulse.rb_pdf import build_pdf
 
         for ctype in ("grouped", "stacked", "line", "table"):
             doc["sections"][2]["content"]["chart"]["type"] = ctype
             assert build_pdf(doc)[:5] == b"%PDF-"
-        html = rb.generate(db, doc, "editor1")["html"]
+        html = rb.render_html(doc)
         assert "<strong>Bold</strong>" in html and "<mark>mark</mark>" in html and "Previous period" in html
 
 
@@ -273,112 +244,6 @@ def test_access_by_role(data, client, app):
     post(client, "/logout", page="/")
     login(client, "viewer1", "Viewer#2026x")
     assert client.get("/tools/reports").status_code == 403
-
-
-def test_pages_end_to_end(data, client, app):
-    _allow(app)
-    login(client, *EDITOR)
-    page = client.get("/tools/reports/new").get_data(as_text=True)
-    assert "Monthly" in page and "Weekly" in page and "Custom range" in page
-    token = csrf_from(page)
-    r = client.post("/tools/reports/new", data={"csrf_token": token, "kind": "monthly", "month": "2026-11",
-                                               "start": "template"})
-    assert r.status_code == 302
-    url = r.headers["Location"]
-    overview = client.get(url).get_data(as_text=True)
-    assert "Incident Management" in overview and "Draft history" in overview and "Generate report" in overview
-    with app.app_context():
-        doc = get_db().rb_reports.find_one({})
-    sid = doc["sections"][0]["id"]
-    sec_url = "/tools/reports/%s/s/%s" % (doc["_id"], sid)
-    html = client.get(sec_url).get_data(as_text=True)
-    assert 'name="k0_value"' in html and "Open tickets by age" in html and "Refresh from data" in html
-    # add a tickets section and a chart section
-    for t in ("tickets", "chart"):
-        r = client.post("/tools/reports/%s/sections/add" % doc["_id"],
-                        data={"csrf_token": token, "version": str(doc["version"]), "type": t,
-                              "parent_id": str(data["parent"]["_id"]), "title": "T " + t})
-        assert r.status_code == 302
-        doc = get_doc(app, doc["_id"])
-    tsec = doc["sections"][1]
-    html = client.get("/tools/reports/%s/s/%s" % (doc["_id"], tsec["id"])).get_data(as_text=True)
-    assert "Fetch from follow-up timeline" in html and "t_tickets_r0_note" in html
-    rid = tsec["content"]["tables"]["tickets"]["rows"][0]["record_id"]
-    tl = client.get("/tools/reports/%s/timeline/%s?all=1" % (doc["_id"], rid)).get_json()
-    assert "items" in tl and tl["period"] == "Nov 2026"
-    # save an edit with a note
-    r = client.post("/tools/reports/%s/s/%s" % (doc["_id"], tsec["id"]),
-                    data={"csrf_token": token, "version": str(doc["version"]), "action": "save",
-                          "t_tickets_r0_note": "**Done** ==now==", "k0_value": "42"})
-    assert r.status_code == 302
-    doc = get_doc(app, doc["_id"])
-    assert doc["sections"][1]["content"]["kpis"][0]["value"]["value"] == "42"
-    # stale version is refused
-    r = client.post("/tools/reports/%s/s/%s" % (doc["_id"], tsec["id"]),
-                    data={"csrf_token": token, "version": "1", "action": "save", "k0_value": "1"}, follow_redirects=True)
-    assert "Someone else saved this report" in r.get_data(as_text=True)
-    # settings page and refresh
-    st = client.get("/tools/reports/%s/s/%s/settings" % (doc["_id"], tsec["id"])).get_data(as_text=True)
-    assert "Only tickets where" in st and "Columns" in st
-    r = client.post("/tools/reports/%s/s/%s/settings" % (doc["_id"], tsec["id"]),
-                    data={"csrf_token": token, "version": str(doc["version"]), "parent_id": str(data["parent"]["_id"]),
-                          "f0_key": "severity", "f0_v_severity": "p1", "kpi_open": "1", "columns": ["title", "owner"]})
-    assert r.status_code == 302
-    doc = get_doc(app, doc["_id"])
-    t = doc["sections"][1]["content"]["tables"]["tickets"]
-    assert [h["value"] for h in t["head"]] == ["Issue", "Owner"] and len(doc["sections"][1]["content"]["kpis"]) == 1
-    assert doc["sections"][1]["content"]["kpis"][0]["value"]["value"] == "42"   # edit kept
-    # chart section page shows the svg
-    csec = doc["sections"][2]
-    assert "<svg" in client.get("/tools/reports/%s/s/%s" % (doc["_id"], csec["id"])).get_data(as_text=True)
-    # move, preview, generate, finals, pdf
-    client.post("/tools/reports/%s/sections/%s/move" % (doc["_id"], csec["id"]),
-                data={"csrf_token": token, "version": str(doc["version"]), "dir": "up"})
-    doc = get_doc(app, doc["_id"])
-    assert doc["sections"][1]["id"] == csec["id"]
-    prev = client.get("/tools/reports/%s/preview" % doc["_id"]).get_data(as_text=True)
-    assert "Draft v" in prev
-    r = client.post("/tools/reports/%s/generate" % doc["_id"], data={"csrf_token": token, "version": "0"})
-    assert get_doc(app, doc["_id"])["finals"] == []          # not confirmed
-    client.post("/tools/reports/%s/generate" % doc["_id"], data={"csrf_token": token, "confirm": "1"})
-    doc = get_doc(app, doc["_id"])
-    assert doc["finals"][0]["final"] == 1
-    final = client.get("/tools/reports/%s/final/1" % doc["_id"]).get_data(as_text=True)
-    assert "<strong>Done</strong>" in final and "Draft v" not in final
-    pdf = client.get("/tools/reports/%s/final/1/pdf" % doc["_id"])
-    assert pdf.status_code == 200 and pdf.data[:5] == b"%PDF-"
-    dl = client.get("/tools/reports/%s/final/1/download" % doc["_id"])
-    assert "attachment" in dl.headers["Content-Disposition"]
-    lst = client.get("/tools/reports").get_data(as_text=True)
-    assert doc["ref"] in lst and "Final 1" in lst
-    # versions page and restore
-    assert client.get("/tools/reports/%s/versions/1" % doc["_id"]).status_code == 200
-    r = client.post("/tools/reports/%s/versions/1/restore" % doc["_id"], data={"csrf_token": token})
-    assert get_doc(app, doc["_id"])["version"] == doc["version"] + 1
-    # viewers with the Reports feature can read finals
-    post(client, "/logout", page="/")
-    login(client, "viewer1", "Viewer#2026x")
-    assert client.get("/tools/reports/%s/final/1" % doc["_id"]).status_code == 403
-    with app.app_context():
-        features.save_roles(get_db(), "reports", ["viewer"], "admin")
-    assert client.get("/tools/reports/%s/final/1" % doc["_id"]).status_code == 200
-    reports = client.get("/reports").get_data(as_text=True)
-    assert doc["title"] in reports
-
-
-def test_delete_only_by_creator_or_super_admin(data, client, app):
-    _allow(app)
-    with app.app_context():
-        doc = rb.create(get_db(), "monthly", NOV, "someone_else", sections=[])
-    login(client, *EDITOR)
-    token = csrf_from(client.get("/tools/reports").get_data(as_text=True))
-    assert client.post("/tools/reports/%s/delete" % doc["_id"], data={"csrf_token": token}).status_code == 403
-    post(client, "/logout", page="/")
-    change_admin_password(client)
-    token = csrf_from(client.get("/tools/reports").get_data(as_text=True))
-    assert client.post("/tools/reports/%s/delete" % doc["_id"], data={"csrf_token": token}).status_code == 302
-    with app.app_context():
-        assert get_db().rb_reports.count_documents({}) == 0
 
 
 def get_doc(app, rid):

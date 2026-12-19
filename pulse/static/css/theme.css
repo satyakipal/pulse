@@ -1032,3 +1032,18 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-fvals { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
 .rb-fvals .rb-op { width: auto; flex: none; }
 .rb-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; max-height: 160px; overflow: auto; flex: 1; min-width: 220px; }
+
+/* Report builder: section status and progress */
+.rb-prog { display: inline-block; width: 90px; height: 6px; border-radius: 999px; background: var(--card-border); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.rb-prog i { display: block; height: 100%; background: var(--color-primary); }
+.rb-progress-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%; }
+.rb-state-chip { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--card-border); white-space: nowrap; }
+.rb-state-chip::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: #8592a6; vertical-align: 1px; }
+.rb-state-chip.st-working::before { background: #b7791f; }
+.rb-state-chip.st-generated::before { background: #1a7f37; }
+.rb-sec-table td { vertical-align: middle; }
+.rb-sec-actions { white-space: nowrap; }
+.rb-owner { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rb-gen-sec { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
+.rb-state-chip.mini { padding: 0; border: 0; }
+.rb-state-chip.mini::before { margin: 0; width: 9px; height: 9px; }

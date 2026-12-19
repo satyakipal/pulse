@@ -959,10 +959,10 @@ def _reports_allowed():
 def reports():
     from ..scheduled_reports import runs
 
-    from ..report_builder import finals
+    from ..report_builder import list_reports, progress
 
     _reports_allowed()
-    return render_template("main/reports.html", runs=runs(get_db(), 100), finals=finals(get_db(), 100),
+    return render_template("main/reports.html", runs=runs(get_db(), 100), built=list_reports(get_db(), limit=100), progress=progress,
                            page_title="Reports")
 
 

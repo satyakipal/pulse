@@ -7,7 +7,7 @@ from werkzeug.datastructures import MultiDict
 from pulse import report_builder as rb
 from pulse.db import get_db
 
-from .conftest import csrf_from, login
+from .conftest import change_admin_password, csrf_from
 from .test_records import EDITOR
 from .test_report_builder import NOV, _allow, _rec, data, get_doc  # noqa: F401  (fixture)
 
@@ -186,7 +186,7 @@ def test_final_html_and_pdf_for_new_types(data, app):
         from pulse.rb_pdf import build_pdf
 
         assert build_pdf(doc)[:5] == b"%PDF-"
-        html = rb.generate(db, doc, "editor1")["html"]
+        html = rb.render_html(doc)
     assert "Duration (min)" in html and "Impact %" in html and "Grand total" in html
     assert "HSM-1" in html and "Down" in html and "Overall availability" in html
     assert "background:#c62828" in html                       # the dot, not the cell
@@ -194,11 +194,13 @@ def test_final_html_and_pdf_for_new_types(data, app):
 
 
 def test_pages_for_new_types(data, client, app):
-    _allow(app)
-    login(client, *EDITOR)
-    token = csrf_from(client.get("/tools/reports/new").get_data(as_text=True))
+    """Super Admins add the new section types to the layout and set them up there."""
+    change_admin_password(client)
+    token = csrf_from(client.get("/tools/reports/layout").get_data(as_text=True))
     with app.app_context():
-        doc = rb.create(get_db(), "monthly", NOV, "editor1", sections=[])
+        lay = rb.get_layout(get_db())
+        get_db().rb_reports.update_one({"_id": lay["_id"]}, {"$set": {"sections": []}})
+    doc = get_doc(app, lay["_id"])
     pid = str(data["parent"]["_id"])
     for t in ("incidents", "tally", "grid"):
         doc = get_doc(app, doc["_id"])
@@ -240,9 +242,9 @@ def test_pages_for_new_types(data, client, app):
                       "grid_states": "Up, Degraded, Down", "grid_by": "week"})
     doc = get_doc(app, doc["_id"])
     url = "/tools/reports/%s/s/%s" % (doc["_id"], grid["id"])
-    client.post(url, data={"csrf_token": token, "version": str(doc["version"]), "action": "addrow:grid"})
+    client.post(url, data={"csrf_token": token, "rev": str(doc["sections"][2]["rev"]), "action": "addrow:grid"})
     doc = get_doc(app, doc["_id"])
-    client.post(url, data={"csrf_token": token, "version": str(doc["version"]), "action": "save",
+    client.post(url, data={"csrf_token": token, "rev": str(doc["sections"][2]["rev"]), "action": "save",
                            "t_grid_r0_c0": "HSM-A", "t_grid_r0_c3": "Degraded"})
     doc = get_doc(app, doc["_id"])
     g = doc["sections"][2]
@@ -253,7 +255,7 @@ def test_pages_for_new_types(data, client, app):
     # incidents: add a ticket by number
     doc = get_doc(app, doc["_id"])
     r = client.post("/tools/reports/%s/s/%s" % (doc["_id"], inc["id"]),
-                    data={"csrf_token": token, "version": str(doc["version"]), "action": "addticket:incidents",
+                    data={"csrf_token": token, "rev": str(doc["sections"][0]["rev"]), "action": "addticket:incidents",
                           "ticket_number": "11-26-IM-006"})
     doc = get_doc(app, doc["_id"])
     assert any(r_.get("number") == "11-26-IM-006" for r_ in doc["sections"][0]["content"]["tables"]["incidents"]["rows"])

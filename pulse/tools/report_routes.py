@@ -1,4 +1,5 @@
 """Tools > Report builder: monthly, weekly and custom reports, filled from data, edited by people."""
+import re
 from functools import wraps
 
 from flask import (Response, abort, current_app, flash, jsonify, redirect, render_template, request,
@@ -9,7 +10,7 @@ from .. import features
 from .. import report_builder as rb
 from ..db import get_db
 from ..menus import MenuRepository
-from ..rbac import is_super_admin
+from ..rbac import SUPER_ADMIN, is_super_admin
 from ..records import user_directory
 from . import bp
 
@@ -55,7 +56,31 @@ def _parents():
 def _ctx(**kw):
     kw.setdefault("tools_section", "reports")
     kw.setdefault("name", _name)
+    kw.setdefault("states", dict(rb.STATES))
+    kw.setdefault("is_admin", is_super_admin(current_user))
     return kw
+
+
+def _builders():
+    """Active people who can work on reports (for the section owner list)."""
+    db = get_db()
+    roles = set(features.allowed_roles(db, FEATURE)) | {SUPER_ADMIN}
+    return [{"username": u["username"], "name": u.get("display_name") or u["username"]}
+            for u in db.users.find({"active": True, "role": {"$in": list(roles)}}).sort("username_lower", 1)]
+
+
+def _layout_admin(report):
+    """The layout is changed by Super Admins only; reports keep their fixed sections."""
+    if not report.get("layout") or not is_super_admin(current_user):
+        abort(403)
+
+
+def _back(report, sid=None):
+    if sid:
+        return redirect(url_for("tools.rb_section", report_id=report["_id"], sid=sid))
+    if report.get("layout"):
+        return redirect(url_for("tools.rb_layout"))
+    return redirect(url_for("tools.rb_report", report_id=report["_id"]))
 
 
 # ------------------------------------------------------------------ list and new
@@ -65,7 +90,8 @@ def rb_list():
     db = get_db()
     f = {"q": request.args.get("q", ""), "kind": request.args.get("kind", ""), "state": request.args.get("state", "")}
     rows = rb.list_reports(db, f["q"], f["kind"], f["state"])
-    return render_template("tools/rb_list.html", **_ctx(rows=rows, f=f, kinds=rb.KINDS, page_title="Report builder"))
+    return render_template("tools/rb_list.html", **_ctx(rows=rows, f=f, kinds=rb.KINDS, progress=rb.progress,
+                                                        can_delete=rb.can_delete, page_title="Report builder"))
 
 
 @bp.route("/reports/new", methods=["GET", "POST"])
@@ -79,17 +105,13 @@ def rb_new():
         try:
             p = rb.period(kind, form.get("month", "") if kind == "monthly" else form.get("week", ""),
                           form.get("from", ""), form.get("to", ""))
-            start = form.get("start", "template")
-            sections = None
-            if start.startswith("copy:"):
-                src = rb.get(db, start[5:])
-                if not src:
-                    raise rb.BuilderError("That report no longer exists.")
-                sections = [rb.new_section(db, s["type"], s["title"]["value"], dict(s["config"])) for s in src["sections"]]
-            elif start == "blank":
-                sections = []
-            doc = rb.create(db, kind, p, current_user.username, sections=sections, title=form.get("title", ""))
-            flash("%s is ready. Every section is filled from data; change anything you like." % doc["ref"], "success")
+            doc = rb.create(db, kind, p, current_user.username)
+            if doc.get("existing"):
+                flash("There is already a report for %s (%s). Opened it: work on its sections."
+                      % (p["label"], doc["ref"]), "info")
+            else:
+                flash("%s is ready with every section filled from data. Open a section to work on it."
+                      % doc["ref"], "success")
             return redirect(url_for("tools.rb_report", report_id=doc["_id"]))
         except rb.BuilderError as exc:
             error = str(exc)
@@ -98,27 +120,39 @@ def rb_new():
         p = rb.period(kind)
     except rb.BuilderError:
         pass
-    recent = rb.list_reports(db, limit=20)
-    has_tpl = bool((db.settings.find_one({"_id": "report_builder_template"}) or {}).get("sections"))
+    recent = rb.list_reports(db, limit=12)
     return render_template("tools/rb_new.html", **_ctx(kinds=rb.KINDS, kind=kind, p=p, error=error, recent=recent,
-                                                       form=form, has_tpl=has_tpl, page_title="New report"))
+                                                       form=form, progress=rb.progress, page_title="New report"))
 
 
 # ------------------------------------------------------------------ one report
 @bp.route("/reports/<report_id>")
 @builder_required
 def rb_report(report_id):
-    db = get_db()
     report = _report(report_id)
+    if report.get("layout"):
+        return redirect(url_for("tools.rb_layout"))
     return render_template("tools/rb_report.html", **_ctx(
         report=report, p=rb.stored_period(report), edited=rb.edited_count, types=rb.TYPES,
-        parents=_parents(), versions=rb.versions(db, report["_id"]), tips=rb.gaps(report),
+        prog=rb.progress(report), changed=rb.changed_since_generated, can_delete=rb.can_delete(report, current_user),
         page_title=report["title"]))
 
 
-def _save(report, what):
+@bp.route("/reports/layout")
+@builder_required
+def rb_layout():
+    if not is_super_admin(current_user):
+        abort(403)
+    report = rb.get_layout(get_db())
+    return render_template("tools/rb_report.html", **_ctx(
+        report=report, p=rb.stored_period(report), edited=rb.edited_count, types=rb.TYPES, parents=_parents(),
+        prog=rb.progress(report), changed=rb.changed_since_generated, can_delete=False, layout=True,
+        page_title="Report layout"))
+
+
+def _structure(report, what):
     try:
-        rb.store(get_db(), report, current_user.username, what, expect_version=int(request.form.get("version", -1)))
+        rb.store_structure(get_db(), report, current_user.username, expect_version=int(request.form.get("version", -1)))
         return True
     except (rb.BuilderError, ValueError) as exc:
         flash(str(exc), "error")
@@ -129,11 +163,12 @@ def _save(report, what):
 @builder_required
 def rb_title(report_id):
     report = _report(report_id)
+    if report.get("layout"):
+        abort(403)
     title = (request.form.get("title") or "").strip()
     if title:
-        report["title"] = title[:160]
-        if _save(report, "Renamed the report"):
-            flash("Saved.", "success")
+        rb.set_title(get_db(), report, title, current_user.username)
+        flash("Saved.", "success")
     return redirect(url_for("tools.rb_report", report_id=report_id))
 
 
@@ -142,6 +177,7 @@ def rb_title(report_id):
 def rb_add_section(report_id):
     db = get_db()
     report = _report(report_id)
+    _layout_admin(report)
     type_ = request.form.get("type", "summary")
     parent_id = request.form.get("parent_id") or None
     title = (request.form.get("title") or "").strip()
@@ -156,33 +192,36 @@ def rb_add_section(report_id):
         s = rb.new_section(db, type_, title, rb.default_config(db, type_, parent_id))
         s["content"] = rb.fill(db, s, rb.stored_period(report))
         report["sections"].append(s)
-        if _save(report, "Added section “%s”" % title):
-            flash("Section added and filled from data. Use Settings to narrow it (for example by entity).", "success")
+        if _structure(report, "Added section"):
+            flash("Section added to the layout. New reports get it; use Settings to narrow it (for example by entity).",
+                  "success")
             return redirect(url_for("tools.rb_section", report_id=report_id, sid=s["id"]))
     except rb.BuilderError as exc:
         flash(str(exc), "error")
-    return redirect(url_for("tools.rb_report", report_id=report_id))
+    return redirect(url_for("tools.rb_layout"))
 
 
 @bp.route("/reports/<report_id>/sections/<sid>/move", methods=["POST"])
 @builder_required
 def rb_move(report_id, sid):
     report = _report(report_id)
+    _layout_admin(report)
     _section(report, sid)
     rb.move_section(report, sid, -1 if request.form.get("dir") == "up" else 1)
-    _save(report, "Reordered sections")
-    return redirect(url_for("tools.rb_report", report_id=report_id))
+    _structure(report, "Reordered sections")
+    return redirect(url_for("tools.rb_layout"))
 
 
 @bp.route("/reports/<report_id>/sections/<sid>/delete", methods=["POST"])
 @builder_required
 def rb_delete_section(report_id, sid):
     report = _report(report_id)
+    _layout_admin(report)
     s = _section(report, sid)
     report["sections"] = [x for x in report["sections"] if x["id"] != sid]
-    if _save(report, "Removed section “%s”" % s["title"]["value"]):
-        flash("Section removed. Restore an earlier version to bring it back.", "success")
-    return redirect(url_for("tools.rb_report", report_id=report_id))
+    if _structure(report, "Removed section"):
+        flash("“%s” removed from the layout. Reports already started keep it." % s["title"]["value"], "success")
+    return redirect(url_for("tools.rb_layout"))
 
 
 @bp.route("/reports/<report_id>/refresh", methods=["POST"])
@@ -191,73 +230,52 @@ def rb_refresh(report_id):
     db = get_db()
     report = _report(report_id)
     sid = request.form.get("sid") or None
-    rb.refresh(db, report, current_user.username, only=sid)
-    if _save(report, "Refreshed from data" + (" (one section)" if sid else "")):
-        flash("Numbers refreshed from data. Values people changed were kept.", "success")
     if sid:
+        s = _section(report, sid)
+        try:
+            if request.form.get("rev"):
+                rb.apply_form(s, request.form)
+            rb.refresh_section(db, report, s, current_user.username, _rev())
+            flash("Section refreshed from data. Values people changed were kept.", "success")
+        except rb.BuilderError as exc:
+            flash(str(exc), "error")
         return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid))
-    return redirect(url_for("tools.rb_report", report_id=report_id))
-
-
-@bp.route("/reports/<report_id>/template", methods=["POST"])
-@builder_required
-def rb_template(report_id):
-    n = rb.save_template(get_db(), _report(report_id), current_user.username)
-    flash("Saved these %d sections as the template for new reports." % n, "success")
-    return redirect(url_for("tools.rb_report", report_id=report_id))
-
-
-@bp.route("/reports/<report_id>/duplicate", methods=["POST"])
-@builder_required
-def rb_duplicate(report_id):
-    doc = rb.duplicate(get_db(), _report(report_id), current_user.username)
-    flash("Copied to %s." % doc["ref"], "success")
-    return redirect(url_for("tools.rb_report", report_id=doc["_id"]))
+    n = rb.refresh(db, report, current_user.username)
+    flash("%d sections refreshed from data. Values people changed were kept." % n, "success")
+    return _back(report)
 
 
 @bp.route("/reports/<report_id>/delete", methods=["POST"])
 @builder_required
 def rb_delete(report_id):
     report = _report(report_id)
-    if report["created_by"] != current_user.username and not is_super_admin(current_user):
+    if not rb.can_delete(report, current_user):
         abort(403)
     rb.delete(get_db(), report)
-    flash("%s deleted." % report["ref"], "success")
+    flash("%s (%s) deleted." % (report["ref"], report["period"]["label"]), "success")
     return redirect(url_for("tools.rb_list"))
 
 
-@bp.route("/reports/<report_id>/versions/<int:version>/restore", methods=["POST"])
-@builder_required
-def rb_restore(report_id, version):
-    report = _report(report_id)
-    try:
-        rb.restore(get_db(), report, version, current_user.username)
-        flash("Version %d restored as version %d." % (version, report["version"]), "success")
-    except rb.BuilderError as exc:
-        flash(str(exc), "error")
-    return redirect(url_for("tools.rb_report", report_id=report_id))
-
-
-@bp.route("/reports/<report_id>/versions/<int:version>")
-@builder_required
-def rb_version(report_id, version):
-    db = get_db()
-    report = _report(report_id)
-    v = db.rb_versions.find_one({"report_id": report["_id"], "version": version}) or abort(404)
-    snap = dict(report, sections=v["sections"], title=v.get("title", report["title"]))
-    return render_template("tools/rb_final.html", **rb.render_context(snap, _app_name()), draft=True)
-
-
 # ------------------------------------------------------------------ one section
+def _rev():
+    try:
+        return int(request.form.get("rev", ""))
+    except ValueError:
+        return None
+
+
 @bp.route("/reports/<report_id>/s/<sid>", methods=["GET", "POST"])
 @builder_required
 def rb_section(report_id, sid):
     db = get_db()
     report = _report(report_id)
+    if report.get("layout") and not is_super_admin(current_user):
+        abort(403)
     s = _section(report, sid)
     if request.method == "POST":
-        rb.apply_form(s, request.form)
         action = request.form.get("action", "save")
+        rb.apply_form(s, request.form)
+        what = "Edited"
         try:
             if action.startswith("addrow:"):
                 rb.add_row(s, action[7:])
@@ -268,28 +286,68 @@ def rb_section(report_id, sid):
             elif action.startswith("remove:"):
                 _, table, row_id = action.split(":", 2)
                 rb.remove_row(s, table, row_id)
+            elif action == "owner":
+                s["owner"] = request.form.get("owner", "") if request.form.get("owner", "") in \
+                    {u["username"] for u in _builders()} else ""
+                what = "Owner: %s" % (_name(s["owner"]) or "nobody")
         except rb.BuilderError as exc:
             flash(str(exc), "error")
-        if _save(report, "Edited “%s”" % s["title"]["value"]):
-            if action == "save":
-                flash("Saved as version %d." % report["version"], "success")
-            elif action == "next":
-                ids = [x["id"] for x in report["sections"]]
-                i = ids.index(sid)
-                if i + 1 < len(ids):
-                    return redirect(url_for("tools.rb_section", report_id=report_id, sid=ids[i + 1]))
-                return redirect(url_for("tools.rb_report", report_id=report_id) + "#generate")
+        try:
+            if action == "generate" and not report.get("layout"):
+                rb.generate_section(db, report, s, current_user.username, _rev())
+                flash("“%s” generated (version %d). The report now shows this version." %
+                      (s["title"]["value"], s["final"]["n"]), "success")
+            else:
+                rb.store_section(db, report, s, current_user.username, what, _rev(), touch=action != "owner")
+                rb.sync_layout_grid(db, report, s)
+                if action == "save":
+                    flash("Saved.", "success")
+                elif action == "next":
+                    ids = [x["id"] for x in report["sections"]]
+                    i = ids.index(sid)
+                    if i + 1 < len(ids):
+                        return redirect(url_for("tools.rb_section", report_id=report_id, sid=ids[i + 1]))
+                    return _back(report)
+        except rb.BuilderError as exc:
+            flash(str(exc), "error")
         return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid) + (request.form.get("anchor") or ""))
     ts = rb.TicketSet(db, s["config"]) if s["type"] not in rb.NO_TICKETS else None
     ids = [x["id"] for x in report["sections"]]
     return render_template("tools/rb_section.html", **_ctx(
-        report=report, s=s, ts=ts, p=rb.stored_period(report), edited=rb.edited_count,
+        report=report, s=s, ts=ts, p=rb.stored_period(report), edited=rb.edited_count, layout=report.get("layout"),
         prev_id=ids[ids.index(sid) - 1] if ids.index(sid) > 0 else None,
         next_id=ids[ids.index(sid) + 1] if ids.index(sid) + 1 < len(ids) else None,
         svg=rb.chart_svg, legend=rb.legend, chart_types=rb.CHART_TYPES, md=rb.md_html, totals_row=rb.totals_row,
         table_kind=rb.table_kind, table_notes=rb.table_notes, state_colour=rb.state_colour,
         sources=[ts_.parent["name"] for ts_, _ in rb.tally_sources(db, s["config"])] if s["type"] == "tally" else [],
+        builders=_builders(), changed=rb.changed_since_generated(s), tips=rb.gaps(dict(report, sections=[s])),
+        history=rb.section_versions(db, report["_id"], sid)[:30],
         page_title=s["title"]["value"]))
+
+
+@bp.route("/reports/<report_id>/s/<sid>/versions/<int:rev>")
+@builder_required
+def rb_section_version(report_id, sid, rev):
+    db = get_db()
+    report = _report(report_id)
+    _section(report, sid)
+    v = rb.section_version(db, report["_id"], sid, rev) or abort(404)
+    snap = dict(report, sections=[dict(v["section"], hidden=False)])
+    return render_template("tools/rb_final.html", **rb.render_context(snap, _app_name()),
+                           draft=True, draft_note="Version %d of this section" % rev)
+
+
+@bp.route("/reports/<report_id>/s/<sid>/versions/<int:rev>/restore", methods=["POST"])
+@builder_required
+def rb_section_restore(report_id, sid, rev):
+    report = _report(report_id)
+    s = _section(report, sid)
+    try:
+        rb.restore_section(get_db(), report, s, rev, current_user.username)
+        flash("Version %d restored as version %d." % (rev, s["rev"]), "success")
+    except rb.BuilderError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid))
 
 
 @bp.route("/reports/<report_id>/s/<sid>/settings", methods=["GET", "POST"])
@@ -297,14 +355,14 @@ def rb_section(report_id, sid):
 def rb_settings(report_id, sid):
     db = get_db()
     report = _report(report_id)
+    _layout_admin(report)
     s = _section(report, sid)
     if request.method == "POST":
         try:
             rb.apply_settings(db, s, request.form)
-            rb.refresh(db, report, current_user.username, only=sid)
-            if _save(report, "Changed settings of “%s”" % s["title"]["value"]):
-                flash("Settings saved and the section refilled from data. Your edits were kept.", "success")
-                return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid))
+            rb.refresh_section(db, report, s, current_user.username)
+            flash("Settings saved and the section refilled from data. New reports use these settings.", "success")
+            return redirect(url_for("tools.rb_section", report_id=report_id, sid=sid))
         except rb.BuilderError as exc:
             flash(str(exc), "error")
     cfg = s["config"]
@@ -350,65 +408,42 @@ def rb_md_preview():
     return jsonify({"html": rb.md_html(request.form.get("text", ""))})
 
 
-# ------------------------------------------------------------------ preview, generate, finals
-@bp.route("/reports/<report_id>/preview")
-@builder_required
-def rb_preview(report_id):
-    report = _report(report_id)
-    return render_template("tools/rb_final.html", **rb.render_context(report, _app_name()), draft=True)
-
-
-@bp.route("/reports/<report_id>/generate", methods=["POST"])
-@builder_required
-def rb_generate(report_id):
-    db = get_db()
-    report = _report(report_id)
-    if request.form.get("confirm") != "1":
-        flash("Tick the box to confirm you have reviewed the report.", "error")
-        return redirect(url_for("tools.rb_report", report_id=report_id) + "#generate")
-    final = rb.generate(db, report, current_user.username, _app_name())
-    flash("Final report %s · final %d generated." % (report["ref"], final["final"]), "success")
-    return redirect(url_for("tools.rb_report", report_id=report_id) + "#generate")
-
-
-def _final(report_id, n):
-    db = get_db()
-    report = _report(report_id)
-    return report, db.rb_finals.find_one({"report_id": report["_id"], "final": n}) or abort(404)
-
-
-def _final_allowed():
+# ------------------------------------------------------------------ the whole report: view and download
+def _view_allowed():
     if not (can_build(current_user) or features.allowed(current_user, get_db(), "reports")):
         abort(403)
 
 
-@bp.route("/reports/<report_id>/final/<int:n>")
+@bp.route("/reports/<report_id>/view")
 @login_required
-def rb_final(report_id, n):
-    _final_allowed()
-    _, final = _final(report_id, n)
-    return final["html"]
+def rb_view(report_id):
+    _view_allowed()
+    report = _report(report_id)
+    prog = rb.progress(report)
+    note = "" if prog["generated"] == prog["total"] else \
+        "%d of %d sections generated; the others show their current draft" % (prog["generated"], prog["total"])
+    return render_template("tools/rb_final.html", **rb.render_context(rb.compiled(report), _app_name()),
+                           draft=bool(note), draft_note=note)
 
 
-@bp.route("/reports/<report_id>/final/<int:n>/download")
+@bp.route("/reports/<report_id>/pdf")
 @login_required
-def rb_final_download(report_id, n):
-    _final_allowed()
-    report, final = _final(report_id, n)
-    name = "%s-final-%d.html" % (report["ref"], n)
-    return Response(final["html"], mimetype="text/html",
-                    headers={"Content-Disposition": 'attachment; filename="%s"' % name})
-
-
-@bp.route("/reports/<report_id>/final/<int:n>/pdf")
-@login_required
-def rb_final_pdf(report_id, n):
+def rb_pdf(report_id):
     from ..rb_pdf import build_pdf
 
-    _final_allowed()
-    report, final = _final(report_id, n)
-    snap = dict(report, sections=final["sections"], title=final["title"], period=final["period"])
-    data = build_pdf(snap, _app_name())
-    name = "%s-final-%d.pdf" % (report["ref"], n)
+    _view_allowed()
+    report = _report(report_id)
+    data = build_pdf(rb.compiled(report), _app_name())
     return Response(data, mimetype="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="%s"' % name})
+                    headers={"Content-Disposition": 'attachment; filename="%s-%s.pdf"'
+                             % (report["ref"], re.sub(r"[^A-Za-z0-9]+", "-", report["period"]["label"]).strip("-"))})
+
+
+@bp.route("/reports/<report_id>/download")
+@login_required
+def rb_download(report_id):
+    _view_allowed()
+    report = _report(report_id)
+    page = render_template("tools/rb_final.html", **rb.render_context(rb.compiled(report), _app_name()))
+    return Response(page, mimetype="text/html",
+                    headers={"Content-Disposition": 'attachment; filename="%s.html"' % report["ref"]})

@@ -1,7 +1,7 @@
 {% extends "tools/_rb_base.html" %}
 {% set rb_step = "choose" %}
 {% block page_name %}Report builder / New report{% endblock %}
-{% block subtitle %}<p class="subtitle">Pick the type and period. Every section is filled from data as soon as you build it.</p>{% endblock %}
+{% block subtitle %}<p class="subtitle">Pick the type and period. The report opens with every section of the layout filled from data.</p>{% endblock %}
 {% block content %}
 <form class="card rb-new-form" method="post" action="{{ url_for('tools.rb_new') }}" data-rb-new>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -19,14 +19,9 @@
     <div class="field" data-rb-for="custom" hidden><label for="rb-from">From</label><input class="input" id="rb-from" type="date" name="from" value="{{ form.get('from', '') }}"></div>
     <div class="field" data-rb-for="custom" hidden><label for="rb-to">To (inclusive)</label><input class="input" id="rb-to" type="date" name="to" value="{{ form.get('to', '') }}"></div>
   </div>
-  <div class="field"><label for="rb-title">Report name <span class="caption">(optional)</span></label><input class="input" id="rb-title" name="title" maxlength="160" value="{{ form.get('title', '') }}" placeholder="Monthly report · {{ p.label if p else 'Nov 2026' }}"></div>
-  <h2>Start from</h2>
-  <div class="rb-starts">
-    <label class="check"><input type="radio" name="start" value="template" checked><span>{{ "The saved template" if has_tpl else "One ticket summary per ticket type" }}{% if not has_tpl %} <span class="caption">(save your own layout as the template from any report)</span>{% endif %}</span></label>
-    {% for r in recent[:8] %}<label class="check"><input type="radio" name="start" value="copy:{{ r._id }}"><span>Same sections as <b>{{ r.title }}</b> <span class="caption">{{ r.ref }}</span></span></label>{% endfor %}
-    <label class="check"><input type="radio" name="start" value="blank"><span>No sections (add them yourself)</span></label>
-  </div>
-  <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_list') }}">Cancel</a><button class="btn btn-primary" type="submit">Build report →</button></div>
+  <p class="caption muted">There is one report per period. If the period already has a report, you go straight to it.</p>
+  {% if recent %}<p class="caption">Recent: {% for r in recent[:6] %}{% set pg = progress(r) %}<a href="{{ url_for('tools.rb_report', report_id=r._id) }}">{{ r.period.label }}</a> ({{ pg.generated }}/{{ pg.total }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_list') }}">Cancel</a><button class="btn btn-primary" type="submit">Open report →</button></div>
 </form>
 <script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
 {% endblock %}

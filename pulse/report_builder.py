@@ -1118,128 +1118,344 @@ def new_section(db, type_: str, title: str, cfg: Dict) -> Dict:
         raise BuilderError("Pick a section type.")
     return {"id": new_id(), "type": type_, "title": {"value": title, "data": title}, "config": cfg,
             "notes": "", "notes_title": "Highlights" if type_ == "chart" else "Notes",
-            "hidden": False, "rev": 0, "content": {"kpis": [], "tables": {}, "chart": None}}
+            "hidden": False, "rev": 0, "content": {"kpis": [], "tables": {}, "chart": None},
+            "state": "todo", "owner": "", "edited_by": "", "edited_at": None, "final": None}
 
 
-def template_sections(db) -> List[Dict]:
-    """Sections a new report starts with: the saved template, else one ticket summary per ticket type."""
+# ------------------------------------------------------------------ the fixed layout (skeleton)
+STATES = [("todo", "Not started"), ("working", "In progress"), ("generated", "Generated")]
+
+
+def _parent_like(parents: List[dict], acronym: str, rx: str) -> Optional[dict]:
+    for p in parents:
+        if (p.get("acronym") or "").upper() == acronym:
+            return p
+    return next((p for p in parents if re.search(rx, p.get("name", ""), re.I)), None)
+
+
+def _opt_values(field: Optional[dict], rx: str) -> List[str]:
+    return [o["value"] for o in (field or {}).get("options", []) if re.search(rx, o["label"], re.I)]
+
+
+def _with_filters(db, cfg: Dict, wanted: List[Tuple[str, str, str]]) -> Dict:
+    """wanted = [(field label regex, op, option label regex)]; filters whose field or values
+    are not found are left out (a Super Admin sets them on the layout)."""
+    ts = TicketSet(db, cfg)
+    out = []
+    for frx, op, vrx in wanted:
+        f = next((x for x in option_fields(ts.screen) if re.search(frx, x["label"], re.I)), None)
+        vals = _opt_values(f, vrx)
+        if f and vals:
+            out.append({"key": f["key"], "op": op, "values": vals})
+    cfg["filters"] = out
+    return cfg
+
+
+ENTITY = r"entity"
+SEVERITY = r"priority|severity"
+DV = r"^\s*(dv|digital\s*vault)\b"
+
+
+def default_layout(db) -> List[Dict]:
+    """The report's sections as in the monthly deck: customer tickets, problems by entity, DDA
+    dashboard, incidents and availability, tally, HSM and releases."""
     from .menus import MenuRepository
 
-    tpl = db.settings.find_one({"_id": "report_builder_template"})
-    if tpl and tpl.get("sections"):
-        return [new_section(db, s["type"], s["title"], dict(s["config"])) for s in tpl["sections"]]
-    out = []
-    for p in MenuRepository(db).parents():
-        if p.get("active", True) and screens_of(db, p["_id"]):
-            out.append(new_section(db, "summary", p["name"], default_config(db, "summary", p["_id"])))
+    parents = [p for p in MenuRepository(db).parents() if p.get("active", True)]
+    cus = _parent_like(parents, "CUS", r"customer")
+    prb = _parent_like(parents, "PRB", r"problem")
+    inc = _parent_like(parents, "INC", r"incident")
+    com = _parent_like(parents, "COM", r"hsm|comp")
+    rel = _parent_like(parents, "RM", r"release")
+
+    def sec(type_, title, parent, filters=(), **extra):
+        cfg = default_config(db, type_, parent["_id"] if parent else None)
+        if parent and filters:
+            _with_filters(db, cfg, list(filters))
+        cfg.update(extra)
+        return new_section(db, type_, title, cfg)
+
+    out = [
+        sec("summary", "Customer tickets", cus, kpis=["open", "new", "closed"], show_notes=False),
+        sec("tickets", "Problem tickets – Issuers", prb, [(ENTITY, "is", r"issuer")]),
+        sec("tickets", "Problem tickets – Service Providers", prb, [(ENTITY, "is", r"service\s*provider|^sp\b")],
+            kpis=["open", "new", "resolved", "closed"]),
+        sec("chart", "Operations dashboard – DDA", inc, [(ENTITY, "is", r"\bdda\b")]),
+        sec("tickets", "Active problems – DDA", prb, [(ENTITY, "is", r"\bdda\b")], kpis=["open", "new"]),
+        sec("incidents", "DTP system incidents (P1/P2) – DV", inc, [(ENTITY, "is", DV)]),
+        sec("incidents", "DTP partner system major incidents (P1)", inc,
+            [(SEVERITY, "is", r"^\s*p1\b"), (ENTITY, "not", DV)]),
+        sec("incidents", "DTP partner system major incidents (P2)", inc,
+            [(SEVERITY, "is", r"^\s*p2\b"), (ENTITY, "not", DV)]),
+        sec("tally", "Tickets tally", inc),
+        sec("grid", "Operations dashboard – HSM", None),
+        sec("tickets", "HSM activities and issues", com, kpis=["open", "new", "closed"]),
+        sec("tickets", "Monthly release summary", rel, kpis=[]),
+    ]
+    if rel:
+        ts = TicketSet(db, out[-1]["config"])
+        f = next((x for x in option_fields(ts.screen) if re.search(r"type", x["label"], re.I)), None)
+        if f:
+            out[-1]["config"].update(count_key=f["key"], count_basis="active")
+    if inc:   # tally: incidents and customer tickets by priority
+        out[8]["config"]["sources"] = [x for x in _default_sources(db, inc["_id"])
+                                       if x["parent_id"] in (str(inc["_id"]), str(cus["_id"]) if cus else "")] \
+            or out[8]["config"]["sources"]
+    for s_ in out:
+        s_["config"]["show_notes"] = s_["type"] in ("chart", "text") or s_["config"].get("show_notes", False)
     return out
 
 
-def save_template(db, report: dict, by: str) -> int:
-    secs = [{"type": s["type"], "title": s["title"]["value"], "config": s["config"]} for s in report["sections"]]
-    db.settings.update_one({"_id": "report_builder_template"},
-                           {"$set": {"sections": secs, "by": by, "at": utcnow()}}, upsert=True)
-    return len(secs)
+def get_layout(db) -> dict:
+    """The layout document: the fixed sections every new report starts with. Super Admins edit
+    it like a report (sections, order, settings); it is filled with last month's data as a preview."""
+    doc = db.rb_reports.find_one({"layout": True})
+    if doc:
+        return doc
+    tpl = db.settings.find_one({"_id": "report_builder_template"})
+    if tpl and tpl.get("sections"):
+        secs = [new_section(db, x["type"], x["title"], dict(x["config"])) for x in tpl["sections"]]
+    else:
+        secs = default_layout(db)
+    p = period("monthly")
+    for x in secs:
+        x["content"] = fill(db, x, p)
+    now = utcnow()
+    doc = {"layout": True, "ref": "LAYOUT", "title": "Report layout", "kind": "monthly", "period": _period_doc(p),
+           "sections": secs, "state": "layout", "version": 1, "created_by": "system", "created_at": now,
+           "updated_by": "system", "updated_at": now, "editors": []}
+    doc["_id"] = db.rb_reports.insert_one(doc).inserted_id
+    return doc
+
+
+def layout_sections(db) -> List[Dict]:
+    """Fresh copies of the layout's sections for a new report (settings and grid rows, no edits)."""
+    out = []
+    for x in get_layout(db)["sections"]:
+        s = new_section(db, x["type"], x["title"]["value"], dict(x["config"]))
+        s["layout_id"] = x["id"]
+        out.append(s)
+    return out
+
+
+def sync_layout_grid(db, report: dict, s: Dict) -> None:
+    """Rows typed into a report's status grid (servers) go to the layout too, so the next
+    report starts with them."""
+    if report.get("layout") or s.get("type") != "grid" or not s.get("layout_id"):
+        return
+    db.rb_reports.update_one({"layout": True, "sections.id": s["layout_id"]},
+                             {"$set": {"sections.$.config.grid_rows": s["config"].get("grid_rows", []),
+                                       "sections.$.config.grid_title": s["config"].get("grid_title", "")}})
+
+
+# ------------------------------------------------------------------ reports
+def range_key(p: Dict) -> str:
+    return "%s|%s" % (p["start"].isoformat(), p["end"].isoformat())
+
+
+def for_period(db, p: Dict) -> Optional[dict]:
+    return db.rb_reports.find_one({"range_key": range_key(p)})
 
 
 def create(db, kind: str, p: Dict, by: str, sections: Optional[List[Dict]] = None, title: str = "") -> dict:
-    secs = sections if sections is not None else template_sections(db)
+    """One report per time range: if it exists, that one is returned (with "existing": True)."""
+    from pymongo.errors import DuplicateKeyError
+
+    old = for_period(db, p)
+    if old:
+        old["existing"] = True
+        return old
+    secs = sections if sections is not None else layout_sections(db)
     for s in secs:
         s["content"] = fill(db, s, p)
     name = title.strip() or "%s report · %s" % (dict(KINDS)[kind].replace(" range", ""), p["label"])
     now = utcnow()
     doc = {"ref": _next_ref(db), "title": name[:160], "kind": kind, "period": _period_doc(p), "sections": secs,
-           "state": "draft", "version": 1, "created_by": by, "created_at": now, "updated_by": by,
-           "updated_at": now, "editors": [by], "finals": [], "data_at": now}
-    doc["_id"] = db.rb_reports.insert_one(doc).inserted_id
-    _snapshot(db, doc, by, "Report built from data")
+           "range_key": range_key(p), "state": "draft", "version": 1, "created_by": by, "created_at": now,
+           "updated_by": by, "updated_at": now, "editors": [by], "finals": [], "data_at": now}
+    try:
+        doc["_id"] = db.rb_reports.insert_one(doc).inserted_id
+    except DuplicateKeyError:
+        old = for_period(db, p)
+        old["existing"] = True
+        return old
+    for s in secs:
+        _snapshot(db, doc, s, by, "Built from data")
     return doc
 
 
 def get(db, report_id) -> Optional[dict]:
     from .util import oid
 
-    rid = oid(report_id) if isinstance(report_id, str) else report_id
-    return db.rb_reports.find_one({"_id": rid}) if rid else None
+    return db.rb_reports.find_one({"_id": oid(report_id) if isinstance(report_id, str) else report_id})
 
 
 def section(report: dict, sid: str) -> Optional[dict]:
     return next((s for s in report["sections"] if s["id"] == sid), None)
 
 
-def _snapshot(db, report: dict, by: str, what: str) -> None:
-    db.rb_versions.insert_one({"report_id": report["_id"], "version": report["version"], "at": utcnow(),
-                               "by": by, "what": what[:200], "sections": report["sections"],
-                               "title": report["title"]})
-    old = list(db.rb_versions.find({"report_id": report["_id"]}, {"_id": 1}).sort("version", -1).skip(KEEP_VERSIONS))
+def _snapshot(db, report: dict, s: Dict, by: str, what: str) -> None:
+    keep = {k: v for k, v in s.items() if k != "final"}
+    db.rb_versions.insert_one({"report_id": report["_id"], "sid": s["id"], "rev": s.get("rev", 0), "at": utcnow(),
+                               "by": by, "what": what[:200], "section": keep})
+    old = list(db.rb_versions.find({"report_id": report["_id"], "sid": s["id"]}, {"_id": 1})
+               .sort("rev", -1).skip(KEEP_VERSIONS))
     if old:
         db.rb_versions.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
 
 
-def store(db, report: dict, by: str, what: str, expect_version: Optional[int] = None) -> dict:
-    """Save the report's sections as the next version. With expect_version, refuse when someone
-    else saved in between."""
+def store_section(db, report: dict, s: Dict, by: str, what: str, expect_rev: Optional[int] = None,
+                  touch: bool = True) -> Dict:
+    """Save one section as its next revision. Other sections are not touched, so people can work
+    on different sections at the same time. With expect_rev, refuse when someone else saved this
+    section in between."""
+    cur = expect_rev if expect_rev is not None else s.get("rev", 0)
+    s["rev"] = cur + 1
+    if touch:
+        s["edited_by"], s["edited_at"] = by, utcnow()
+        if not s.get("owner") and not report.get("layout"):
+            s["owner"] = by
+        if s.get("state", "todo") != "working" and not report.get("layout"):
+            s["state"] = "working"
+    res = db.rb_reports.update_one(
+        {"_id": report["_id"], "sections": {"$elemMatch": {"id": s["id"], "rev": cur}}},
+        {"$set": {"sections.$": s, "updated_by": by, "updated_at": utcnow(), "state": _report_state_after(report, s)},
+         "$addToSet": {"editors": by}})
+    if not res.matched_count:
+        s["rev"] = cur
+        raise BuilderError("Someone else saved this section while you were editing. Your changes were not "
+                           "saved: open it again to see the latest version.")
+    _snapshot(db, report, s, by, what)
+    return s
+
+
+def _report_state_after(report: dict, changed: Dict) -> str:
+    if report.get("layout"):
+        return "layout"
+    secs = [changed if x["id"] == changed["id"] else x for x in report["sections"]]
+    return "complete" if all(x.get("state") == "generated" for x in secs if not x.get("hidden")) else "draft"
+
+
+def store_structure(db, report: dict, by: str, expect_version: Optional[int] = None) -> dict:
+    """Save the list of sections and the title (the layout's structure, a report's title)."""
     q = {"_id": report["_id"]}
     if expect_version is not None:
         q["version"] = expect_version
     nxt = (expect_version if expect_version is not None else report["version"]) + 1
     res = db.rb_reports.update_one(q, {"$set": {"sections": report["sections"], "title": report["title"],
-                                                "version": nxt, "updated_by": by, "updated_at": utcnow(),
-                                                **({"data_at": report["data_at"]} if report.get("data_at") else {})},
-                                       "$addToSet": {"editors": by}})
+                                                "version": nxt, "updated_by": by, "updated_at": utcnow()}})
     if not res.matched_count:
-        raise BuilderError("Someone else saved this report while you were editing. Your changes were not "
-                           "saved: open it again to see the latest version.")
+        raise BuilderError("Someone else changed this page while you were editing. Open it again.")
     report["version"] = nxt
-    _snapshot(db, report, by, what)
     return report
 
 
-def refresh(db, report: dict, by: str, only: Optional[str] = None) -> dict:
-    p = stored_period(report)
+def set_title(db, report: dict, title: str, by: str) -> None:
+    report["title"] = title.strip()[:160] or report["title"]
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$set": {"title": report["title"], "updated_by": by,
+                                                               "updated_at": utcnow()}})
+
+
+def refresh_section(db, report: dict, s: Dict, by: str, expect_rev: Optional[int] = None) -> Dict:
+    s["content"] = merge(s.get("content") or {}, fill(db, s, stored_period(report)))
+    return store_section(db, report, s, by, "Refreshed from data", expect_rev, touch=False)
+
+
+def refresh(db, report: dict, by: str) -> int:
+    """Refresh every section from data (edits kept). Returns how many sections were refreshed."""
+    n = 0
     for s in report["sections"]:
-        if only and s["id"] != only:
-            continue
-        s["content"] = merge(s.get("content") or {}, fill(db, s, p))
-    report["data_at"] = utcnow()
-    return report
+        try:
+            refresh_section(db, report, s, by)
+            n += 1
+        except BuilderError:
+            pass
+    db.rb_reports.update_one({"_id": report["_id"]}, {"$set": {"data_at": utcnow()}})
+    return n
 
 
-def versions(db, report_id) -> List[dict]:
-    return list(db.rb_versions.find({"report_id": report_id}, {"sections": 0}).sort("version", -1).limit(KEEP_VERSIONS))
+def generate_section(db, report: dict, s: Dict, by: str, expect_rev: Optional[int] = None) -> Dict:
+    """The section's own "generate": its current draft becomes the version the report shows."""
+    n = ((s.get("final") or {}).get("n") or 0) + 1
+    s["final"] = {"n": n, "at": utcnow(), "by": by, "rev": (expect_rev if expect_rev is not None else s.get("rev", 0)) + 1,
+                  "title": s["title"], "content": s.get("content"), "notes": s.get("notes", ""),
+                  "notes_title": s.get("notes_title", ""), "hidden": s.get("hidden", False)}
+    s["state"] = "generated"
+    s["edited_by"], s["edited_at"] = by, utcnow()
+    if not s.get("owner"):
+        s["owner"] = by
+    return store_section(db, report, s, by, "Generated (version %d)" % n, expect_rev, touch=False)
 
 
-def restore(db, report: dict, version: int, by: str) -> dict:
-    v = db.rb_versions.find_one({"report_id": report["_id"], "version": version})
+def set_owner(db, report: dict, s: Dict, owner: str, by: str, expect_rev: Optional[int] = None) -> Dict:
+    s["owner"] = owner
+    return store_section(db, report, s, by, "Owner: %s" % (owner or "nobody"), expect_rev, touch=False)
+
+
+def changed_since_generated(s: Dict) -> bool:
+    f = s.get("final")
+    return bool(f) and f.get("rev") != s.get("rev")
+
+
+def compiled(report: dict) -> dict:
+    """The whole report from its sections: a generated section shows its generated version, the
+    others their current draft."""
+    secs = []
+    for s in report["sections"]:
+        f = s.get("final")
+        if f:
+            secs.append(dict(s, title=f["title"], content=f["content"], notes=f.get("notes", ""),
+                             notes_title=f.get("notes_title", ""), hidden=f.get("hidden", False)))
+        else:
+            secs.append(s)
+    return dict(report, sections=secs)
+
+
+def progress(report: dict) -> Dict:
+    secs = [s for s in report.get("sections", []) if not s.get("hidden")]
+    c = Counter(s.get("state", "todo") for s in secs)
+    return {"total": len(secs), "generated": c.get("generated", 0), "working": c.get("working", 0),
+            "todo": c.get("todo", 0)}
+
+
+def section_versions(db, report_id, sid: str) -> List[dict]:
+    return list(db.rb_versions.find({"report_id": report_id, "sid": sid}, {"section": 0})
+                .sort("rev", -1).limit(KEEP_VERSIONS))
+
+
+def section_version(db, report_id, sid: str, rev: int) -> Optional[dict]:
+    return db.rb_versions.find_one({"report_id": report_id, "sid": sid, "rev": rev})
+
+
+def restore_section(db, report: dict, s: Dict, rev: int, by: str) -> Dict:
+    v = section_version(db, report["_id"], s["id"], rev)
     if not v:
         raise BuilderError("That version is no longer kept.")
-    report["sections"] = v["sections"]
-    report["title"] = v.get("title", report["title"])
-    return store(db, report, by, "Restored version %d" % version, expect_version=report["version"])
+    old = v["section"]
+    for k in ("title", "content", "notes", "notes_title", "hidden"):
+        s[k] = old.get(k, s.get(k))
+    return store_section(db, report, s, by, "Restored version %d" % rev)
 
 
 def list_reports(db, q: str = "", kind: str = "", state: str = "", limit: int = 200) -> List[dict]:
-    query: Dict = {}
+    query: Dict = {"layout": {"$ne": True}}
     if kind in dict(KINDS):
         query["kind"] = kind
-    if state in ("draft", "final"):
-        query["finals.0"] = {"$exists": state == "final"}
+    if state in ("draft", "complete"):
+        query["state"] = state
     if q.strip():
         rx = re.compile(re.escape(q.strip()), re.I)
         query["$or"] = [{"title": rx}, {"ref": rx}, {"period.label": rx}]
-    return list(db.rb_reports.find(query, {"sections": 0}).sort("updated_at", -1).limit(limit))
+    return list(db.rb_reports.find(query).sort("period.start", -1).limit(limit))
 
 
-def duplicate(db, report: dict, by: str) -> dict:
-    """A new draft for the same period with the same sections and every edit kept."""
-    import copy
+def can_delete(report: dict, user) -> bool:
+    """Draft reports: anyone who can build reports. Complete ones: their creator or a Super Admin."""
+    from .rbac import is_super_admin
 
-    secs = copy.deepcopy(report["sections"])
-    for s in secs:
-        s["id"] = new_id()
-    doc = create(db, report["kind"], stored_period(report), by, sections=[], title="Copy of " + report["title"])
-    doc["sections"] = secs
-    return store(db, doc, by, "Copied from %s" % report["ref"])
+    if report.get("layout"):
+        return False
+    return report.get("state") != "complete" or report.get("created_by") == user.username or is_super_admin(user)
 
 
 # ------------------------------------------------------------------ editing one section from a form
@@ -1588,34 +1804,27 @@ def render_context(report: dict, app_name: str = "Pulse") -> Dict:
             "visible": [s for s in report["sections"] if not s.get("hidden")]}
 
 
-def generate(db, report: dict, by: str, app_name: str = "Pulse") -> dict:
-    """Make the clean final report from the current draft (a new final version)."""
+def render_html(report: dict, app_name: str = "Pulse", **extra) -> str:
+    """The clean report page (needs a Flask app context)."""
     from flask import render_template
 
-    page = render_template("tools/rb_final.html", **render_context(report, app_name))
-    n = len(report.get("finals") or []) + 1
-    now = utcnow()
-    final = {"report_id": report["_id"], "final": n, "draft_version": report["version"], "at": now, "by": by,
-             "html": page, "title": report["title"], "ref": report["ref"], "period_label": report["period"]["label"],
-             "kind": report["kind"], "sections": report["sections"], "period": report["period"]}
-    final["_id"] = db.rb_finals.insert_one(final).inserted_id
-    db.rb_reports.update_one({"_id": report["_id"]},
-                             {"$push": {"finals": {"final": n, "at": now, "by": by, "id": final["_id"],
-                                                   "draft_version": report["version"]}},
-                              "$set": {"state": "final", "updated_at": now}})
-    report.setdefault("finals", []).append({"final": n, "at": now, "by": by, "id": final["_id"]})
-    return final
-
-
-def finals(db, limit: int = 100) -> List[dict]:
-    return list(db.rb_finals.find({}, {"html": 0, "sections": 0}).sort("at", -1).limit(limit))
+    return render_template("tools/rb_final.html", **render_context(report, app_name), **extra)
 
 
 def ensure_indexes(db) -> None:
+    # reports made before "one report per time range": give each its range key (first one wins)
+    for r in db.rb_reports.find({"range_key": {"$exists": False}, "layout": {"$ne": True}}, {"period": 1}):
+        try:
+            key = range_key({"start": _aware(r["period"]["start"]), "end": _aware(r["period"]["end"])})
+        except (KeyError, TypeError):
+            continue
+        if not db.rb_reports.find_one({"range_key": key}):
+            db.rb_reports.update_one({"_id": r["_id"]}, {"$set": {"range_key": key}})
     db.rb_reports.create_index("updated_at")
     db.rb_versions.create_index([("report_id", 1), ("version", -1)])
-    db.rb_finals.create_index([("report_id", 1), ("final", 1)])
-    db.rb_finals.create_index("at")
+    db.rb_versions.create_index([("report_id", 1), ("sid", 1), ("rev", -1)])
+    db.rb_reports.create_index("range_key", unique=True, sparse=True)
+    db.rb_reports.create_index([("period.start", -1)])
 
 
 def delete(db, report: dict) -> None:
