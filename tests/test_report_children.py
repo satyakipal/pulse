@@ -3,6 +3,8 @@ from a query, a template reused by the next report, and a complete / in progress
 import re
 from datetime import date
 
+from werkzeug.datastructures import MultiDict
+
 from pulse import report_builder as rb
 from pulse.db import get_db
 
@@ -112,3 +114,28 @@ def test_child_pages(data, client, app):
     # delete a section from the ticket type page
     client.post(child, data={"csrf_token": token, "action": "delete:%s" % sid})
     assert get_doc(app, doc["_id"])["sections"] == []
+
+
+def test_notes_toggle_and_slide_pdf(data, client, app):
+    from pulse.rb_pdf import SLIDE, build_pdf
+
+    with app.test_request_context():
+        db = get_db()
+        pid = str(data["parent"]["_id"])
+        doc = rb.create(db, "monthly", NOV, "editor1")
+        sec = rb.add_section(db, doc, pid, "P1", "editor1")
+        assert sec["content"]["tables"]["tickets"]["keys"][:2] == ["number", "field:title"]
+        rb.rerun_section(db, doc, sec)
+        sec["content"]["tables"]["tickets"]["rows"][0]["note"] = "Secret note"
+        sec["notes"] = "Section notes"
+        rb.apply_form(sec, MultiDict({"include_notes_shown": "1"}))     # box unticked
+        assert sec["include_notes"] is False
+        out = rb.compiled(dict(doc, sections=[sec]))["sections"][0]
+        assert out["notes"] == "" and out["content"]["tables"]["tickets"]["notes"] is False
+        assert sec["content"]["tables"]["tickets"]["rows"][0]["note"] == "Secret note"     # kept, just not shown
+        html = rb.render_html(rb.compiled(dict(doc, sections=[sec])))
+        assert "Secret note" not in html and "Notes</th>" not in html
+        rb.apply_form(sec, MultiDict({"include_notes_shown": "1", "include_notes": "1"}))
+        assert "Secret note" in rb.render_html(rb.compiled(dict(doc, sections=[sec])))
+        assert SLIDE == (190.5, 338.67)
+        assert build_pdf(rb.compiled(dict(doc, sections=[sec])))[:5] == b"%PDF-"

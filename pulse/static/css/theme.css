@@ -1075,3 +1075,18 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .rb-actions-left { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .rb-legacy { margin: 8px 0 0; padding-left: 18px; }
 .rb-find-fixed { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.rb-find-date { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; }
+.rb-find-date .field { margin: 0; flex: 0 1 220px; }
+.rb-find-date .rb-add-go { flex: 0 0 auto; }
+.rb-find-date .rb-add-go .btn { min-width: 110px; }
+.rb-nav-period { display: flex; flex-direction: column; gap: 1px; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2, rgba(83, 58, 253, .06)); }
+.rb-nav-period b { font-size: 14px; }
+.rb-q { display: flex; flex-direction: column; gap: 10px; }
+.rb-q > details > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rb-q > details > summary::-webkit-details-marker { display: none; }
+.rb-q > details > summary::before { content: "▸"; color: var(--primary, #533afd); }
+.rb-q > details[open] > summary::before { content: "▾"; }
+.rb-q > details > summary h2 { margin: 0; font-size: 15px; }
+.rb-q > details[open] > summary { margin-bottom: 10px; }
+.rb-q .rb-filter { border-top: 1px dashed var(--card-border); padding-top: 8px; margin-top: 8px; }
+.rb-q .rb-checks { max-height: 180px; overflow: auto; }

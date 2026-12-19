@@ -1,11 +1,12 @@
 {% extends "tools/_rb_base.html" %}
 {% set rb_step = "build" %}
-{% block page_name %}Report builder / {{ report.ref }} / {{ kid.name }}{% endblock %}
-{% block subtitle %}<p class="subtitle">Add a section, build its query, tick the tickets for its table. Every section of {{ kid.name }} uses the one time range below.</p>{% endblock %}
+{% block page_name %}Report builder / {{ report.period.label }} / {{ kid.name }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Report period {{ p.first.strftime('%d %b %Y') }} – {{ p.last.strftime('%d %b %Y') }}. Add a section, build its query, tick the tickets for its table.</p>{% endblock %}
 {% block content %}
 {% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
 <div class="rb-layout">
   <nav class="card rb-nav" aria-label="Ticket types">
+    <p class="rb-nav-period"><span class="caption muted">Report period</span><b>{{ p.label }}</b><span class="caption">{{ p.first.strftime('%d %b') }} – {{ p.last.strftime('%d %b %Y') }}</span></p>
     <p class="nav-label">Ticket types</p>
     {% for k in kids %}
       <a class="rb-nav-link {% if k._id == kid._id %}active{% endif %}" href="{{ url_for('tools.rb_child', report_id=report._id, pid=k._id) }}" {% if k._id == kid._id %}aria-current="page"{% endif %}>

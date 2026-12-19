@@ -1,6 +1,6 @@
 {% extends "tools/_rb_base.html" %}
 {% set rb_step = "build" %}
-{% block page_name %}Report builder / {{ report.ref }}{% endblock %}
+{% block page_name %}Report builder / {{ report.period.label }}{% endblock %}
 {% block subtitle %}<p class="subtitle">{{ {"monthly": "Monthly", "weekly": "Weekly", "custom": "Custom range"}[report.kind] }} · {{ p.label }} · started by {{ name(report.created_by) }} {{ report.created_at|gst('%d %b %Y') }}</p>{% endblock %}
 {% block content %}
 {% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}

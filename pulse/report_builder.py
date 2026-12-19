@@ -1430,6 +1430,16 @@ def changed_since_generated(s: Dict) -> bool:
     return bool(f) and f.get("rev") != s.get("rev")
 
 
+def for_output(s: Dict) -> Dict:
+    """A section as View / PDF show it: without its notes when "Include notes" is off."""
+    if s.get("include_notes", True):
+        return s
+    c = copy.deepcopy(s.get("content") or {})
+    for t in (c.get("tables") or {}).values():
+        t["notes"] = False
+    return dict(s, content=c, notes="")
+
+
 def compiled(report: dict) -> dict:
     """The whole report from its sections: a generated section shows its generated version, the
     others their current draft."""
@@ -1437,10 +1447,10 @@ def compiled(report: dict) -> dict:
     for s in report["sections"]:
         f = s.get("final")
         if f:
-            secs.append(dict(s, title=f["title"], content=f["content"], notes=f.get("notes", ""),
-                             notes_title=f.get("notes_title", ""), hidden=f.get("hidden", False)))
+            secs.append(for_output(dict(s, title=f["title"], content=f["content"], notes=f.get("notes", ""),
+                                        notes_title=f.get("notes_title", ""), hidden=f.get("hidden", False))))
         else:
-            secs.append(s)
+            secs.append(for_output(s))
     return dict(report, sections=secs)
 
 
@@ -1506,6 +1516,8 @@ def apply_form(section_doc: Dict, form) -> None:
     if "notes_title" in form:
         s["notes_title"] = (form.get("notes_title") or "").strip()[:120]
     s["hidden"] = form.get("hidden_section") == "1"
+    if "include_notes_shown" in form:
+        s["include_notes"] = form.get("include_notes") == "1"
     c = s.get("content") or {}
     for i, k in enumerate(c.get("kpis", [])):
         for f in ("label", "sub", "value", "prev"):
@@ -1828,12 +1840,12 @@ def column_choices(db, section_doc: Dict) -> List[Tuple[str, str]]:
     if section_doc["type"] in NO_TICKETS:
         return []
     ts = TicketSet(db, unfiltered(section_doc["config"]))
-    out = list(BUILTIN_COLUMNS)
+    out = [kv for kv in BUILTIN_COLUMNS if kv[0] != "title"]   # "Ticket no. · title" is not a field: not offered
     if section_doc["type"] == "incidents":
         out.append(("duration", "Duration (min)"))
     elif section_doc["config"].get("kpis"):
         out.append(("counted", "Counted as (KPI card)"))
-    taken = {k for k, _ in out}
+    taken = {k for k, _ in out} | {"title"}
     labels = {l.lower() for _, l in out}
     for f in ScreenRepository.fields(ts.screen) if ts.screen else []:
         if f["control"] in ("file", "table"):
@@ -2211,9 +2223,9 @@ def query_section(db, pid: str, title: str, query: Optional[Dict] = None, column
     sec = new_section(db, QUERY_TYPE, title.strip()[:160] or "Section", cfg)
     sec["child"] = str(pid)
     ts = TicketSet(db, cfg)
-    keys = list(columns or ["number", "title", "status", "created"])
     allowed = dict(column_choices(db, sec)) if ts.ok else {}
-    keys = [k for k in keys if k in allowed] or [k for k in ("number", "title") if k in allowed]
+    keys = list(columns or ["number", FIELD + "title", "status", "created"])
+    keys = [k for k in keys if k in allowed] or [k for k in ("number", FIELD + "title") if k in allowed]
     head = [_cell(h) for h in (heads or [])][:len(keys)]
     head += [_cell(allowed.get(k, k)) for k in keys[len(head):]]
     cfg["columns"] = keys

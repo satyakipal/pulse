@@ -584,7 +584,7 @@ def rb_view(report_id):
     sid = request.args.get("sid")
     if sid:   # one section: its current draft, as it will look in the report
         s = _section(report, sid)
-        one = dict(report, sections=[dict(s, hidden=False)])
+        one = dict(report, sections=[rb.for_output(dict(s, hidden=False))])
         note = "" if s.get("state") == "generated" and not rb.changed_since_generated(s) else "Draft of this section"
         return render_template("tools/rb_final.html", **rb.render_context(one, _app_name()),
                                draft=bool(note), draft_note=note, one_section=True)

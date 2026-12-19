@@ -1,8 +1,8 @@
 {% extends "tools/_rb_base.html" %}
 {% from "tools/_rb_md.html" import md_editor %}
 {% set rb_step = "build" %}
-{% block page_name %}Report builder / {{ report.ref }}{% endblock %}
-{% block subtitle %}<p class="subtitle">Everything here is filled from data. Change any title, number or cell; changed values are marked and can be switched back to the data.</p>{% endblock %}
+{% block page_name %}Report builder / {{ report.period.label }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Report period {{ p.first.strftime('%d %b %Y') }} – {{ p.last.strftime('%d %b %Y') }}{% if child and info.custom_range %} · {{ kid.name }} uses {{ info.first.strftime('%d %b %Y') }} – {{ info.last.strftime('%d %b %Y') }}{% endif %}</p>{% endblock %}
 {% macro cellinput(name, cell, cls="", label="") -%}
 {%- set ed = cell.value != cell.data -%}
 <span class="rb-in {% if ed %}is-edited{% endif %}"><input class="input {{ cls }}" name="{{ name }}" value="{{ cell.value }}" data-orig="{{ cell.data }}" aria-label="{{ label }}" {% if ed %}title="Data said: {{ cell.data or '(empty)' }}"{% endif %}>{% if ed %}<button type="button" class="rb-undo" data-reset title="Use data: {{ cell.data or '(empty)' }}" aria-label="Use the data value {{ cell.data }}">↺</button>{% endif %}</span>
@@ -10,6 +10,7 @@
 {% block content %}
 <div class="rb-layout">
   <nav class="card rb-nav" aria-label="Sections">
+    <p class="rb-nav-period"><span class="caption muted">Report period</span><b>{{ p.label }}</b><span class="caption">{{ p.first.strftime('%d %b') }} – {{ p.last.strftime('%d %b %Y') }}</span></p>
     {% if child %}<p class="nav-label">{{ kid.emoji }} {{ kid.name }}</p>{% else %}<p class="nav-label">Sections</p>{% endif %}
     {% for x in (nav if child else report.sections) %}
       <a class="rb-nav-link {% if x.id == s.id %}active{% endif %}" href="{{ url_for('tools.rb_section', report_id=report._id, sid=x.id) }}" {% if x.id == s.id %}aria-current="page"{% endif %}>
@@ -32,6 +33,8 @@
       </div>
       <div class="rb-sec-tools">
         <label class="check"><input type="checkbox" name="hidden_section" value="1" {% if s.hidden %}checked{% endif %}><span>Leave out of the report</span></label>
+        <input type="hidden" name="include_notes_shown" value="1">
+        <label class="check"><input type="checkbox" name="include_notes" value="1" {% if s.include_notes is not defined or s.include_notes %}checked{% endif %}><span>Include notes in the report</span></label>
         {% if layout %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>{% endif %}
         <button class="btn btn-outline btn-sm" type="submit" formaction="{{ url_for('tools.rb_refresh', report_id=report._id) }}" name="sid" value="{{ s.id }}" data-confirm-click="Refresh this section from data? Values people changed are kept.">↻ Refresh from data</button>
         {% if child %}<button class="btn btn-ghost btn-sm rb-danger" type="submit" name="action" value="delete_section" data-confirm-click="Delete the section “{{ s.title.value }}”? Its table and notes go too.">Delete section</button>{% endif %}

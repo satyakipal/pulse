@@ -4,6 +4,7 @@ import os
 
 from fpdf import FPDF
 from fpdf.fonts import FontFace
+from fpdf.enums import TableHeadingsDisplay
 
 from . import report_builder as rb
 
@@ -20,9 +21,12 @@ def _rgb(hex_: str):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
+SLIDE = (190.5, 338.67)
+
+
 class _PDF(FPDF):
     def __init__(self, title: str):
-        super().__init__(orientation="L", unit="mm", format="A4")
+        super().__init__(orientation="L", unit="mm", format=SLIDE)   # 16:9 slide, 13.33 x 7.5 in
         self.report_title = title
         regular, bold = os.path.join(FONT_DIR, "Inter-Regular.ttf"), os.path.join(FONT_DIR, "Inter-SemiBold.ttf")
         self.add_font("Inter", "", regular)
@@ -94,7 +98,7 @@ def _table(pdf, head, rows, widths=None, totals=None, numeric_from=None, markdow
     if numeric_from is not None:
         align = ["LEFT"] * numeric_from + ["RIGHT"] * (len(head) - numeric_from)
     heading = FontFace(emphasis="BOLD", color=(255, 255, 255), fill_color=NAVY)
-    kw = dict(col_widths=widths, text_align=tuple(align), headings_style=heading, line_height=4.2,
+    kw = dict(col_widths=widths, repeat_headings=TableHeadingsDisplay.ON_TOP_OF_EVERY_PAGE, text_align=tuple(align), headings_style=heading, line_height=4.2,
               padding=1.4, borders_layout="ALL", markdown=bool(markdown_cols))
     if width:
         kw["width"] = width
@@ -217,22 +221,28 @@ def _grid(pdf, t, rows):
     widths = [1.6] * k + [1.0] * (len(head) - k)
     total = sum(widths)
     colw = [pdf.epw * w / total for w in widths]
-    pdf.set_font("Inter", "B", 7.5)
-    pdf.set_fill_color(*NAVY)
-    pdf.set_text_color(255, 255, 255)
-    pdf.set_draw_color(*NAVY)
     x0 = pdf.l_margin
-    for i, h in enumerate(head):
-        pdf.cell(colw[i], 6.5, h, border=1, fill=True, align="C" if i >= k else "L")
-    pdf.ln(6.5)
-    pdf.set_font("Inter", "", 7.5)
-    pdf.set_draw_color(*LINE)
+
+    def heading():
+        pdf.set_font("Inter", "B", 7.5)
+        pdf.set_fill_color(*NAVY)
+        pdf.set_text_color(255, 255, 255)
+        pdf.set_draw_color(*NAVY)
+        pdf.set_x(x0)
+        for i, h in enumerate(head):
+            pdf.cell(colw[i], 6.5, h, border=1, fill=True, align="C" if i >= k else "L")
+        pdf.ln(6.5)
+        pdf.set_font("Inter", "", 7.5)
+        pdf.set_draw_color(*LINE)
+
+    heading()
     if not rows:
         pdf.set_text_color(*MUTE)
         pdf.cell(pdf.epw, 6, "No rows.", border=1, new_x="LMARGIN", new_y="NEXT")
     for r in rows:
         if pdf.get_y() > pdf.h - pdf.b_margin - 7:
             pdf.add_page()
+            heading()       # the header row again on every page
         y = pdf.get_y()
         pdf.set_x(x0)
         for i, c in enumerate(r["cells"]):

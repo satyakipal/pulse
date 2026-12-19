@@ -376,7 +376,7 @@ def test_column_choices_all_fields_a_to_z_and_add_remove(data, app):
         labels = [l for _, l in ch]
         assert labels == sorted(labels, key=str.lower)
         d = dict(ch)
-        assert d["field:title"] == "Title" and d["title"] == "Ticket no. · title"   # the Title field is offered
+        assert d["field:title"] == "Title" and "title" not in d   # the Title field is offered, not "Ticket no. · title"
         assert "Impact Summary" in labels and "Root Cause" in labels and "RCA Document" not in labels
         rb.add_column(db, s, "incidents", "field:title", NOV)
         t = s["content"]["tables"]["incidents"]

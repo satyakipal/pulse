@@ -224,6 +224,15 @@
       document.querySelectorAll('input[name="pick"]:not(:disabled)').forEach(function (x) { x.checked = all.checked; });
     });
   });
+  // query builder: conditions appear one at a time
+  document.querySelectorAll("[data-add-cond]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var box = btn.parentNode;
+      var next = box.querySelector("[data-cond][hidden]");
+      if (next) { next.hidden = false; var sel = next.querySelector("select"); if (sel) sel.focus(); }
+      if (!box.querySelector("[data-cond][hidden]")) btn.hidden = true;
+    });
+  });
   // status grid: the dot next to a status follows the choice (first green, second amber, third red)
   var STATE = ["#1a7f37", "#b7791f", "#c62828"];
   document.querySelectorAll(".rb-state select").forEach(function (sel) {
