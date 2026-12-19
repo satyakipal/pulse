@@ -60,6 +60,7 @@
         <span class="rb-table-acts">
           {% if kind == "list" %}<input class="input rb-addno" name="ticket_number" placeholder="Ticket no. e.g. 11-26-PRB-004" aria-label="Ticket number to add"><button class="btn btn-outline btn-sm" type="submit" name="action" value="addticket:{{ tname }}">+ Add ticket</button>{% endif %}
           <button class="btn btn-outline btn-sm" type="submit" name="action" value="addrow:{{ tname }}">+ {{ "Add row" if kind == "grid" else "Add blank row" }}</button></span></div>
+      {% if t.total is defined and t.total > t.rows|selectattr('record_id')|list|length %}<p class="caption rb-warn">The KPI cards count {{ t.total }} tickets; the first {{ t.rows|selectattr('record_id')|list|length }} are listed. Narrow the section in Settings (for example by entity) to list them all.</p>{% elif t.total is defined %}<p class="caption muted">{{ t.total }} ticket{{ "" if t.total == 1 else "s" }}: the tickets behind the KPI cards.</p>{% endif %}
       {% if tname == "tally" and sources %}<p class="caption muted">Counting {{ sources|join(", ") }}. Change the ticket types in Settings.</p>{% endif %}
       <input type="hidden" name="t_{{ tname }}_order" value="" data-order>
       {% if kind == "list" %}

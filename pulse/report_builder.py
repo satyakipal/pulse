@@ -75,7 +75,8 @@ RESOLVED_RX = re.compile(r"resolv|monitor", re.I)
 GROUP_HINT = re.compile(r"entity", re.I)
 CATEGORY_HINT = re.compile(r"categor", re.I)
 PRIORITY_HINT = re.compile(r"priority|severity", re.I)
-MAX_TICKETS = 60         # rows a ticket list fills from data
+MAX_TICKETS = 300        # rows a ticket list fills from data
+LIST_SETS = ("open", "new", "resolved", "closed")   # KPI cards whose tickets a list can show
 MAX_AGE_ROWS = 30
 MAX_SERIES = 6
 KEEP_VERSIONS = 100
@@ -402,20 +403,26 @@ class TicketSet:
     def count(self, query: Dict) -> int:
         return self.db.records.count_documents(query)
 
-    def kpi(self, key: str, start: datetime, end: datetime, span: timedelta) -> str:
+    def kpi_query(self, key: str, start: datetime, end: datetime) -> Optional[Dict]:
+        """The tickets behind one KPI card (open / new / resolved / closed)."""
         sk = "data." + self.sf["key"] if self.sf else None
         if key == "open":
-            return str(self.count(self.open_at(end)))
+            return self.open_at(end)
         if key == "new":
-            return str(self.count(self.q(created_at={"$gte": start, "$lt": end})))
+            return self.q(created_at={"$gte": start, "$lt": end})
         if key == "resolved":
             if not sk or not self.resolved_values:
-                return "0"
-            return str(self.count(self.q(**{sk: {"$in": self.resolved_values},
-                                            "updated_at": {"$gte": start, "$lt": end}})))
+                return None
+            return self.q(**{sk: {"$in": self.resolved_values}, "updated_at": {"$gte": start, "$lt": end}})
         if key == "closed":
             extra = {sk: {"$nin": self.resolved_values}} if sk and self.resolved_values else {}
-            return str(self.count(self.q(closed_at={"$gte": start, "$lt": end}, **extra)))
+            return self.q(closed_at={"$gte": start, "$lt": end}, **extra)
+        return None
+
+    def kpi(self, key: str, start: datetime, end: datetime, span: timedelta) -> str:
+        if key in LIST_SETS:
+            q = self.kpi_query(key, start, end)
+            return str(self.count(q)) if q is not None else "0"
         if key == "avg":
             since = end - span * 3
             total, n = 0.0, 0
@@ -509,7 +516,7 @@ def ticket_columns(screen: Optional[dict]) -> List[str]:
 
 def column_label(screen: Optional[dict], key: str) -> str:
     fixed = {"number": "Ticket", "title": "Issue", "created": "Reported", "status": "Status",
-             "owner": "Owner", "closed": "Closed", "duration": "Duration (min)"}
+             "owner": "Owner", "closed": "Closed", "duration": "Duration (min)", "counted": "Counted as"}
     if key in fixed:
         return fixed[key]
     f = _field(screen, key)
@@ -547,20 +554,38 @@ def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
     return display_value(f, v)
 
 
-def _tickets(ts: TicketSet, p: Dict, columns: List[str]) -> Dict:
-    q = ts.q(**{"$and": [{"$or": [
-        {"created_at": {"$gte": p["start"], "$lt": p["end"]}},
-        {"closed_at": {"$gte": p["start"], "$lt": p["end"]}},
-        {"created_at": {"$lt": p["end"]}, "closed_at": None},
-    ]}]})
+SET_LABELS = {"open": "Open", "new": "New", "resolved": "Resolved", "closed": "Closed"}
+
+
+def _tickets(ts: TicketSet, p: Dict, columns: List[str], sets: Optional[List[str]] = None,
+             counted: bool = True) -> Dict:
+    """The tickets behind the section's KPI cards (open at end, new, resolved, closed), so the
+    list and the cards count the same tickets. "Counted as" says which card(s) each one is in."""
+    sets = [k for k in (sets or []) if k in LIST_SETS]
+    tags: Dict = defaultdict(list)
+    if sets:
+        for k in sets:
+            q = ts.kpi_query(k, p["start"], p["end"])
+            if q is None:
+                continue
+            for r in ts.db.records.find(q, {"_id": 1}):
+                tags[r["_id"]].append(SET_LABELS[k])
+        q = {"_id": {"$in": list(tags)}}
+    else:
+        q = ts.q(**{"$and": [{"$or": [
+            {"created_at": {"$gte": p["start"], "$lt": p["end"]}},
+            {"closed_at": {"$gte": p["start"], "$lt": p["end"]}},
+            {"created_at": {"$lt": p["end"]}, "closed_at": None},
+        ]}]})
+    keys = list(columns) + (["counted"] if counted and sets and "counted" not in columns else [])
+    total = ts.count(q)
     rows = []
     for r in ts.db.records.find(q).sort("created_at", 1).limit(MAX_TICKETS):
+        cells = [_cell(" · ".join(tags.get(r["_id"], [])) if k == "counted" else _cell_for(ts, r, k)) for k in keys]
         rows.append({"id": "r:%s" % r["_id"], "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]),
-                     "number": r.get("number", ""),
-                     "cells": [_cell(_cell_for(ts, r, k)) for k in columns], "note": "",
-                     "hidden": False, "manual": False})
-    return {"title": _cell(""), "head": [_cell(column_label(ts.screen, k)) for k in columns], "rows": rows,
-            "totals": False, "keys": columns, "kind": "list", "notes": True}
+                     "number": r.get("number", ""), "cells": cells, "note": "", "hidden": False, "manual": False})
+    return {"title": _cell("Ticket details"), "head": [_cell(column_label(ts.screen, k)) for k in keys], "rows": rows,
+            "totals": False, "keys": keys, "kind": "list", "notes": True, "total": total}
 
 
 def _chart(ts: TicketSet, p: Dict, series_key: str, periods: int) -> Dict:
@@ -956,9 +981,10 @@ def fill(db, section: Dict, p: Dict) -> Dict:
             out["tables"]["top_new"] = _top(ts, p, cfg.get("category_key", ""), False, int(cfg.get("top_n") or 3))
         if cfg.get("show_top_res", True):
             out["tables"]["top_res"] = _top(ts, p, cfg.get("category_key", ""), True, int(cfg.get("top_n") or 3))
-    elif section["type"] == "tickets":
-        out["tables"]["tickets"] = _tickets(ts, p, cfg.get("columns") or ticket_columns(ts.screen))
-    elif section["type"] == "incidents":
+    if section["type"] == "tickets" or section["type"] in ("summary", "chart") and cfg.get("show_list", True):
+        out["tables"]["tickets"] = _tickets(ts, p, cfg.get("columns") or ticket_columns(ts.screen),
+                                            cfg.get("kpis") or [], cfg.get("counted_col", True))
+    if section["type"] == "incidents":
         rows = _incidents_in(ts, p["start"], p["end"])
         if cfg.get("show_impact", True):
             out["tables"]["impact"] = _impact(ts, p, rows, cfg.get("group_key", ""))
@@ -1393,7 +1419,7 @@ def apply_settings(db, section_doc: Dict, form) -> None:
         before = [c for c in (cfg.get("columns") or []) if c in picked]   # keep the order people had
         cols = before + [c for c in picked if c not in before]
         cfg["columns"] = cols or (incident_columns(ts.screen, cfg) if type_ == "incidents" else ticket_columns(ts.screen))
-        for k in ("show_age", "show_top_new", "show_top_res"):
+        for k in ("show_age", "show_top_new", "show_top_res", "show_list", "counted_col"):
             cfg[k] = form.get(k) == "1"
         cfg["top_n"] = _int(form, "top_n", 3, 1, 20)
         cfg["periods"] = _int(form, "periods", 3, 1, 12)

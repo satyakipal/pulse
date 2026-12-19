@@ -103,7 +103,7 @@ def test_filter_and_tickets_section(data, app):
     assert any("Ticket 1" in t for t in titles) and any("Ticket 3" in t for t in titles)
     assert not any("Ticket 5" in t for t in titles)            # P2 left out by the filter
     assert not any("Ticket 6" in t for t in titles)            # created after the period
-    assert [h["value"] for h in s["content"]["tables"]["tickets"]["head"]] == ["Issue", "Reported", "Status"]
+    assert [h["value"] for h in s["content"]["tables"]["tickets"]["head"]] == ["Issue", "Reported", "Status", "Counted as"]
     k = {x["key"]: x for x in s["content"]["kpis"]}
     assert k["resolved"]["value"]["value"] == "1" and k["avg"]["value"]["value"].endswith("days")
 

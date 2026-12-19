@@ -88,12 +88,12 @@
       <div class="field"><label for="rb-ck">Category field</label>{{ fieldsel("category_key", "rb-ck", options, cfg.category_key, "(none)") }}</div>
       <div class="field"><label for="rb-tn">How many top categories</label><input class="input" id="rb-tn" type="number" name="top_n" min="1" max="20" value="{{ cfg.top_n or 3 }}"></div>
     </div>
-    {% elif s.type in ("tickets", "incidents") %}
+    {% elif s.type == "incidents" %}
     <div class="card">
-      <h2><span class="n">{{ 4 if s.type == "incidents" else 3 }}</span> Columns</h2>
-      <p class="caption">{% if s.type == "incidents" %}Incidents that started in the period (up to 200).{% else %}Tickets created, closed or still open in the period (up to 60). Each row also gets a Notes column.{% endif %}</p>
+      <h2><span class="n">4</span> Columns</h2>
+      <p class="caption">Incidents that started in the period (up to 200).</p>
       {% set chosen = cfg.columns or [] %}
-      {% set fixed = ["title", "number", "created", "closed", "status", "owner"] + (["duration"] if s.type == "incidents" else []) %}
+      {% set fixed = ["title", "number", "created", "closed", "status", "owner", "duration"] %}
       {% for k in fixed %}<label class="check"><input type="checkbox" name="columns" value="{{ k }}" {% if k in chosen %}checked{% endif %}><span>{{ column_label(ts.screen if ts else None, k) }}</span></label>{% endfor %}
       {% for f in columns if f.key not in fixed %}<label class="check"><input type="checkbox" name="columns" value="{{ f.key }}" {% if f.key in chosen %}checked{% endif %}><span>{{ f.label }}</span></label>{% endfor %}
     </div>
@@ -102,6 +102,19 @@
       <h2><span class="n">3</span> Chart</h2>
       <div class="field"><label for="rb-sk">Count tickets created by</label>{{ fieldsel("series_key", "rb-sk", options, cfg.series_key, "(total only)") }}<span class="caption">The 6 biggest values become the series.</span></div>
       <div class="field"><label for="rb-np">Periods (this one and the ones before)</label><input class="input" id="rb-np" type="number" name="periods" min="1" max="12" value="{{ cfg.periods or 3 }}"></div>
+    </div>
+    {% endif %}
+    {% if s.type in ("summary", "tickets", "chart") %}
+    <div class="card">
+      <h2><span class="n">{{ 3 if s.type == "tickets" else 4 }}</span> Ticket details table</h2>
+      {% if s.type != "tickets" %}<label class="check"><input type="checkbox" name="show_list" value="1" {% if cfg.show_list is not defined or cfg.show_list %}checked{% endif %}><span>Show a table of the tickets, one row each, with a note per ticket</span></label>{% endif %}
+      <p class="caption">The table holds exactly the tickets behind the Open, New, Resolved and Closed cards ticked above, so its rows match the card counts (up to 300 rows).</p>
+      <label class="check"><input type="checkbox" name="counted_col" value="1" {% if cfg.counted_col is not defined or cfg.counted_col %}checked{% endif %}><span>“Counted as” column (Open · New · Closed…)</span></label>
+      {% set chosen = cfg.columns or [] %}
+      {% set fixed = ["title", "number", "created", "closed", "status", "owner"] %}
+      <p class="caption">Columns</p>
+      {% for k in fixed %}<label class="check"><input type="checkbox" name="columns" value="{{ k }}" {% if k in chosen %}checked{% endif %}><span>{{ column_label(ts.screen if ts else None, k) }}</span></label>{% endfor %}
+      {% for f in columns if f.key not in fixed %}<label class="check"><input type="checkbox" name="columns" value="{{ f.key }}" {% if f.key in chosen %}checked{% endif %}><span>{{ f.label }}</span></label>{% endfor %}
     </div>
     {% endif %}
   {% endif %}

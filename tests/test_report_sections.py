@@ -257,3 +257,35 @@ def test_pages_for_new_types(data, client, app):
                           "ticket_number": "11-26-IM-006"})
     doc = get_doc(app, doc["_id"])
     assert any(r_.get("number") == "11-26-IM-006" for r_ in doc["sections"][0]["content"]["tables"]["incidents"]["rows"])
+
+
+def test_every_ticket_section_lists_the_tickets_behind_its_kpis(data, app):
+    for type_ in ("summary", "tickets", "chart"):
+        s = _sec(app, type_, kpis=["open", "new", "closed", "resolved"])
+        t = s["content"]["tables"]["tickets"]
+        assert t["kind"] == "list" and t["notes"] is True, type_
+        k = {x["key"]: int(x["value"]["value"]) for x in s["content"]["kpis"]}
+        counted = [r["cells"][-1]["value"] for r in t["rows"]]
+        for key, word in (("open", "Open"), ("new", "New"), ("closed", "Closed"), ("resolved", "Resolved")):
+            assert sum(1 for c in counted if word in c.split(" · ")) == k[key], (type_, key)
+        assert t["total"] == len(t["rows"])
+        assert "Ticket 6" not in " ".join(r["cells"][0]["value"] for r in t["rows"])   # December, in no card
+    # only the cards chosen decide the rows
+    s = _sec(app, "summary", kpis=["new"])
+    rows = s["content"]["tables"]["tickets"]["rows"]
+    assert len(rows) == int(s["content"]["kpis"][0]["value"]["value"]) == 3
+    assert {r["cells"][-1]["value"] for r in rows} == {"New"}
+    # the table can be turned off for summary and chart sections, and the column dropped
+    assert "tickets" not in _sec(app, "summary", show_list=False)["content"]["tables"]
+    s = _sec(app, "chart", counted_col=False, columns=["title"])
+    assert [h["value"] for h in s["content"]["tables"]["tickets"]["head"]] == ["Issue"]
+
+
+def test_ticket_list_notes_kept_on_refresh_in_summary(data, app):
+    s = _sec(app, "summary")
+    t = s["content"]["tables"]["tickets"]
+    rb.apply_form(s, MultiDict({"t_tickets_r0_note": "**Escalated** to the entity"}))
+    with app.app_context():
+        merged = rb.merge(s["content"], rb.fill(get_db(), s, NOV))
+    assert merged["tables"]["tickets"]["rows"][0]["note"] == "**Escalated** to the entity"
+    assert t["rows"][0]["id"] == merged["tables"]["tickets"]["rows"][0]["id"]
