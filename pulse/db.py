@@ -47,6 +47,7 @@ def ensure_indexes(db: Database) -> None:
     from .bulk import BulkRepository
 
     BulkRepository.ensure_indexes(db)
+    db.report_runs.create_index([("at", -1)], name="report_at")
 
 
 def ping() -> bool:

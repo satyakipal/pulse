@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">A stand-up summary of each ticket type for a time window, emailed to the people you pick and kept under Reports in the user menu.</p>{% endblock %}
+{% block content %}
+<div class="card rep-status {{ 'on' if cfg.enabled else 'off' }}">
+  <div>
+    <h2>{{ "🟢 Daily reporting is on" if cfg.enabled else "⚪ Daily reporting is off" }}</h2>
+    <p class="muted">{% if cfg.enabled and next_run %}Next run: <b>{{ next_run.strftime('%a %d %b %Y, %I:%M %p') }} {{ tz_label() }}</b>, covering {{ next_label }}.{% elif cfg.enabled %}No run day is picked.{% else %}Nothing runs on schedule until you switch it on. Send now still works.{% endif %}
+    {% if cfg.last_run_at %}<br>Last run: {{ cfg.last_run_at|gst('%d %b %Y %I:%M %p') }} · {{ cfg.last_status }}{% if cfg.last_error %} · {{ cfg.last_error }}{% endif %}{% endif %}</p>
+    {% if not mail_on %}<p class="caption rep-warn">Email is not set up in config.yaml (mail section), so reports are saved in the portal but not emailed.</p>{% endif %}
+  </div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('admin.report_switch') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '0' if cfg.enabled else '1' }}">
+      <button class="btn {{ 'btn-outline' if cfg.enabled else 'btn-primary' }}" type="submit">{{ "Disable reporting" if cfg.enabled else "Enable reporting" }}</button></form>
+    <a class="btn btn-outline" href="{{ url_for('admin.report_preview') }}" target="_blank" rel="noopener">Preview</a>
+    <form method="post" action="{{ url_for('admin.report_send_now') }}" data-confirm="Build the report for the current time range and email it to the chosen people now?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary" type="submit">Send now</button></form>
+  </div>
+</div>
+
+<form method="post" class="pm-block">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="pm-sections">
+    <div class="card">
+      <h2><span class="n">1</span> Time range</h2>
+      {% for k, label in windows %}<label class="check"><input type="radio" name="window" value="{{ k }}" {% if cfg.window == k %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+      <div class="field"><label for="hours">N hours (for "Last N hours")</label><input class="input" id="hours" name="hours" type="number" min="1" max="168" value="{{ cfg.hours }}"></div>
+      <p class="caption">Counted back from the moment the report runs, in {{ tz_label() }}.</p>
+    </div>
+    <div class="card">
+      <h2><span class="n">2</span> When to run</h2>
+      <div class="field"><label for="run_at">Run at ({{ tz_label() }})</label><input class="input" id="run_at" name="run_at" type="time" value="{{ cfg.run_at }}" required></div>
+      <div class="field"><label>On these days</label>
+        <div class="rep-days">{% for d in days %}<label class="check"><input type="checkbox" name="days" value="{{ loop.index0 }}" {% if loop.index0 in cfg.days %}checked{% endif %}><span>{{ d }}</span></label>{% endfor %}</div></div>
+      <p class="caption">The worker service (pulse-worker) sends it. If the server was down at the run time, a run up to 6 hours late is still sent; older ones are skipped.</p>
+    </div>
+    <div class="card">
+      <h2><span class="n">3</span> Sections</h2>
+      {% for k, label in sections %}<label class="check"><input type="checkbox" name="sections" value="{{ k }}" {% if k in picked %}checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+      <p class="caption">A ticket type with no activity shows one line saying so.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h2><span class="n">4</span> Send by email to</h2>
+    {% if people %}
+    <div class="rep-people">{% for p in people %}<label class="check"><input type="checkbox" name="recipients" value="{{ p.username }}" {% if p.username in cfg.recipients %}checked{% endif %}><span>{{ p.name }} <span class="caption mono">{{ p.email }}</span></span></label>{% endfor %}</div>
+    {% else %}<p class="muted">No user has an email address yet. Add one on the user's Edit page.</p>{% endif %}
+    <div class="field"><label for="extra">Other email addresses</label><textarea class="input" id="extra" name="extra" rows="2" placeholder="team-lead@company.com, ops@company.com">{{ cfg.extra|join(', ') }}</textarea><span class="caption">Separate with commas. People without a portal account get the email only.</span></div>
+  </div>
+  <div class="form-buttons pm-save"><button class="btn btn-primary" type="submit">Save settings</button></div>
+</form>
+
+{% if runs %}
+<div class="card table-card">
+  <h2>Recent runs</h2>
+  {% include "admin/_report_runs.html" %}
+  <a class="caption" href="{{ url_for('admin.report_history') }}">All runs →</a>
+</div>
+{% endif %}
+{% endblock %}

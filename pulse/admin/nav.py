@@ -10,6 +10,7 @@ AREAS = [
                             ("admin.list_columns", "List columns")]),
     ("fields", "Fields", [("admin.fields", "All fields"), ("admin.field_flags", "Field flags"),
                           ("admin.removed_fields", "Removed fields")]),
+    ("reports", "Reports", [("admin.report_daily", "Daily reporting"), ("admin.report_history", "Run history")]),
 ]
 
 # Pages that belong to an area without a pill of their own.

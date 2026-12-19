@@ -1,7 +1,7 @@
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
-from .. import features
+from .. import features, mailer
 from ..db import get_db
 from ..menus import EMOJI_CHOICES, VIEW_LABELS, VIEW_LIST, MenuError, MenuRepository
 from ..rbac import SUPER_ADMIN, role_required
@@ -654,3 +654,82 @@ def field_flags():
 @role_required(SUPER_ADMIN)
 def removed_fields():
     return _fields_page("admin/removed_fields.html", _all_fields(archived=True), "Removed fields")
+
+
+# ---------------- Reports: Daily reporting ----------------
+
+def _report_people():
+    return sorted(({"username": u["username"], "name": u.get("display_name") or u["username"], "email": u["email"],
+                    "role": u.get("role")} for u in get_db().users.find({"active": True, "email": {"$nin": [None, ""]}})),
+                  key=lambda x: x["name"].lower())
+
+
+@bp.route("/reports/daily", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def report_daily():
+    from .. import scheduled_reports as rep
+    from ..util import utcnow
+
+    db = get_db()
+    if request.method == "POST":
+        try:
+            rep.save(db, request.form, current_user.username)
+            flash("Daily reporting saved.", "success")
+            return redirect(url_for("admin.report_daily"))
+        except rep.ReportError as exc:
+            flash(str(exc), "error")
+    cfg = rep.settings(db)
+    now = utcnow()
+    since, until, label = rep.window_for(cfg, rep.next_run(cfg, now) or now)
+    return render_template("admin/report_daily.html", cfg=cfg, windows=rep.WINDOWS, days=rep.DAYS,
+                           sections=rep.section_choices(db), picked=rep.chosen_sections(db, cfg),
+                           people=_report_people(), next_run=rep.next_run(cfg, now), next_label=label,
+                           runs=rep.runs(db, 5), mail_on=mailer.enabled(current_app.config["PULSE"]),
+                           admin_section="reports", page_title="Daily reporting")
+
+
+@bp.route("/reports/daily/switch", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def report_switch():
+    from .. import scheduled_reports as rep
+
+    on = request.form.get("on") == "1"
+    rep.set_enabled(get_db(), on, current_user.username)
+    flash("Daily reporting is %s." % ("on: it runs at the scheduled time" if on else "off: nothing is sent"), "success")
+    return redirect(url_for("admin.report_daily"))
+
+
+@bp.route("/reports/daily/preview")
+@role_required(SUPER_ADMIN)
+def report_preview():
+    from .. import scheduled_reports as rep
+    from ..util import utcnow
+
+    db = get_db()
+    cfg = rep.settings(db)
+    since, until, label = rep.window_for(cfg, utcnow())
+    msg = rep.build(db, cfg, since, until, label, current_app.config["PULSE"]["app"]["name"],
+                    (current_app.config["PULSE"].get("mail") or {}).get("base_url") or request.url_root)
+    return msg["html"]
+
+
+@bp.route("/reports/daily/send", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def report_send_now():
+    from .. import scheduled_reports as rep
+
+    run = rep.run(get_db(), current_app.config["PULSE"], by=current_user.username)
+    if run["status"] == "sent":
+        flash("Report for %s sent to %d people." % (run["label"], len(run["recipients"])), "success")
+    else:
+        flash("Report for %s was saved but %s: %s" % (run["label"], run["status"], run["error"]), "error")
+    return redirect(url_for("admin.report_daily"))
+
+
+@bp.route("/reports/history")
+@role_required(SUPER_ADMIN)
+def report_history():
+    from .. import scheduled_reports as rep
+
+    return render_template("admin/report_history.html", runs=rep.runs(get_db(), 200),
+                           admin_section="reports", page_title="Report run history")

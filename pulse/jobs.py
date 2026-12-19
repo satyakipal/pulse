@@ -237,6 +237,7 @@ def work(app, once: bool = False, idle_seconds: float = 3.0, service: bool = Tru
 
     done = 0
     last_cleanup = 0.0
+    last_report = 0.0
     name = app.config["PULSE"]["app"]["name"]
     while True:
         with app.app_context():
@@ -250,6 +251,14 @@ def work(app, once: bool = False, idle_seconds: float = 3.0, service: bool = Tru
                 except OSError:
                     log.exception("Export cleanup failed")
                 last_cleanup = time.time()
+            if service and time.time() - last_report > 20:
+                last_report = time.time()
+                try:
+                    from .scheduled_reports import tick
+
+                    tick(app)
+                except Exception:
+                    log.exception("Scheduled report failed")
             job = claim(db)
             if job:
                 log.info("Export %s (%s) started", job["_id"], job["name"])

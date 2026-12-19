@@ -130,6 +130,7 @@
           <button class="menu-item" type="button" data-toggle-mode><span data-mode-label>🌙 Night mode</span></button>
           <a class="menu-item" href="{{ url_for('main.my_records') }}">🙋 My records</a>
           <a class="menu-item" href="{{ url_for('main.my_exports') }}">📥 My exports{% if exports_ready %} <span class="chip chip-resolved">{{ exports_ready }} ready</span>{% endif %}</a>
+          {% if can_reports %}<a class="menu-item" href="{{ url_for('main.reports') }}">📰 Reports</a>{% endif %}
           {% if can_db %}<a class="menu-item" href="{{ url_for('database.index') }}">🗄️ Database browser</a>{% endif %}
           <a class="menu-item" href="{{ url_for('account.change_password') }}">🔑 Change password</a>
           <form method="post" action="{{ url_for('auth.logout') }}">

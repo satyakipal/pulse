@@ -943,3 +943,41 @@ def export_my_records():
 def healthz():
     ok = ping()
     return jsonify(status="ok" if ok else "degraded", mongo=ok), (200 if ok else 503)
+
+
+# ---------------- Reports (user menu) ----------------
+
+def _reports_allowed():
+    from ..features import allowed
+
+    if not allowed(current_user, get_db(), "reports"):
+        abort(403)
+
+
+@bp.route("/reports")
+@role_required(VIEWER)
+def reports():
+    from ..scheduled_reports import runs
+
+    _reports_allowed()
+    return render_template("main/reports.html", runs=runs(get_db(), 100), page_title="Reports")
+
+
+@bp.route("/reports/<run_id>")
+@role_required(VIEWER)
+def report_view(run_id):
+    from ..util import oid
+
+    _reports_allowed()
+    run = get_db().report_runs.find_one({"_id": oid(run_id)}, {"html": 0}) or abort(404)
+    return render_template("main/report_view.html", run=run, page_title=run["subject"])
+
+
+@bp.route("/reports/<run_id>/html")
+@role_required(VIEWER)
+def report_html(run_id):
+    from ..util import oid
+
+    _reports_allowed()
+    run = get_db().report_runs.find_one({"_id": oid(run_id)}, {"html": 1}) or abort(404)
+    return run["html"]

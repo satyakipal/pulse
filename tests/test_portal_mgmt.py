@@ -9,7 +9,7 @@ from .conftest import change_admin_password, post
 def test_tabs_pills_and_single_sidebar_item(seeded, client):
     change_admin_password(client)
     html = client.get("/admin/users").get_data(as_text=True)
-    assert html.count("pm-tab ") == 4 and "Menu permissions" in html and "Tool access by role" in html
+    assert html.count("pm-tab ") == 5 and "Menu permissions" in html and "Tool access by role" in html
     assert 'nav-sec" data-remember="nav-admin"' not in html
     assert "Removed fields" in client.get("/admin/fields").get_data(as_text=True)
     assert "Ledger per ticket type" in client.get("/admin/menus").get_data(as_text=True)

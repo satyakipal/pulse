@@ -11,6 +11,8 @@ from .rbac import EDITOR, ROLE_RANK, SUPER_ADMIN, VIEWER, is_super_admin
 FEATURES = OrderedDict([
     ("bulk_update", ("✏️ Bulk update", "Change the status or owner of many tickets at once (Tools menu).",
                      [EDITOR])),
+    ("reports", ("📰 Reports", "Read the daily reports in the portal (user menu). Who gets them by email is set "
+                 "in Portal Management → Reports.", [VIEWER, EDITOR])),
     ("db_browser", ("🗄️ Database browser", "Read-only view of every MongoDB collection (user menu). "
                     "Password hashes and tokens are always hidden.", [VIEWER, EDITOR])),
 ])

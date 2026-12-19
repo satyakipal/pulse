@@ -82,7 +82,7 @@ def register(app: Flask) -> None:
 
 
 CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",
-                       "notifications", "bulk_uploads", "bulk_templates", "bulk_updates")
+                       "notifications", "bulk_uploads", "bulk_templates", "bulk_updates", "report_runs")
 
 
 def _empty_dir(root: str) -> int:
@@ -129,7 +129,7 @@ def register_cleanup(app: Flask) -> None:
 
 
 RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications", "exports",
-                     "bulk_uploads", "bulk_updates")  # upload templates are kept: they belong to the screens
+                     "bulk_uploads", "bulk_updates", "report_runs")  # upload templates are kept: they belong to the screens
 
 
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "",
@@ -191,6 +191,15 @@ def register_reset(app: Flask) -> None:
         click.echo("Export worker started%s." % (" (once)" if once else ""))
         n = work(app, once=once)
         click.echo("Done: %d export(s)." % n)
+
+    @app.cli.command("send-report")
+    @click.option("--no-email", is_flag=True, help="Build and keep the report without emailing it.")
+    def send_report_command(no_email):
+        """Build the daily report for its time range now and email it to the chosen people."""
+        from .scheduled_reports import run
+
+        doc = run(get_db(), app.config["PULSE"], by="cli", send=not no_email)
+        click.echo("Report %s: %s%s" % (doc["label"], doc["status"], (" (%s)" % doc["error"]) if doc["error"] else ""))
 
     @app.cli.command("reindex-records")
     def reindex_records_command():

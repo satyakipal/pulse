@@ -1,0 +1,5 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Every daily report built in the last 90 days, scheduled or sent by hand.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">{% include "admin/_report_runs.html" %}</div>
+{% endblock %}
