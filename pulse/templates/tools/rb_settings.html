@@ -1,0 +1,69 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = "build" %}
+{% block page_name %}Report builder / {{ report.ref }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Where “{{ s.title.value }}” takes its data from. Saving refills the section from data and keeps every hand edit.</p>{% endblock %}
+{% block content %}
+<form class="pm-block rb-settings" method="post">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="version" value="{{ report.version }}">
+  <div class="pm-sections">
+  {% if s.type != "text" %}
+    <div class="card">
+      <h2><span class="n">1</span> Tickets</h2>
+      <div class="field"><label for="rb-pid">Ticket type</label>
+        <select class="input select" id="rb-pid" name="parent_id" data-rb-reload>
+          {% for pm in parents %}<option value="{{ pm._id }}" {% if cfg.parent_id == pm._id|string %}selected{% endif %}>{{ pm.emoji }} {{ pm.name }}</option>{% endfor %}
+        </select><span class="caption">Changing it reloads the field lists below.</span></div>
+      <div class="field"><label for="rb-fk">Only tickets where</label>
+        <select class="input select" id="rb-fk" name="filter_key" data-rb-filter>
+          <option value="">(all tickets of this type)</option>
+          {% for f in options %}<option value="{{ f.key }}" {% if cfg.filter_key == f.key %}selected{% endif %}>{{ f.label }}</option>{% endfor %}
+        </select></div>
+      {% for f in options %}
+      <div class="field" data-rb-filter-val="{{ f.key }}" {% if cfg.filter_key != f.key %}hidden{% endif %}><label for="rb-fv-{{ f.key }}">{{ f.label }} is</label>
+        <select class="input select" id="rb-fv-{{ f.key }}" name="filter_value" {% if cfg.filter_key != f.key %}disabled{% endif %}>
+          {% for o in f.options %}<option value="{{ o.value }}" {% if cfg.filter_value == o.value %}selected{% endif %}>{{ o.label }}</option>{% endfor %}
+        </select></div>
+      {% endfor %}
+      <p class="caption">Example: Problem Management where Responsible Entity is ISSUER. Cancelled tickets are always left out.</p>
+    </div>
+    <div class="card">
+      <h2><span class="n">2</span> KPI cards</h2>
+      {% for k, label, sub in kpis %}<label class="check"><input type="checkbox" name="kpi_{{ k }}" value="1" {% if k in cfg.kpis %}checked{% endif %}><span>{{ label }} <span class="caption">({{ sub }})</span></span></label>{% endfor %}
+      <p class="caption">Open = open at the end of the period. Resolved = in a Resolved / Monitoring status, updated in the period. Closed = moved to a closed status in the period. Average = created to closed, over the last three periods.</p>
+    </div>
+    {% if s.type == "summary" %}
+    <div class="card">
+      <h2><span class="n">3</span> Tables</h2>
+      <label class="check"><input type="checkbox" name="show_age" value="1" {% if cfg.show_age %}checked{% endif %}><span>Open tickets by age (0–14, 15–30, &gt;30 days)</span></label>
+      <div class="field"><label for="rb-gk">Age table: one row per</label><select class="input select" id="rb-gk" name="group_key"><option value="">(one row)</option>{% for f in options %}<option value="{{ f.key }}" {% if cfg.group_key == f.key %}selected{% endif %}>{{ f.label }}</option>{% endfor %}</select></div>
+      <label class="check"><input type="checkbox" name="show_top_new" value="1" {% if cfg.show_top_new %}checked{% endif %}><span>New tickets · top categories</span></label>
+      <label class="check"><input type="checkbox" name="show_top_res" value="1" {% if cfg.show_top_res %}checked{% endif %}><span>Resolved tickets · top categories</span></label>
+      <div class="field"><label for="rb-ck">Category field</label><select class="input select" id="rb-ck" name="category_key"><option value="">(none)</option>{% for f in options %}<option value="{{ f.key }}" {% if cfg.category_key == f.key %}selected{% endif %}>{{ f.label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="rb-tn">How many top categories</label><input class="input" id="rb-tn" type="number" name="top_n" min="1" max="20" value="{{ cfg.top_n or 3 }}"></div>
+    </div>
+    {% elif s.type == "tickets" %}
+    <div class="card">
+      <h2><span class="n">3</span> Columns</h2>
+      <p class="caption">Tickets created, closed or still open in the period (up to 60). Each row also gets a Notes column.</p>
+      {% set chosen = cfg.columns or [] %}
+      {% for k in ["title", "number", "created", "closed", "status", "owner"] %}<label class="check"><input type="checkbox" name="columns" value="{{ k }}" {% if k in chosen %}checked{% endif %}><span>{{ column_label(ts.screen if ts else None, k) }}</span></label>{% endfor %}
+      {% for f in columns if f.key not in ["title", "number", "created", "closed", "status", "owner"] %}<label class="check"><input type="checkbox" name="columns" value="{{ f.key }}" {% if f.key in chosen %}checked{% endif %}><span>{{ f.label }}</span></label>{% endfor %}
+    </div>
+    {% elif s.type == "chart" %}
+    <div class="card">
+      <h2><span class="n">3</span> Chart</h2>
+      <div class="field"><label for="rb-sk">Count tickets created by</label><select class="input select" id="rb-sk" name="series_key"><option value="">(total only)</option>{% for f in options %}<option value="{{ f.key }}" {% if cfg.series_key == f.key %}selected{% endif %}>{{ f.label }}</option>{% endfor %}</select><span class="caption">The 6 biggest values become the series.</span></div>
+      <div class="field"><label for="rb-np">Periods (this one and the ones before)</label><input class="input" id="rb-np" type="number" name="periods" min="1" max="12" value="{{ cfg.periods or 3 }}"></div>
+    </div>
+    {% endif %}
+  {% endif %}
+    <div class="card">
+      <h2><span class="n">{{ 4 if s.type != "text" else 1 }}</span> Notes</h2>
+      <label class="check"><input type="checkbox" name="show_notes" value="1" {% if cfg.show_notes or s.type in ('chart', 'text') %}checked{% endif %} {% if s.type == 'text' %}disabled{% endif %}><span>A Markdown notes box under the section{% if s.type == 'chart' %} (Highlights){% endif %}</span></label>
+    </div>
+  </div>
+  <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">Cancel</a><button class="btn btn-primary" type="submit">Save settings and refill</button></div>
+</form>
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

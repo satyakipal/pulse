@@ -1,0 +1,1129 @@
+"""Report builder: monthly, weekly and custom-range reports that the system fills from data and
+people finish in the portal.
+
+A report is a list of sections. Every section is filled from Pulse when the report is built
+(and again on "Refresh from data"); every number, cell and title can then be changed by hand.
+A value that someone changed is kept on refresh: each editable value stores what the data said
+(`data`) next to what is shown (`value`), so the page can mark edited values and switch them
+back. Notes are Markdown, typed by hand or fetched from a ticket's follow-up timeline
+(its comments).
+
+Collections
+  rb_reports   one document per report (the current draft, its sections, finals made from it)
+  rb_versions  a snapshot of the sections at every save (draft history, restore)
+  rb_finals    the generated, clean report (HTML) of each final version
+
+Section types
+  summary  KPI cards, open tickets by age per group field, top categories (new and resolved)
+  tickets  KPI cards and a ticket table with a Markdown note per ticket
+  chart    KPI cards, a bar/line chart of tickets per period by a field, and highlights
+  text     a Markdown text block only
+"""
+import html
+import re
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
+
+from pymongo import ReturnDocument
+
+from . import timefmt
+from .indexing import hide_cancelled, status_field
+from .screens import ScreenRepository
+from .util import new_id, utcnow
+
+KINDS = [("monthly", "Monthly"), ("weekly", "Weekly"), ("custom", "Custom range")]
+TYPES = [("summary", "Ticket summary: KPIs, open tickets by age, top categories"),
+         ("tickets", "Ticket list: KPIs and tickets with notes"),
+         ("chart", "Dashboard: KPIs, chart and highlights"),
+         ("text", "Text only")]
+KPIS = [("open", "Open tickets", "at end of period"), ("new", "New tickets", "this period"),
+        ("resolved", "Resolved", "this period"), ("closed", "Closed tickets", "this period"),
+        ("avg", "Avg resolution time", "past 3 periods")]
+DEFAULT_KPIS = {"summary": ["open", "new", "closed"], "tickets": ["open", "new", "resolved", "closed", "avg"],
+                "chart": ["open", "new", "resolved", "closed", "avg"], "text": []}
+CHART_TYPES = [("grouped", "Grouped bars"), ("stacked", "Stacked bars"), ("line", "Line"), ("table", "Table only")]
+AGE_BUCKETS = [("0–14", 0, 14), ("15–30", 15, 30), (">30", 31, None)]
+RESOLVED_RX = re.compile(r"resolv|monitor", re.I)
+GROUP_HINT = re.compile(r"entity", re.I)
+CATEGORY_HINT = re.compile(r"categor", re.I)
+PRIORITY_HINT = re.compile(r"priority|severity", re.I)
+MAX_TICKETS = 60         # rows a ticket list fills from data
+MAX_AGE_ROWS = 30
+MAX_SERIES = 6
+KEEP_VERSIONS = 100
+MAX_CUSTOM_DAYS = 366
+OPTION_CONTROLS = ("dropdown", "radio", "multidropdown", "multiselect")
+SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
+
+
+class BuilderError(ValueError):
+    pass
+
+
+# ------------------------------------------------------------------ periods
+def _aware(d: Optional[datetime]) -> Optional[datetime]:
+    if d is None:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def _start(day: date) -> datetime:
+    return timefmt.local_day_start_utc(datetime(day.year, day.month, day.day))
+
+
+def _month_add(day: date, months: int) -> date:
+    y, m = divmod(day.year * 12 + day.month - 1 + months, 12)
+    return date(y, m + 1, 1)
+
+
+def _fmt_range(a: date, b: date) -> str:
+    """Inclusive local dates as "8–14 Dec 2026", "28 Nov – 4 Dec 2026", "1 Dec 2026 – 3 Jan 2027"."""
+    if a == b:
+        return "%d %s" % (a.day, a.strftime("%b %Y"))
+    if a.year != b.year:
+        return "%d %s – %d %s" % (a.day, a.strftime("%b %Y"), b.day, b.strftime("%b %Y"))
+    if a.month != b.month:
+        return "%d %s – %d %s" % (a.day, a.strftime("%b"), b.day, b.strftime("%b %Y"))
+    return "%d–%d %s" % (a.day, b.day, b.strftime("%b %Y"))
+
+
+def period(kind: str, value: str = "", date_from: str = "", date_to: str = "",
+           today: Optional[date] = None) -> Dict:
+    """The report window. monthly: value "YYYY-MM"; weekly: value = any date in the week
+    ("YYYY-MM-DD"); custom: date_from/date_to inclusive. Empty value = the last full month/week.
+
+    Returns {kind, key, label, start, end (UTC, end exclusive), first, last (local dates),
+    prev_label, prev_start, prev_end, days}."""
+    today = today or timefmt.now_local().date()
+    if kind == "monthly":
+        if value:
+            m = re.fullmatch(r"(\d{4})-(\d{2})", value.strip())
+            if not m or not 1 <= int(m.group(2)) <= 12:
+                raise BuilderError("Pick a month.")
+            first = date(int(m.group(1)), int(m.group(2)), 1)
+        else:
+            first = _month_add(date(today.year, today.month, 1), -1)
+        nxt = _month_add(first, 1)
+        last = nxt - timedelta(days=1)
+        pfirst = _month_add(first, -1)
+        out = {"label": first.strftime("%b %Y"), "prev_label": pfirst.strftime("%b %Y"),
+               "first": first, "last": last, "pfirst": pfirst, "plast": first - timedelta(days=1),
+               "key": first.strftime("%Y-%m")}
+    elif kind == "weekly":
+        if value:
+            try:
+                day = datetime.strptime(value.strip(), "%Y-%m-%d").date()
+            except ValueError:
+                raise BuilderError("Pick a week.")
+        else:
+            day = today - timedelta(days=7)
+        first = day - timedelta(days=day.weekday())
+        last = first + timedelta(days=6)
+        pfirst, plast = first - timedelta(days=7), first - timedelta(days=1)
+        out = {"label": _fmt_range(first, last), "prev_label": _fmt_range(pfirst, plast),
+               "first": first, "last": last, "pfirst": pfirst, "plast": plast, "key": first.isoformat()}
+    elif kind == "custom":
+        try:
+            first = datetime.strptime((date_from or "").strip(), "%Y-%m-%d").date()
+            last = datetime.strptime((date_to or "").strip(), "%Y-%m-%d").date()
+        except ValueError:
+            raise BuilderError("Pick both dates of the custom range.")
+        if last < first:
+            raise BuilderError("The end date is before the start date.")
+        days = (last - first).days + 1
+        if days > MAX_CUSTOM_DAYS:
+            raise BuilderError("A custom range can be at most one year.")
+        pfirst, plast = first - timedelta(days=days), first - timedelta(days=1)
+        out = {"label": _fmt_range(first, last), "prev_label": _fmt_range(pfirst, plast),
+               "first": first, "last": last, "pfirst": pfirst, "plast": plast,
+               "key": "%s_%s" % (first.isoformat(), last.isoformat())}
+    else:
+        raise BuilderError("Pick monthly, weekly or a custom range.")
+    out.update(kind=kind, start=_start(out["first"]), end=_start(out["last"] + timedelta(days=1)),
+               prev_start=_start(out["pfirst"]), prev_end=_start(out["plast"] + timedelta(days=1)),
+               days=(out["last"] - out["first"]).days + 1)
+    return out
+
+
+def _shift(p: Dict, back: int) -> Tuple[datetime, datetime, str]:
+    """The window `back` periods before the report's (0 = the report's own)."""
+    if p["kind"] == "monthly":
+        first = _month_add(p["first"], -back)
+        nxt = _month_add(first, 1)
+        return _start(first), _start(nxt), first.strftime("%b %Y")
+    first = p["first"] - timedelta(days=p["days"] * back)
+    last = first + timedelta(days=p["days"] - 1)
+    label = _fmt_range(first, last) if p["kind"] == "custom" or p["days"] != 7 else \
+        "%d %s" % (first.day, first.strftime("%b"))
+    return _start(first), _start(last + timedelta(days=1)), label
+
+
+def stored_period(report: dict) -> Dict:
+    p = dict(report["period"])
+    for k in ("first", "last", "pfirst", "plast"):
+        if isinstance(p.get(k), str):
+            p[k] = datetime.strptime(p[k], "%Y-%m-%d").date()
+    for k in ("start", "end", "prev_start", "prev_end"):
+        p[k] = _aware(p.get(k))
+    return p
+
+
+def _period_doc(p: Dict) -> Dict:
+    out = dict(p)
+    for k in ("first", "last", "pfirst", "plast"):
+        out[k] = p[k].isoformat()
+    return out
+
+
+# ------------------------------------------------------------------ markdown
+_INLINE = [
+    (re.compile(r"\*\*(.+?)\*\*"), r"<strong>\1</strong>"),
+    (re.compile(r"\+\+(.+?)\+\+"), r"<u>\1</u>"),
+    (re.compile(r"==(.+?)=="), r"<mark>\1</mark>"),
+    (re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])"), r"<em>\1</em>"),
+    (re.compile(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])"), r"<em>\1</em>"),
+    (re.compile(r"`([^`]+)`"), r"<code>\1</code>"),
+]
+_LINK = re.compile(r"\[([^\]]+)\]\((https?://[^)\s\"']+)\)")
+
+
+def _inline(text: str) -> str:
+    out = html.escape(text, quote=True)
+    out = _LINK.sub(r'<a href="\2" rel="noopener">\1</a>', out)
+    for rx, rep in _INLINE:
+        out = rx.sub(rep, out)
+    return out
+
+
+def md_html(src: Optional[str]) -> str:
+    """Safe Markdown subset to HTML: **bold**, *italic* or _italic_, ++underline++, ==highlight==,
+    `code`, [links](https://…), - bullet and 1. numbered lists, # headings, blank-line paragraphs.
+    Everything is escaped first, so no HTML from the text gets through."""
+    out, para, lst = [], [], None
+
+    def flush_para():
+        if para:
+            out.append("<p>%s</p>" % "<br>".join(_inline(x) for x in para))
+            del para[:]
+
+    for line in (src or "").replace("\r\n", "\n").split("\n"):
+        m_ul = re.match(r"^\s*[-*]\s+(.*)", line)
+        m_ol = re.match(r"^\s*\d+[.)]\s+(.*)", line)
+        if m_ul or m_ol:
+            flush_para()
+            kind = "ul" if m_ul else "ol"
+            if lst != kind:
+                if lst:
+                    out.append("</%s>" % lst)
+                out.append("<%s>" % kind)
+                lst = kind
+            out.append("<li>%s</li>" % _inline((m_ul or m_ol).group(1)))
+            continue
+        if lst:
+            out.append("</%s>" % lst)
+            lst = None
+        m_h = re.match(r"^(#{1,3})\s+(.*)", line)
+        if m_h:
+            flush_para()
+            out.append("<h%d>%s</h%d>" % (len(m_h.group(1)) + 3, _inline(m_h.group(2)), len(m_h.group(1)) + 3))
+        elif line.strip() in ("---", "***"):
+            flush_para()
+            out.append("<hr>")
+        elif line.strip():
+            para.append(line.strip())
+        else:
+            flush_para()
+    flush_para()
+    if lst:
+        out.append("</%s>" % lst)
+    return "".join(out)
+
+
+def md_pdf(src: Optional[str]) -> str:
+    """The same Markdown for fpdf2's markdown cells: **bold**, __italic__, --underline--."""
+    text = src or ""
+    text = text.replace("--", "–")  # fpdf reads -- as underline
+    text = _LINK.sub(r"\1 (\2)", text)
+    text = re.sub(r"\+\+(.+?)\+\+", r"--\1--", text)
+    text = re.sub(r"\*\*(.+?)\*\*", "\x01\\1\x01", text)
+    text = re.sub(r"==(.+?)==", "\x01\\1\x01", text)
+    text = re.sub(r"(?<![\w_])_(?!\s)(.+?)(?<!\s)_(?![\w_])", "\x02\\1\x02", text)
+    text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", "\x02\\1\x02", text)
+    text = text.replace("\x01", "**").replace("\x02", "__")
+    text = re.sub(r"`([^`]+)`", r"\1", text)
+    text = re.sub(r"^\s*#{1,3}\s+(.*)$", r"**\1**", text, flags=re.M)
+    text = re.sub(r"^\s*[-*]\s+", u"• ", text, flags=re.M)
+    return text.strip()
+
+
+def md_plain(src: Optional[str]) -> str:
+    text = _LINK.sub(r"\1", src or "")
+    text = re.sub(r"\*\*|\+\+|==|`", "", text)
+    text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", text)
+    return text.strip()
+
+
+# ------------------------------------------------------------------ ticket sets
+def screens_of(db, parent_id) -> List[dict]:
+    from .bulk_update import screens_of as ids
+
+    return [s for s in (db.screens.find_one({"_id": sid}) for sid in ids(db, parent_id)) if s]
+
+
+def main_screen(screens: List[dict]) -> Optional[dict]:
+    return next((s for s in screens if status_field(s)), screens[0] if screens else None)
+
+
+def option_fields(screen: Optional[dict]) -> List[dict]:
+    return [f for f in ScreenRepository.fields(screen) if f["control"] in OPTION_CONTROLS and f.get("options")] \
+        if screen else []
+
+
+def column_fields(screen: Optional[dict]) -> List[dict]:
+    skip = ("file", "table", "markdown", "textarea")
+    return [f for f in ScreenRepository.fields(screen) if f["control"] not in skip] if screen else []
+
+
+def _labels(field: Optional[dict]) -> Dict:
+    return {o["value"]: o["label"] for o in (field or {}).get("options", [])}
+
+
+def _field(screen: Optional[dict], key: str) -> Optional[dict]:
+    if not screen or not key:
+        return None
+    return next((f for f in ScreenRepository.fields(screen) if f["key"] == key), None)
+
+
+class TicketSet:
+    """The tickets of one section: a ticket type (parent menu), optionally narrowed by one
+    option field = value. Cancelled tickets are left out."""
+
+    def __init__(self, db, cfg: Dict):
+        from bson import ObjectId
+
+        self.db = db
+        pid = cfg.get("parent_id")
+        try:
+            pid = ObjectId(pid) if isinstance(pid, str) else pid
+        except Exception:
+            pid = None
+        self.parent = db.menus.find_one({"_id": pid}) if pid else None
+        self.screens = screens_of(db, pid) if self.parent else []
+        self.screen = main_screen(self.screens)
+        self.sf = status_field(self.screen) if self.screen else None
+        self.base: Dict = {"screen_id": {"$in": [s["_id"] for s in self.screens]}, "deleted": {"$ne": True}}
+        hidden = hide_cancelled(self.screens)
+        if hidden:
+            self.base.update(hidden)
+        self.filter_field = _field(self.screen, cfg.get("filter_key", ""))
+        if self.filter_field and cfg.get("filter_value") not in (None, ""):
+            self.base["data." + self.filter_field["key"]] = cfg["filter_value"]
+        self.resolved_values = [o["value"] for o in (self.sf or {}).get("options", [])
+                                if RESOLVED_RX.search(o["label"])]
+
+    @property
+    def ok(self) -> bool:
+        return self.screen is not None
+
+    def q(self, **extra) -> Dict:
+        out = dict(self.base)
+        if "$and" in extra:
+            out["$and"] = list(out.get("$and", [])) + extra.pop("$and")
+        out.update(extra)
+        return out
+
+    def open_at(self, end: datetime) -> Dict:
+        return self.q(created_at={"$lt": end}, **{"$and": [{"$or": [{"closed_at": None}, {"closed_at": {"$gte": end}}]}]})
+
+    def count(self, query: Dict) -> int:
+        return self.db.records.count_documents(query)
+
+    def kpi(self, key: str, start: datetime, end: datetime, span: timedelta) -> str:
+        sk = "data." + self.sf["key"] if self.sf else None
+        if key == "open":
+            return str(self.count(self.open_at(end)))
+        if key == "new":
+            return str(self.count(self.q(created_at={"$gte": start, "$lt": end})))
+        if key == "resolved":
+            if not sk or not self.resolved_values:
+                return "0"
+            return str(self.count(self.q(**{sk: {"$in": self.resolved_values},
+                                            "updated_at": {"$gte": start, "$lt": end}})))
+        if key == "closed":
+            extra = {sk: {"$nin": self.resolved_values}} if sk and self.resolved_values else {}
+            return str(self.count(self.q(closed_at={"$gte": start, "$lt": end}, **extra)))
+        if key == "avg":
+            since = end - span * 3
+            total, n = 0.0, 0
+            for r in self.db.records.find(self.q(closed_at={"$gte": since, "$lt": end}),
+                                          {"created_at": 1, "closed_at": 1}).limit(20000):
+                a, b = _aware(r.get("created_at")), _aware(r.get("closed_at"))
+                if a and b and b >= a:
+                    total += (b - a).total_seconds() / 86400.0
+                    n += 1
+            return ("%d days" % round(total / n)) if n else "–"
+        return ""
+
+
+# ------------------------------------------------------------------ data per section
+def _cell(value) -> Dict:
+    v = "" if value is None else str(value)
+    return {"value": v, "data": v}
+
+
+def _kpis(ts: TicketSet, p: Dict, keys: List[str]) -> List[Dict]:
+    span = p["end"] - p["start"]
+    out = []
+    for key, label, sub in KPIS:
+        if key not in keys:
+            continue
+        if p["kind"] == "monthly" and key in ("open",):
+            sub = "at end of month"
+        elif p["kind"] == "monthly" and key in ("new", "resolved", "closed"):
+            sub = "this month"
+        elif p["kind"] == "weekly" and key in ("new", "resolved", "closed"):
+            sub = "this week"
+        cur = ts.kpi(key, p["start"], p["end"], span)
+        prev = ts.kpi(key, p["prev_start"], p["prev_end"], span)
+        out.append({"key": key, "label": _cell(label), "sub": _cell(sub), "value": _cell(cur), "prev": _cell(prev)})
+    return out
+
+
+def _age_table(ts: TicketSet, p: Dict, group_key: str) -> Dict:
+    gf = _field(ts.screen, group_key)
+    labels = _labels(gf)
+    agg = defaultdict(lambda: [0, 0, 0])
+    for r in ts.db.records.find(ts.open_at(p["end"]), {"created_at": 1, "data": 1}):
+        made = _aware(r.get("created_at"))
+        days = (p["end"] - made).days if made else 0
+        idx = 0 if days <= 14 else (1 if days <= 30 else 2)
+        vals = r.get("data", {}).get(gf["key"]) if gf else None
+        vals = vals if isinstance(vals, list) else [vals]
+        for v in vals or [None]:
+            agg[labels.get(v, "Not set") if v not in (None, "") else "Not set"][idx] += 1
+    rows = sorted(agg.items(), key=lambda kv: (-sum(kv[1]), kv[0]))
+    if len(rows) > MAX_AGE_ROWS:
+        rest = [0, 0, 0]
+        for _, v in rows[MAX_AGE_ROWS - 1:]:
+            rest = [a + b for a, b in zip(rest, v)]
+        rows = rows[:MAX_AGE_ROWS - 1] + [("Other", rest)]
+    head = [gf["label"] if gf else "Group"] + [b[0] for b in AGE_BUCKETS] + ["Total"]
+    body = [{"id": "d:" + name, "cells": [_cell(name)] + [_cell(n or "") for n in v] + [_cell(sum(v))],
+             "hidden": False, "manual": False} for name, v in rows]
+    return {"title": _cell("Open tickets by age (days)"), "head": [_cell(h) for h in head], "rows": body,
+            "totals": True, "numeric_from": 1}
+
+
+def _top(ts: TicketSet, p: Dict, cat_key: str, closed: bool, n: int) -> Dict:
+    cf = _field(ts.screen, cat_key)
+    labels = _labels(cf)
+    if closed:
+        q = ts.q(closed_at={"$gte": p["start"], "$lt": p["end"]})
+    else:
+        q = ts.q(created_at={"$gte": p["start"], "$lt": p["end"]})
+    c, total = Counter(), 0
+    for r in ts.db.records.find(q, {"data": 1}):
+        total += 1
+        v = r.get("data", {}).get(cf["key"]) if cf else None
+        for x in (v if isinstance(v, list) else [v]):
+            c[labels.get(x, str(x)) if x not in (None, "") else "Not set"] += 1
+    rows = [{"id": "d:" + k, "cells": [_cell(k), _cell(v), _cell("%.1f%%" % (v * 100.0 / total) if total else "")],
+             "hidden": False, "manual": False} for k, v in c.most_common(n)]
+    title = "Resolved tickets · top categories" if closed else "New tickets · top categories"
+    return {"title": _cell(title), "head": [_cell(cf["label"] if cf else "Category"), _cell("Count"), _cell("%")],
+            "rows": rows, "totals": False}
+
+
+def ticket_columns(screen: Optional[dict]) -> List[str]:
+    """Default columns of a ticket list: title, entity/priority option fields, reported, status."""
+    cols = ["title"]
+    for f in option_fields(screen):
+        if (GROUP_HINT.search(f["label"]) or PRIORITY_HINT.search(f["label"])) and len(cols) < 4:
+            cols.append(f["key"])
+    return cols + ["created", "status"]
+
+
+def column_label(screen: Optional[dict], key: str) -> str:
+    fixed = {"number": "Ticket", "title": "Issue", "created": "Reported", "status": "Status",
+             "owner": "Owner", "closed": "Closed"}
+    if key in fixed:
+        return fixed[key]
+    f = _field(screen, key)
+    return f["label"] if f else key
+
+
+def _cell_for(ts: TicketSet, r: dict, key: str) -> str:
+    from .audit import record_title
+    from .records import display_value, user_directory
+
+    d = r.get("data", {})
+    if key == "title":
+        title = record_title(ts.screen, r)
+        return ("%s · %s" % (r.get("number", ""), title)).strip(" ·") if title else r.get("number", "")
+    if key == "number":
+        return r.get("number", "")
+    if key == "created":
+        return timefmt.fmt(r.get("created_at"), "%d %b %Y", with_label=False)
+    if key == "closed":
+        return timefmt.fmt(r.get("closed_at"), "%d %b %Y", with_label=False)
+    if key == "status":
+        return _labels(ts.sf).get(d.get(ts.sf["key"]), "") if ts.sf else ""
+    if key == "owner":
+        u = r.get("owner") or r.get("created_by") or ""
+        return (user_directory().get(u) or {}).get("name", u)
+    f = _field(ts.screen, key)
+    if not f:
+        return ""
+    v = d.get(key)
+    if isinstance(v, datetime):
+        return v.strftime("%d %b %Y")
+    return display_value(f, v)
+
+
+def _tickets(ts: TicketSet, p: Dict, columns: List[str]) -> Dict:
+    q = ts.q(**{"$and": [{"$or": [
+        {"created_at": {"$gte": p["start"], "$lt": p["end"]}},
+        {"closed_at": {"$gte": p["start"], "$lt": p["end"]}},
+        {"created_at": {"$lt": p["end"]}, "closed_at": None},
+    ]}]})
+    rows = []
+    for r in ts.db.records.find(q).sort("created_at", 1).limit(MAX_TICKETS):
+        rows.append({"id": "r:%s" % r["_id"], "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]),
+                     "number": r.get("number", ""),
+                     "cells": [_cell(_cell_for(ts, r, k)) for k in columns], "note": "",
+                     "hidden": False, "manual": False})
+    return {"title": _cell(""), "head": [_cell(column_label(ts.screen, k)) for k in columns], "rows": rows,
+            "totals": False, "keys": columns}
+
+
+def _chart(ts: TicketSet, p: Dict, series_key: str, periods: int) -> Dict:
+    sf = _field(ts.screen, series_key)
+    labels = _labels(sf)
+    windows = [_shift(p, back) for back in range(periods - 1, -1, -1)]
+    counts = []
+    for a, b, _ in windows:
+        c = Counter()
+        for r in ts.db.records.find(ts.q(created_at={"$gte": a, "$lt": b}), {"data": 1}):
+            v = r.get("data", {}).get(sf["key"]) if sf else None
+            for x in (v if isinstance(v, list) else [v]):
+                c[labels.get(x, str(x)) if x not in (None, "") else "Not set"] += 1
+        counts.append(c)
+    totals = Counter()
+    for c in counts:
+        totals.update(c)
+    names = [k for k, _ in totals.most_common(MAX_SERIES)] if sf else []
+    if not sf:
+        names = ["Tickets created"]
+        counts = [Counter({"Tickets created": sum(c.values())}) for c in counts]
+    return {"title": _cell("Tickets by %s · last %d periods" % (sf["label"].lower(), periods) if sf
+                           else "Tickets created · last %d periods" % periods),
+            "periods": [_cell(w[2]) for w in windows],
+            "series": [{"id": "d:" + n, "name": _cell(n), "values": [_cell(c.get(n, 0)) for c in counts],
+                        "hidden": False, "manual": False} for n in names],
+            "type": "grouped", "show_values": True}
+
+
+def default_config(db, type_: str, parent_id=None, filter_key: str = "", filter_value: str = "") -> Dict:
+    cfg = {"parent_id": str(parent_id) if parent_id else "", "filter_key": filter_key, "filter_value": filter_value,
+           "group_key": "", "category_key": "", "series_key": "", "columns": [], "top_n": 3, "periods": 3,
+           "kpis": list(DEFAULT_KPIS.get(type_, [])), "show_age": True, "show_top_new": True,
+           "show_top_res": True, "show_notes": type_ == "text"}
+    ts = TicketSet(db, cfg) if parent_id else None
+    if ts and ts.ok:
+        fields = option_fields(ts.screen)
+        cfg["group_key"] = next((f["key"] for f in fields if GROUP_HINT.search(f["label"])), "")
+        cfg["category_key"] = next((f["key"] for f in fields if CATEGORY_HINT.search(f["label"])), "")
+        cfg["series_key"] = cfg["category_key"] or cfg["group_key"]
+        cfg["columns"] = ticket_columns(ts.screen)
+    return cfg
+
+
+def fill(db, section: Dict, p: Dict) -> Dict:
+    """What the data says for one section (a fresh copy, nothing edited)."""
+    cfg = section["config"]
+    out: Dict = {"kpis": [], "tables": {}, "chart": None}
+    if section["type"] == "text":
+        return out
+    ts = TicketSet(db, cfg)
+    if not ts.ok:
+        return out
+    out["kpis"] = _kpis(ts, p, cfg.get("kpis") or [])
+    if section["type"] == "summary":
+        if cfg.get("show_age", True):
+            out["tables"]["age"] = _age_table(ts, p, cfg.get("group_key", ""))
+        if cfg.get("show_top_new", True):
+            out["tables"]["top_new"] = _top(ts, p, cfg.get("category_key", ""), False, int(cfg.get("top_n") or 3))
+        if cfg.get("show_top_res", True):
+            out["tables"]["top_res"] = _top(ts, p, cfg.get("category_key", ""), True, int(cfg.get("top_n") or 3))
+    elif section["type"] == "tickets":
+        out["tables"]["tickets"] = _tickets(ts, p, cfg.get("columns") or ticket_columns(ts.screen))
+    elif section["type"] == "chart":
+        out["chart"] = _chart(ts, p, cfg.get("series_key", ""), max(1, min(12, int(cfg.get("periods") or 3))))
+    return out
+
+
+# ------------------------------------------------------------------ merging (refresh keeps edits)
+def _edited(c: Optional[Dict]) -> bool:
+    return bool(c) and c.get("value") != c.get("data")
+
+
+def _merge_cell(old: Optional[Dict], new: Dict) -> Dict:
+    if old and _edited(old):
+        return {"value": old["value"], "data": new["data"]}
+    return dict(new)
+
+
+def _merge_rows(old_rows: List[Dict], new_rows: List[Dict]) -> List[Dict]:
+    old_by = {r["id"]: r for r in old_rows}
+    out = []
+    seen = set()
+    for r in new_rows:
+        o = old_by.get(r["id"])
+        if o:
+            cells = [_merge_cell(o["cells"][i] if i < len(o["cells"]) else None, c) for i, c in enumerate(r["cells"])]
+            r = dict(r, cells=cells, hidden=o.get("hidden", False), note=o.get("note", r.get("note", "")))
+        out.append(r)
+        seen.add(r["id"])
+    # rows no longer in the data: keep manual ones and ones someone wrote in
+    for o in old_rows:
+        if o["id"] in seen:
+            continue
+        if o.get("manual") or o.get("note") or any(_edited(c) for c in o["cells"]):
+            out.append(dict(o, gone=not o.get("manual")))
+    # keep the order people chose: old order first, new rows after
+    order = {r["id"]: i for i, r in enumerate(old_rows)}
+    pos = {r["id"]: n for n, r in enumerate(out)}
+    return sorted(out, key=lambda r: order.get(r["id"], len(order) + pos[r["id"]]))
+
+
+def _merge_table(old: Optional[Dict], new: Dict) -> Dict:
+    if not old:
+        return new
+    head = [_merge_cell(old["head"][i] if i < len(old.get("head", [])) and len(old["head"]) == len(new["head"])
+                        else None, h) for i, h in enumerate(new["head"])]
+    rows = new["rows"] if old.get("keys") != new.get("keys") and new.get("keys") is not None else \
+        _merge_rows(old.get("rows", []), new["rows"])
+    if old.get("keys") != new.get("keys") and new.get("keys") is not None:  # columns changed: keep notes
+        notes = {r["id"]: r.get("note", "") for r in old.get("rows", [])}
+        rows = [dict(r, note=notes.get(r["id"], "")) for r in rows]
+    return dict(new, title=_merge_cell(old.get("title"), new["title"]), head=head, rows=rows)
+
+
+def merge(old: Dict, new: Dict) -> Dict:
+    """New data with every hand edit of `old` kept."""
+    kp = {k["key"]: k for k in old.get("kpis", [])}
+    kpis = []
+    for k in new.get("kpis", []):
+        o = kp.get(k["key"])
+        kpis.append({"key": k["key"], **{f: _merge_cell(o.get(f) if o else None, k[f]) for f in ("label", "sub", "value", "prev")}})
+    tables = {name: _merge_table(old.get("tables", {}).get(name), t) for name, t in new.get("tables", {}).items()}
+    chart = new.get("chart")
+    oc = old.get("chart")
+    if chart and oc:
+        os_ = {s["id"]: s for s in oc.get("series", [])}
+        series = []
+        same_periods = [p["data"] for p in oc.get("periods", [])] == [p["data"] for p in chart["periods"]]
+        for s in chart["series"]:
+            o = os_.get(s["id"])
+            if o:
+                vals = [_merge_cell(o["values"][i] if same_periods and i < len(o["values"]) else None, v)
+                        for i, v in enumerate(s["values"])]
+                s = dict(s, name=_merge_cell(o["name"], s["name"]), values=vals, hidden=o.get("hidden", False))
+            series.append(s)
+        for o in oc.get("series", []):
+            if o.get("manual") and same_periods:
+                series.append(o)
+        chart = dict(chart, title=_merge_cell(oc.get("title"), chart["title"]),
+                     periods=[_merge_cell(oc["periods"][i] if same_periods else None, p) for i, p in enumerate(chart["periods"])],
+                     series=series, type=oc.get("type", chart["type"]), show_values=oc.get("show_values", True))
+    return {"kpis": kpis, "tables": tables, "chart": chart}
+
+
+def recount(table: Dict) -> None:
+    """Totals column and row of an age table, from the cells as edited."""
+    if not table or not table.get("totals"):
+        return
+    start = table.get("numeric_from", 1)
+    for r in table["rows"]:
+        nums = [_num(c["value"]) for c in r["cells"][start:-1]]
+        r["cells"][-1]["value"] = str(sum(n for n in nums if n is not None))
+
+
+def totals_row(table: Dict) -> List[str]:
+    start = table.get("numeric_from", 1)
+    n = len(table["head"])
+    sums = [0] * n
+    for r in table["rows"]:
+        if r.get("hidden"):
+            continue
+        for i in range(start, n):
+            v = _num(r["cells"][i]["value"]) if i < len(r["cells"]) else None
+            sums[i] += v or 0
+    return ["Grand total"] + [str(s) for s in sums[1:]]
+
+
+def _num(v) -> Optional[float]:
+    try:
+        x = float(str(v).replace(",", "").strip())
+        return int(x) if x.is_integer() else x
+    except (TypeError, ValueError):
+        return None
+
+
+# ------------------------------------------------------------------ reports
+def _next_ref(db) -> str:
+    local = timefmt.now_local()
+    doc = db.counters.find_one_and_update(
+        {"screen_id": None, "field": "report_builder_no", "period": local.strftime("%Y-%m")},
+        {"$inc": {"seq": 1}}, upsert=True, return_document=ReturnDocument.AFTER)
+    return "RP-%s-%03d" % (local.strftime("%m-%y"), doc["seq"])
+
+
+def new_section(db, type_: str, title: str, cfg: Dict) -> Dict:
+    if type_ not in dict(TYPES):
+        raise BuilderError("Pick a section type.")
+    return {"id": new_id(), "type": type_, "title": {"value": title, "data": title}, "config": cfg,
+            "notes": "", "notes_title": "Highlights" if type_ == "chart" else "Notes",
+            "hidden": False, "rev": 0, "content": {"kpis": [], "tables": {}, "chart": None}}
+
+
+def template_sections(db) -> List[Dict]:
+    """Sections a new report starts with: the saved template, else one ticket summary per ticket type."""
+    from .menus import MenuRepository
+
+    tpl = db.settings.find_one({"_id": "report_builder_template"})
+    if tpl and tpl.get("sections"):
+        return [new_section(db, s["type"], s["title"], dict(s["config"])) for s in tpl["sections"]]
+    out = []
+    for p in MenuRepository(db).parents():
+        if p.get("active", True) and screens_of(db, p["_id"]):
+            out.append(new_section(db, "summary", p["name"], default_config(db, "summary", p["_id"])))
+    return out
+
+
+def save_template(db, report: dict, by: str) -> int:
+    secs = [{"type": s["type"], "title": s["title"]["value"], "config": s["config"]} for s in report["sections"]]
+    db.settings.update_one({"_id": "report_builder_template"},
+                           {"$set": {"sections": secs, "by": by, "at": utcnow()}}, upsert=True)
+    return len(secs)
+
+
+def create(db, kind: str, p: Dict, by: str, sections: Optional[List[Dict]] = None, title: str = "") -> dict:
+    secs = sections if sections is not None else template_sections(db)
+    for s in secs:
+        s["content"] = fill(db, s, p)
+    name = title.strip() or "%s report · %s" % (dict(KINDS)[kind].replace(" range", ""), p["label"])
+    now = utcnow()
+    doc = {"ref": _next_ref(db), "title": name[:160], "kind": kind, "period": _period_doc(p), "sections": secs,
+           "state": "draft", "version": 1, "created_by": by, "created_at": now, "updated_by": by,
+           "updated_at": now, "editors": [by], "finals": [], "data_at": now}
+    doc["_id"] = db.rb_reports.insert_one(doc).inserted_id
+    _snapshot(db, doc, by, "Report built from data")
+    return doc
+
+
+def get(db, report_id) -> Optional[dict]:
+    from .util import oid
+
+    rid = oid(report_id) if isinstance(report_id, str) else report_id
+    return db.rb_reports.find_one({"_id": rid}) if rid else None
+
+
+def section(report: dict, sid: str) -> Optional[dict]:
+    return next((s for s in report["sections"] if s["id"] == sid), None)
+
+
+def _snapshot(db, report: dict, by: str, what: str) -> None:
+    db.rb_versions.insert_one({"report_id": report["_id"], "version": report["version"], "at": utcnow(),
+                               "by": by, "what": what[:200], "sections": report["sections"],
+                               "title": report["title"]})
+    old = list(db.rb_versions.find({"report_id": report["_id"]}, {"_id": 1}).sort("version", -1).skip(KEEP_VERSIONS))
+    if old:
+        db.rb_versions.delete_many({"_id": {"$in": [o["_id"] for o in old]}})
+
+
+def store(db, report: dict, by: str, what: str, expect_version: Optional[int] = None) -> dict:
+    """Save the report's sections as the next version. With expect_version, refuse when someone
+    else saved in between."""
+    q = {"_id": report["_id"]}
+    if expect_version is not None:
+        q["version"] = expect_version
+    nxt = (expect_version if expect_version is not None else report["version"]) + 1
+    res = db.rb_reports.update_one(q, {"$set": {"sections": report["sections"], "title": report["title"],
+                                                "version": nxt, "updated_by": by, "updated_at": utcnow(),
+                                                **({"data_at": report["data_at"]} if report.get("data_at") else {})},
+                                       "$addToSet": {"editors": by}})
+    if not res.matched_count:
+        raise BuilderError("Someone else saved this report while you were editing. Your changes were not "
+                           "saved: open it again to see the latest version.")
+    report["version"] = nxt
+    _snapshot(db, report, by, what)
+    return report
+
+
+def refresh(db, report: dict, by: str, only: Optional[str] = None) -> dict:
+    p = stored_period(report)
+    for s in report["sections"]:
+        if only and s["id"] != only:
+            continue
+        s["content"] = merge(s.get("content") or {}, fill(db, s, p))
+    report["data_at"] = utcnow()
+    return report
+
+
+def versions(db, report_id) -> List[dict]:
+    return list(db.rb_versions.find({"report_id": report_id}, {"sections": 0}).sort("version", -1).limit(KEEP_VERSIONS))
+
+
+def restore(db, report: dict, version: int, by: str) -> dict:
+    v = db.rb_versions.find_one({"report_id": report["_id"], "version": version})
+    if not v:
+        raise BuilderError("That version is no longer kept.")
+    report["sections"] = v["sections"]
+    report["title"] = v.get("title", report["title"])
+    return store(db, report, by, "Restored version %d" % version, expect_version=report["version"])
+
+
+def list_reports(db, q: str = "", kind: str = "", state: str = "", limit: int = 200) -> List[dict]:
+    query: Dict = {}
+    if kind in dict(KINDS):
+        query["kind"] = kind
+    if state in ("draft", "final"):
+        query["finals.0"] = {"$exists": state == "final"}
+    if q.strip():
+        rx = re.compile(re.escape(q.strip()), re.I)
+        query["$or"] = [{"title": rx}, {"ref": rx}, {"period.label": rx}]
+    return list(db.rb_reports.find(query, {"sections": 0}).sort("updated_at", -1).limit(limit))
+
+
+def duplicate(db, report: dict, by: str) -> dict:
+    """A new draft for the same period with the same sections and every edit kept."""
+    import copy
+
+    secs = copy.deepcopy(report["sections"])
+    for s in secs:
+        s["id"] = new_id()
+    doc = create(db, report["kind"], stored_period(report), by, sections=[], title="Copy of " + report["title"])
+    doc["sections"] = secs
+    return store(db, doc, by, "Copied from %s" % report["ref"])
+
+
+# ------------------------------------------------------------------ editing one section from a form
+def _take(form, name: str, cell: Dict) -> None:
+    if name in form:
+        cell["value"] = (form.get(name) or "").strip()[:4000]
+
+
+def apply_form(section_doc: Dict, form) -> None:
+    """Copy the edited values of the section page into the section."""
+    s = section_doc
+    _take(form, "title", s["title"])
+    if "notes" in form:
+        s["notes"] = (form.get("notes") or "")[:20000]
+    if "notes_title" in form:
+        s["notes_title"] = (form.get("notes_title") or "").strip()[:120]
+    s["hidden"] = form.get("hidden_section") == "1"
+    c = s.get("content") or {}
+    for i, k in enumerate(c.get("kpis", [])):
+        for f in ("label", "sub", "value", "prev"):
+            _take(form, "k%d_%s" % (i, f), k[f])
+        k["hidden"] = form.get("k%d_hide" % i) == "1"
+    for name, t in (c.get("tables") or {}).items():
+        _take(form, "t_%s_title" % name, t["title"])
+        for j, h in enumerate(t["head"]):
+            _take(form, "t_%s_h%d" % (name, j), h)
+        for ri, r in enumerate(t["rows"]):
+            pre = "t_%s_r%d" % (name, ri)
+            for j, cell in enumerate(r["cells"]):
+                _take(form, "%s_c%d" % (pre, j), cell)
+            if pre + "_note" in form:
+                r["note"] = (form.get(pre + "_note") or "")[:20000]
+            r["hidden"] = form.get(pre + "_hide") == "1"
+        order = form.get("t_%s_order" % name)
+        if order:
+            idx = [int(x) for x in order.split(",") if x.isdigit() and int(x) < len(t["rows"])]
+            if sorted(idx) == list(range(len(t["rows"]))):
+                t["rows"] = [t["rows"][i] for i in idx]
+        recount(t)
+    ch = c.get("chart")
+    if ch:
+        _take(form, "ch_title", ch["title"])
+        for j, pc in enumerate(ch["periods"]):
+            _take(form, "ch_p%d" % j, pc)
+        for si, sr in enumerate(ch["series"]):
+            _take(form, "ch_s%d_name" % si, sr["name"])
+            for j, v in enumerate(sr["values"]):
+                _take(form, "ch_s%d_v%d" % (si, j), v)
+            sr["hidden"] = form.get("ch_s%d_hide" % si) == "1"
+        if form.get("ch_type") in dict(CHART_TYPES):
+            ch["type"] = form.get("ch_type")
+        if "ch_type" in form:
+            ch["show_values"] = form.get("ch_values") == "1"
+
+
+def add_row(section_doc: Dict, table: str) -> None:
+    t = (section_doc.get("content") or {}).get("tables", {}).get(table)
+    if not t:
+        raise BuilderError("That table is not in this section.")
+    n = len(t["head"])
+    t["rows"].append({"id": "m:" + new_id(), "cells": [{"value": "", "data": ""} for _ in range(n)],
+                      "note": "", "hidden": False, "manual": True})
+
+
+def add_ticket(db, section_doc: Dict, number: str, p: Dict) -> dict:
+    t = (section_doc.get("content") or {}).get("tables", {}).get("tickets")
+    if not t:
+        raise BuilderError("This section has no ticket list.")
+    ts = TicketSet(db, dict(section_doc["config"], filter_key="", filter_value=""))
+    r = db.records.find_one({"screen_id": {"$in": [s["_id"] for s in ts.screens]}, "deleted": {"$ne": True},
+                             "number": (number or "").strip().upper()})
+    if not r:
+        raise BuilderError("No ticket %s in %s." % (number.strip(), ts.parent["name"] if ts.parent else "this ticket type"))
+    rid = "r:%s" % r["_id"]
+    if any(x["id"] == rid for x in t["rows"]):
+        raise BuilderError("%s is already in the list." % r.get("number"))
+    keys = t.get("keys") or ticket_columns(ts.screen)
+    t["rows"].append({"id": rid, "record_id": str(r["_id"]), "screen_id": str(r["screen_id"]),
+                      "number": r.get("number", ""), "cells": [_cell(_cell_for(ts, r, k)) for k in keys],
+                      "note": "", "hidden": False, "manual": True})
+    return r
+
+
+def add_series(section_doc: Dict) -> None:
+    ch = (section_doc.get("content") or {}).get("chart")
+    if not ch:
+        raise BuilderError("This section has no chart.")
+    ch["series"].append({"id": "m:" + new_id(), "name": {"value": "New series", "data": ""},
+                         "values": [{"value": "0", "data": ""} for _ in ch["periods"]], "hidden": False, "manual": True})
+
+
+def remove_row(section_doc: Dict, table: str, row_id: str) -> None:
+    t = (section_doc.get("content") or {}).get("tables", {}).get(table)
+    if t:
+        t["rows"] = [r for r in t["rows"] if not (r["id"] == row_id and (r.get("manual") or r.get("gone")))]
+
+
+def apply_settings(db, section_doc: Dict, form) -> None:
+    cfg = section_doc["config"]
+    old_parent = cfg.get("parent_id")
+    if section_doc["type"] != "text":
+        cfg["parent_id"] = form.get("parent_id", cfg.get("parent_id", ""))
+        ts = TicketSet(db, cfg)
+        if not ts.ok:
+            raise BuilderError("Pick a ticket type that opens a screen.")
+        keys = {f["key"] for f in option_fields(ts.screen)}
+        changed = cfg["parent_id"] != old_parent
+        for k in ("filter_key", "group_key", "category_key", "series_key"):
+            v = form.get(k, "" if changed else cfg.get(k, ""))
+            cfg[k] = v if v in keys else ""
+        cfg["filter_value"] = form.get("filter_value", "") if cfg["filter_key"] else ""
+        cfg["kpis"] = [k for k, _, _ in KPIS if form.get("kpi_" + k) == "1"]
+        colkeys = {"title", "number", "created", "status", "owner", "closed"} | {f["key"] for f in column_fields(ts.screen)}
+        cols = [c for c in dict.fromkeys(form.getlist("columns")) if c in colkeys]
+        cfg["columns"] = cols or ticket_columns(ts.screen)
+        for k in ("show_age", "show_top_new", "show_top_res"):
+            cfg[k] = form.get(k) == "1"
+        try:
+            cfg["top_n"] = max(1, min(20, int(form.get("top_n") or 3)))
+            cfg["periods"] = max(1, min(12, int(form.get("periods") or 3)))
+        except ValueError:
+            raise BuilderError("Top N and periods must be whole numbers.")
+    cfg["show_notes"] = form.get("show_notes") == "1" or section_doc["type"] == "text"
+
+
+def move_section(report: dict, sid: str, step: int) -> None:
+    secs = report["sections"]
+    i = next((n for n, s in enumerate(secs) if s["id"] == sid), None)
+    if i is None:
+        return
+    j = max(0, min(len(secs) - 1, i + step))
+    secs.insert(j, secs.pop(i))
+
+
+def edited_count(s: Dict) -> int:
+    c = s.get("content") or {}
+    n = sum(1 for k in c.get("kpis", []) for f in ("label", "sub", "value", "prev") if _edited(k.get(f)))
+    for t in (c.get("tables") or {}).values():
+        n += sum(1 for r in t["rows"] for x in r["cells"] if _edited(x)) + sum(1 for r in t["rows"] if r.get("manual"))
+        n += sum(1 for h in t["head"] if _edited(h))
+    ch = c.get("chart")
+    if ch:
+        n += sum(1 for sr in ch["series"] for v in sr["values"] if _edited(v))
+    return n
+
+
+def gaps(report: dict) -> List[str]:
+    """Tips before generating (never blockers)."""
+    out = []
+    for s in report["sections"]:
+        if s.get("hidden"):
+            continue
+        t = (s.get("content") or {}).get("tables", {}).get("tickets")
+        if t:
+            missing = sum(1 for r in t["rows"] if not r.get("hidden") and not (r.get("note") or "").strip())
+            if missing:
+                out.append("%d ticket%s in “%s” %s no note." % (missing, "" if missing == 1 else "s",
+                                                                s["title"]["value"], "has" if missing == 1 else "have"))
+        if s["type"] == "chart" and s["config"].get("show_notes", True) and not (s.get("notes") or "").strip():
+            out.append("“%s” has no highlights." % s["title"]["value"])
+    return out
+
+
+# ------------------------------------------------------------------ timeline (follow-up comments)
+def timeline(db, record_id, start: Optional[datetime] = None, end: Optional[datetime] = None) -> List[Dict]:
+    from .records import user_directory
+    from .util import oid
+
+    r = db.records.find_one({"_id": oid(record_id) if isinstance(record_id, str) else record_id},
+                            {"comments": 1, "number": 1})
+    if not r:
+        return []
+    names = user_directory()
+    out = []
+    for c in r.get("comments") or []:
+        at = _aware(c.get("at"))
+        if start and at and at < start or end and at and at >= end:
+            continue
+        text = (c.get("text") or "").strip()
+        if not text and c.get("file"):
+            text = "Attached %s" % c["file"].get("original_name", "a file")
+        if not text:
+            continue
+        out.append({"at": timefmt.fmt(at, "%d %b %Y, %I:%M %p"), "day": timefmt.fmt(at, "%d %b %Y", with_label=False),
+                    "by": (names.get(c.get("by")) or {}).get("name", c.get("by", "")), "text": text, "sort": at})
+    out.sort(key=lambda x: x["sort"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    for x in out:
+        x.pop("sort")
+    return out
+
+
+# ------------------------------------------------------------------ chart drawing (SVG)
+def chart_svg(ch: Dict, width: int = 640, height: int = 300) -> str:
+    """Inline SVG of the chart as edited: grouped/stacked bars or lines, values on top."""
+    if not ch:
+        return ""
+    series = [s for s in ch["series"] if not s.get("hidden")]
+    periods = [p["value"] for p in ch["periods"]]
+    if not series or not periods or ch.get("type") == "table":
+        return ""
+    vals = [[_num(v["value"]) or 0 for v in s["values"]] for s in series]
+    kind = ch.get("type", "grouped")
+    if kind == "stacked":
+        top = max([sum(v[i] for v in vals) for i in range(len(periods))] + [1])
+    else:
+        top = max([x for v in vals for x in v] + [1])
+    top *= 1.12
+    ml, mr, mt, mb = 8, 8, 18, 26
+    pw, ph = width - ml - mr, height - mt - mb
+    y = lambda v: mt + ph * (1 - v / top)  # noqa: E731
+    gw = pw / len(periods)
+    e = html.escape
+    out = ['<svg class="rb-chart" viewBox="0 0 %d %d" width="100%%" role="img" aria-label="%s" '
+           'xmlns="http://www.w3.org/2000/svg" font-family="Inter, Arial, sans-serif">' % (width, height, e(ch["title"]["value"]))]
+    out.append('<line x1="%d" x2="%d" y1="%.1f" y2="%.1f" stroke="#c9d2e3"/>' % (ml, width - mr, mt + ph, mt + ph))
+
+    def label(v):
+        n = _num(v)
+        if n is None:
+            return e(str(v))
+        return ("{:,}k".format(int(round(n / 1000.0)))) if abs(n) >= 100000 else "{:,}".format(n)
+
+    for i, pl in enumerate(periods):
+        out.append('<text x="%.1f" y="%d" text-anchor="middle" font-size="11" fill="#5b6a7d">%s</text>'
+                   % (ml + gw * i + gw / 2, height - 8, e(pl)))
+    if kind == "line":
+        for si, s in enumerate(series):
+            col = SERIES[si % len(SERIES)]
+            pts = ["%.1f,%.1f" % (ml + gw * i + gw / 2, y(vals[si][i])) for i in range(len(periods))]
+            out.append('<polyline fill="none" stroke="%s" stroke-width="2" points="%s"/>' % (col, " ".join(pts)))
+            for i in range(len(periods)):
+                cx, cy = ml + gw * i + gw / 2, y(vals[si][i])
+                out.append('<circle cx="%.1f" cy="%.1f" r="4" fill="%s" stroke="#fff" stroke-width="2"><title>%s · %s: %s</title></circle>'
+                           % (cx, cy, col, e(s["name"]["value"]), e(periods[i]), label(vals[si][i])))
+                if ch.get("show_values", True):
+                    out.append('<text x="%.1f" y="%.1f" text-anchor="middle" font-size="10" fill="#0d253d">%s</text>'
+                               % (cx, cy - 8, label(vals[si][i])))
+    else:
+        n = len(series)
+        bw = min(34.0, (gw * 0.72) / (1 if kind == "stacked" else n) - 2)
+        for i in range(len(periods)):
+            if kind == "stacked":
+                x = ml + gw * i + (gw - bw) / 2
+                acc = 0
+                for si in range(n):
+                    v = vals[si][i]
+                    if v <= 0:
+                        continue
+                    y0, y1 = y(acc), y(acc + v)
+                    out.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" stroke="#fff" stroke-width="1"><title>%s · %s: %s</title></rect>'
+                               % (x, y1, bw, max(1, y0 - y1), SERIES[si % len(SERIES)], e(series[si]["name"]["value"]),
+                                  e(periods[i]), label(v)))
+                    acc += v
+                if ch.get("show_values", True):
+                    out.append('<text x="%.1f" y="%.1f" text-anchor="middle" font-size="10" fill="#0d253d">%s</text>'
+                               % (x + bw / 2, y(acc) - 4, label(acc)))
+            else:
+                x0 = ml + gw * i + (gw - (bw + 2) * n) / 2
+                for si in range(n):
+                    v = vals[si][i]
+                    x, top_y = x0 + si * (bw + 2), y(v)
+                    h = max(1.0, mt + ph - top_y)
+                    r = min(4.0, h, bw / 2)
+                    out.append('<path d="M%.1f,%.1f V%.1f Q%.1f,%.1f %.1f,%.1f H%.1f Q%.1f,%.1f %.1f,%.1f V%.1f Z" fill="%s"><title>%s · %s: %s</title></path>'
+                               % (x, mt + ph, top_y + r, x, top_y, x + r, top_y, x + bw - r, x + bw, top_y, x + bw, top_y + r,
+                                  mt + ph, SERIES[si % len(SERIES)], e(series[si]["name"]["value"]), e(periods[i]), label(v)))
+                    if ch.get("show_values", True):
+                        out.append('<text x="%.1f" y="%.1f" text-anchor="middle" font-size="10" fill="#0d253d">%s</text>'
+                                   % (x + bw / 2, top_y - 4, label(v)))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def legend(ch: Dict) -> List[Tuple[str, str]]:
+    return [(s["name"]["value"], SERIES[i % len(SERIES)]) for i, s in
+            enumerate([s for s in (ch or {}).get("series", []) if not s.get("hidden")])]
+
+
+# ------------------------------------------------------------------ final report
+def render_context(report: dict, app_name: str = "Pulse") -> Dict:
+    p = stored_period(report)
+    return {"report": report, "p": p, "app_name": app_name, "md": md_html, "svg": chart_svg, "legend": legend,
+            "totals_row": totals_row, "kind_label": dict(KINDS).get(report["kind"], ""),
+            "visible": [s for s in report["sections"] if not s.get("hidden")]}
+
+
+def generate(db, report: dict, by: str, app_name: str = "Pulse") -> dict:
+    """Make the clean final report from the current draft (a new final version)."""
+    from flask import render_template
+
+    page = render_template("tools/rb_final.html", **render_context(report, app_name))
+    n = len(report.get("finals") or []) + 1
+    now = utcnow()
+    final = {"report_id": report["_id"], "final": n, "draft_version": report["version"], "at": now, "by": by,
+             "html": page, "title": report["title"], "ref": report["ref"], "period_label": report["period"]["label"],
+             "kind": report["kind"], "sections": report["sections"], "period": report["period"]}
+    final["_id"] = db.rb_finals.insert_one(final).inserted_id
+    db.rb_reports.update_one({"_id": report["_id"]},
+                             {"$push": {"finals": {"final": n, "at": now, "by": by, "id": final["_id"],
+                                                   "draft_version": report["version"]}},
+                              "$set": {"state": "final", "updated_at": now}})
+    report.setdefault("finals", []).append({"final": n, "at": now, "by": by, "id": final["_id"]})
+    return final
+
+
+def finals(db, limit: int = 100) -> List[dict]:
+    return list(db.rb_finals.find({}, {"html": 0, "sections": 0}).sort("at", -1).limit(limit))
+
+
+def ensure_indexes(db) -> None:
+    db.rb_reports.create_index("updated_at")
+    db.rb_versions.create_index([("report_id", 1), ("version", -1)])
+    db.rb_finals.create_index([("report_id", 1), ("final", 1)])
+    db.rb_finals.create_index("at")
+
+
+def delete(db, report: dict) -> None:
+    db.rb_versions.delete_many({"report_id": report["_id"]})
+    db.rb_finals.delete_many({"report_id": report["_id"]})
+    db.rb_reports.delete_one({"_id": report["_id"]})

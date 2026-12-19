@@ -959,8 +959,11 @@ def _reports_allowed():
 def reports():
     from ..scheduled_reports import runs
 
+    from ..report_builder import finals
+
     _reports_allowed()
-    return render_template("main/reports.html", runs=runs(get_db(), 100), page_title="Reports")
+    return render_template("main/reports.html", runs=runs(get_db(), 100), finals=finals(get_db(), 100),
+                           page_title="Reports")
 
 
 @bp.route("/reports/<run_id>")

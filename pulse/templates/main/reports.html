@@ -1,6 +1,22 @@
 {% extends "layout.html" %}
-{% block subtitle %}<p class="subtitle">Daily reports from the last 90 days, newest first.</p>{% endblock %}
+{% block subtitle %}<p class="subtitle">Final monthly, weekly and custom reports, and daily reports from the last 90 days, newest first.</p>{% endblock %}
 {% block content %}
+{% if finals %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Report</th><th>Period</th><th>Generated ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for f in finals %}
+      <tr><td class="wrap"><b>🧾 {{ f.title }}</b> <span class="caption muted mono">{{ f.ref }} · final {{ f.final }}</span></td><td class="wrap">{{ f.period_label }}</td><td class="tnum">{{ f.at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final', report_id=f.report_id, n=f.final) }}" target="_blank" rel="noopener">Open</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final_pdf', report_id=f.report_id, n=f.final) }}">PDF</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
 <div class="card table-card">
   <div class="table-wrap">
   <table class="table">

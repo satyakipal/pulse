@@ -1,0 +1,91 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = "build" %}
+{% block page_name %}Report builder / {{ report.ref }}{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ {"monthly": "Monthly", "weekly": "Weekly", "custom": "Custom range"}[report.kind] }} · {{ p.label }} (compared with {{ p.prev_label }}) · numbers from data as of {{ (report.data_at or report.created_at)|gst('%d %b %Y %I:%M %p') }}</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="version" value="{{ report.version }}">{% endset %}
+<div class="card rb-head">
+  <form class="rb-title-form" method="post" action="{{ url_for('tools.rb_title', report_id=report._id) }}">{{ csrf }}
+    <label for="rb-name" class="sr-only">Report name</label>
+    <input class="input rb-name" id="rb-name" name="title" value="{{ report.title }}" maxlength="160">
+    <button class="btn btn-outline btn-sm" type="submit">Rename</button>
+  </form>
+  <div class="rb-head-actions">
+    <form method="post" action="{{ url_for('tools.rb_refresh', report_id=report._id) }}" data-confirm="Refresh every section from data? Values people changed are kept.">{{ csrf }}<button class="btn btn-outline" type="submit">↻ Refresh from data</button></form>
+    <a class="btn btn-outline" href="{{ url_for('tools.rb_preview', report_id=report._id) }}" target="_blank" rel="noopener">Preview</a>
+    {% if report.sections %}<a class="btn btn-primary" href="{{ url_for('tools.rb_section', report_id=report._id, sid=report.sections[0].id) }}">Edit sections →</a>{% endif %}
+  </div>
+  <p class="caption muted">Started by {{ name(report.created_by) }} · last saved {{ report.updated_at|gst('%d %b %Y %I:%M %p') }} by {{ name(report.updated_by) }}{% set others = report.editors|reject('equalto', report.created_by)|list %}{% if others %} · also edited by {% for u in others %}{{ name(u) }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+</div>
+
+<div class="card">
+  <h2>Sections</h2>
+  <ol class="rb-secs">
+  {% for s in report.sections %}
+    <li class="rb-sec {% if s.hidden %}is-hidden{% endif %}">
+      <span class="rb-sec-n">{{ loop.index }}</span>
+      <a class="rb-sec-name" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">{{ s.title.value }}</a>
+      <span class="caption muted">{{ dict(types)[s.type].split(':')[0] }}</span>
+      {% set n = edited(s) %}{% if n %}<span class="chip chip-c-indigo">{{ n }} edited</span>{% else %}<span class="chip">from data</span>{% endif %}
+      {% if s.hidden %}<span class="chip">hidden</span>{% endif %}
+      <span class="rb-sec-actions">
+        <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_section', report_id=report._id, sid=s.id) }}">Edit</a>
+        <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_settings', report_id=report._id, sid=s.id) }}">Settings</a>
+        <form method="post" action="{{ url_for('tools.rb_move', report_id=report._id, sid=s.id) }}">{{ csrf }}<input type="hidden" name="dir" value="up"><button class="btn btn-ghost btn-sm" type="submit" aria-label="Move up" {% if loop.first %}disabled{% endif %}>↑</button></form>
+        <form method="post" action="{{ url_for('tools.rb_move', report_id=report._id, sid=s.id) }}">{{ csrf }}<input type="hidden" name="dir" value="down"><button class="btn btn-ghost btn-sm" type="submit" aria-label="Move down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+        <form method="post" action="{{ url_for('tools.rb_delete_section', report_id=report._id, sid=s.id) }}" data-confirm="Remove the section “{{ s.title.value }}”?">{{ csrf }}<button class="btn btn-ghost btn-sm" type="submit" aria-label="Remove section">✕</button></form>
+      </span>
+    </li>
+  {% else %}
+    <li class="muted">No sections yet. Add one below.</li>
+  {% endfor %}
+  </ol>
+  <form class="rb-add" method="post" action="{{ url_for('tools.rb_add_section', report_id=report._id) }}">{{ csrf }}
+    <div class="field"><label for="rb-type">Add a section</label>
+      <select class="input select" id="rb-type" name="type">{% for k, l in types %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rb-parent">Ticket type</label>
+      <select class="input select" id="rb-parent" name="parent_id"><option value="">(not needed for text)</option>{% for pm in parents %}<option value="{{ pm._id }}">{{ pm.emoji }} {{ pm.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="rb-stitle">Title</label><input class="input" id="rb-stitle" name="title" maxlength="160" placeholder="e.g. Problem tickets – Issuers"></div>
+    <div class="field rb-add-go"><button class="btn btn-secondary" type="submit">+ Add section</button></div>
+  </form>
+  <div class="rb-more">
+    <form method="post" action="{{ url_for('tools.rb_template', report_id=report._id) }}" data-confirm="Use these sections (and their settings) for every new report?">{{ csrf }}<button class="btn btn-ghost btn-sm" type="submit">Save sections as template</button></form>
+    <form method="post" action="{{ url_for('tools.rb_duplicate', report_id=report._id) }}">{{ csrf }}<button class="btn btn-ghost btn-sm" type="submit">Duplicate report</button></form>
+    {% if report.created_by == current_user.username or is_super_admin %}
+    <form method="post" action="{{ url_for('tools.rb_delete', report_id=report._id) }}" data-confirm="Delete {{ report.ref }}, its history and its final reports? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card rb-gen" id="generate">
+  <h2>Generate the final report</h2>
+  {% if tips %}<ul class="rb-tips">{% for t in tips %}<li>{{ t }}</li>{% endfor %}</ul><p class="caption muted">These are tips. Nothing stops you from generating.</p>{% endif %}
+  <form method="post" action="{{ url_for('tools.rb_generate', report_id=report._id) }}">{{ csrf }}
+    <label class="check"><input type="checkbox" name="confirm" value="1" required><span>I've reviewed it. Generate the final report from draft v{{ report.version }}.</span></label>
+    <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_preview', report_id=report._id) }}" target="_blank" rel="noopener">Preview</a><button class="btn btn-primary" type="submit">Generate report</button></div>
+  </form>
+  {% if report.finals %}
+  <div class="table-wrap"><table class="table rb-finals">
+    <thead><tr><th>Final</th><th>From draft</th><th>Generated ({{ tz_label() }})</th><th>By</th><th class="right"></th></tr></thead>
+    <tbody>{% for f in report.finals|reverse %}
+      <tr><td><b>Final {{ f.final }}</b></td><td>v{{ f.draft_version }}</td><td class="tnum">{{ f.at|gst('%d %b %Y %I:%M %p', false) }}</td><td>{{ name(f.by) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final', report_id=report._id, n=f.final) }}" target="_blank" rel="noopener">Open</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final_pdf', report_id=report._id, n=f.final) }}">PDF</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final_download', report_id=report._id, n=f.final) }}">HTML</a></td></tr>
+    {% endfor %}</tbody></table></div>
+  <p class="caption muted">The draft stays open. Change it and generate again to make the next final; earlier finals are kept.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Draft history</h2>
+  <p class="caption muted">Every save is a version. View one, or restore it as a new version.</p>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Version</th><th>Saved ({{ tz_label() }})</th><th>By</th><th>What changed</th><th class="right"></th></tr></thead>
+    <tbody>{% for v in versions %}
+      <tr><td><b>v{{ v.version }}</b>{% if v.version == report.version %} <span class="chip">current</span>{% endif %}</td><td class="tnum">{{ v.at|gst('%d %b %Y %I:%M %p', false) }}</td><td>{{ name(v.by) }}</td><td class="wrap">{{ v.what }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_version', report_id=report._id, version=v.version) }}" target="_blank" rel="noopener">View</a>
+        {% if v.version != report.version %}<form class="inline" method="post" action="{{ url_for('tools.rb_restore', report_id=report._id, version=v.version) }}" data-confirm="Restore version {{ v.version }}? It becomes a new version; nothing is lost.">{{ csrf }}<button class="btn btn-outline btn-sm" type="submit">Restore</button></form>{% endif %}</td></tr>
+    {% endfor %}</tbody></table></div>
+</div>
+{% endblock %}

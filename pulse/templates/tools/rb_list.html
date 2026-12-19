@@ -1,0 +1,34 @@
+{% extends "tools/_rb_base.html" %}
+{% block subtitle %}<p class="subtitle">Monthly, weekly and custom reports. The builder fills every section from Pulse; any editor can change it, save it and come back later.</p>{% endblock %}
+{% block content %}
+<form class="card rb-filters" method="get">
+  <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Search by name, ref or period" aria-label="Search reports">
+  <select class="input select" name="kind" aria-label="Report type"><option value="">All types</option>{% for k, l in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select class="input select" name="state" aria-label="State"><option value="">Drafts and final</option><option value="draft" {% if f.state == 'draft' %}selected{% endif %}>Not generated yet</option><option value="final" {% if f.state == 'final' %}selected{% endif %}>Generated at least once</option></select>
+  <button class="btn btn-outline" type="submit">Filter</button>
+  <a class="btn btn-primary rb-new" href="{{ url_for('tools.rb_new') }}">+ New report</a>
+</form>
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Ref</th><th>Report</th><th>Period</th><th>State</th><th>Started by</th><th>Last saved ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="mono">{{ r.ref }}</td>
+        <td class="wrap"><b>{{ r.title }}</b></td>
+        <td>{{ dict(kinds)[r.kind] }} · {{ r.period.label }}</td>
+        <td>{% if r.finals %}<span class="chip chip-c-green">Final {{ r.finals|length }}</span> {% endif %}<span class="chip">Draft v{{ r.version }}</span></td>
+        <td>{{ name(r.created_by) }}</td>
+        <td class="tnum">{{ r.updated_at|gst('%d %b %Y %I:%M %p', false) }} · {{ name(r.updated_by) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_report', report_id=r._id) }}">{{ "Open" if r.finals else "Continue" }}</a>
+          {% if r.finals %}<a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_final', report_id=r._id, n=r.finals|length) }}" target="_blank" rel="noopener">Final</a>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Start one with New report. It is filled from data straight away.</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

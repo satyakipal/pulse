@@ -52,12 +52,12 @@
       {% endif %}
 
       {% set tools_on = tools_section if tools_section is defined else "" %}
-      {% if can_bulk or can_bulk_update %}
+      {% if can_bulk or can_bulk_update or can_report_builder %}
       <details class="nav-sec" data-remember="nav-tools" open>
         <summary class="nav-label">Tools <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
         {% if can_bulk %}
-        <details class="nav-group" {% if tools_on and tools_on != 'update' %}open{% endif %}>
-          <summary class="nav-link {% if tools_on and tools_on != 'update' %}has-active{% endif %}"><span class="nav-emoji">📤</span><span class="nav-text">Bulk upload</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
+        <details class="nav-group" {% if tools_on and tools_on not in ('update', 'reports') %}open{% endif %}>
+          <summary class="nav-link {% if tools_on and tools_on not in ('update', 'reports') %}has-active{% endif %}"><span class="nav-emoji">📤</span><span class="nav-text">Bulk upload</span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></summary>
           <div class="nav-children">
             <a class="nav-link nav-child {% if tools_on == 'upload' %}active{% endif %}" href="{{ url_for('tools.new_upload') }}"><span class="nav-emoji">🚀</span><span class="nav-text">Initiate upload</span></a>
             <a class="nav-link nav-child {% if tools_on == 'templates' %}active{% endif %}" href="{{ url_for('tools.templates') }}"><span class="nav-emoji">🗂️</span><span class="nav-text">Upload templates</span></a>
@@ -67,6 +67,9 @@
         {% endif %}
         {% if can_bulk_update %}
         <a class="nav-link {% if tools_on == 'update' %}active{% endif %}" href="{{ url_for('tools.bulk_update_page') }}"><span class="nav-emoji">✏️</span><span class="nav-text">Bulk update</span></a>
+        {% endif %}
+        {% if can_report_builder %}
+        <a class="nav-link {% if tools_on == 'reports' %}active{% endif %}" href="{{ url_for('tools.rb_list') }}"><span class="nav-emoji">🧾</span><span class="nav-text">Report builder</span></a>
         {% endif %}
       </details>
       {% endif %}

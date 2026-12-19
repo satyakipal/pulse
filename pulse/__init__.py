@@ -215,6 +215,7 @@ def _register_template_helpers(app: Flask) -> None:
             "can_db": _can_db(),
             "can_bulk_update": _can_feature("bulk_update"),
             "can_reports": _can_feature("reports"),
+            "can_report_builder": _can_feature("report_builder"),
             "admin_nav": _admin_nav(),
         }
 
