@@ -136,10 +136,13 @@ RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notificatio
 
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "",
                      export_root: str = "") -> dict:
-    """Remove test data before go-live. Keeps users, menus, screens, tabs and fields.
+    """Remove test data before go-live. Keeps users and their permissions, menus, screens, tabs,
+    fields, dropdown values, settings (tool access, email templates, daily reporting), bulk upload
+    templates and the Report builder layout.
 
     Deletes records, record-number counters (numbering restarts at 001), attachments,
-    audit trail, notifications, uploaded files and export files. With clear_options, also empties the
+    audit trail, notifications, bulk uploads and bulk updates, daily report runs, Report builder
+    reports and their history, uploaded files and export files. With clear_options, also empties the
     option list of every dropdown, radio and multi-select field (table columns keep theirs),
     ready to be filled again with "Paste values". With backup_dir, everything removed is
     first written there as JSON.
@@ -177,7 +180,24 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
     if export_root and os.path.abspath(export_root) != os.path.abspath(upload_root):
         counts["export_files"] = _empty_dir(export_root)
     db.users.update_many({}, {"$unset": {"list_columns": ""}})
+    counts["report_layout_sections"] = _blank_layout(db)
     return counts
+
+
+def _blank_layout(db) -> int:
+    """The Report builder layout is kept (sections, settings, status-grid rows); its preview
+    numbers came from test data, so they are emptied and refill the next time it is opened."""
+    lay = db.rb_reports.find_one({"layout": True})
+    if not lay:
+        return 0
+    for s in lay.get("sections", []):
+        s["content"] = {"kpis": [], "tables": {}, "chart": None}
+        s["rev"] = 0
+        for k in ("owner", "edited_by"):
+            s[k] = ""
+        s["edited_at"], s["final"], s["state"] = None, None, "todo"
+    db.rb_reports.update_one({"_id": lay["_id"]}, {"$set": {"sections": lay.get("sections", []), "needs_fill": True}})
+    return len(lay.get("sections", []))
 
 
 def register_reset(app: Flask) -> None:
@@ -235,11 +255,16 @@ def register_reset(app: Flask) -> None:
         backup_dir = backup_dir or "backup_before_golive_%s" % datetime.now().strftime("%Y%m%d_%H%M")
         click.echo("Database: %s on %s" % (cfg["mongo"]["db_name"], cfg["mongo"]["uri"]))
         click.echo("Uploads:  %s" % upload_root)
-        click.echo("Will delete: %d records, %d audit entries, %d notifications, record counters, uploaded files, Excel exports." % (
-            db.records.count_documents({}), db.audit.count_documents({}), db.notifications.count_documents({})))
+        click.echo("Will delete: %d records, %d audit entries, %d notifications, %d bulk uploads, %d bulk updates, "
+                   "%d daily report runs, %d builder reports, record counters, uploaded files, Excel exports." % (
+                       db.records.count_documents({}), db.audit.count_documents({}),
+                       db.notifications.count_documents({}), db.bulk_uploads.count_documents({}),
+                       db.bulk_updates.count_documents({}), db.report_runs.count_documents({}),
+                       db.rb_reports.count_documents({"layout": {"$ne": True}})))
         if clear_options:
             click.echo("Will also EMPTY the value lists of every dropdown, radio and multi-select field.")
-        click.echo("Kept: users, menus, screens, tabs and fields%s." % ("" if clear_options else ", dropdown values"))
+        click.echo("Kept: users, menus, screens, tabs and fields%s, permissions and tool access, settings and email "
+                   "templates, bulk upload templates, the report layout." % ("" if clear_options else ", dropdown values"))
         click.echo("Backup:   %s" % backup_dir)
         if not yes and not click.confirm("Continue?", default=False):
             click.echo("Cancelled; nothing deleted.")

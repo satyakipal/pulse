@@ -100,6 +100,16 @@ To wipe test data, run `flask --app wsgi cleanup-data`. It deletes all menus,
 screens, records, attachments and uploaded files, keeps users, and asks for
 confirmation first (`--yes` skips the prompt). Use it only on test databases.
 
+**Before go-live**, clear the test data but keep the set-up with
+`sudo bash scripts/reset_for_prod.sh` on the server. It keeps users and their
+permissions, menus, screens, fields, dropdown values, settings, email templates,
+bulk upload templates and the Report builder layout; it deletes tickets, files,
+comments, audit trail, notifications, bulk uploads and updates, exports, daily
+report runs and Report builder reports (record numbers restart at 001). It stops
+the `pulse` and `pulse-worker` services while it runs, writes a JSON backup of
+everything it deletes to `/opt/pulse/backups/`, and asks before deleting
+(`--yes` skips the question). It runs `flask --app wsgi reset-for-golive`.
+
 Deleting a record from the list hides it everywhere but keeps it in the
 database and its files on disk, for audit.
 

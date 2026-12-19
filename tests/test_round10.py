@@ -104,3 +104,35 @@ def test_date_picker_assets(client):
     assert client.get("/static/vendor/flatpickr/flatpickr.min.js").status_code == 200
     js = client.get("/static/js/app.js").get_data(as_text=True)
     assert 'dateFormat: withTime ? "Y-m-d\\\\TH:i" : "Y-m-d"' in js
+
+
+def test_reset_keeps_configuration_and_clears_every_kind_of_data(seeded, client, app):
+    from pulse import report_builder as rb
+
+    login(client, *EDITOR)
+    _create(client, ref_no="JIRA-9")
+    with app.test_request_context():
+        db = get_db()
+        lay = rb.get_layout(db)
+        g = next(s for s in lay["sections"] if s["type"] == "grid")
+        g["config"]["grid_rows"] = [{"id": "g:1", "cells": ["App", "HSM-1", "10.0.0.1"]}]
+        db.rb_reports.update_one({"_id": lay["_id"]}, {"$set": {"sections": lay["sections"]}})
+        rb.create(db, "monthly", rb.period("monthly", "2026-11"), "editor1")
+        for name in ("bulk_uploads", "bulk_updates", "report_runs", "exports", "notifications"):
+            db[name].insert_one({"x": 1})
+        db.bulk_templates.insert_one({"name": "tpl"})
+        db.settings.insert_one({"_id": "email_test", "subject": "{title}"})
+        db.users.update_one({"username": "editor1"}, {"$set": {"menu_access": {"m": "edit"}}})
+        counts = reset_for_golive(db, app.config["UPLOAD_PATH"])
+        for name in ("records", "rb_versions", "bulk_uploads", "bulk_updates", "report_runs", "exports",
+                     "notifications", "audit", "counters"):
+            assert db[name].count_documents({}) == 0, name
+        assert db.rb_reports.count_documents({}) == 1 and counts["report_layout_sections"] == len(lay["sections"])
+        assert db.bulk_templates.count_documents({}) == 1 and db.settings.find_one({"_id": "email_test"})
+        assert db.users.find_one({"username": "editor1"})["menu_access"] == {"m": "edit"}
+        assert db.screens.count_documents({}) == 1 and db.menus.count_documents({}) == 3
+        kept = rb.get_layout(db)                      # refilled from (now empty) live data
+        g = next(s for s in kept["sections"] if s["type"] == "grid")
+        assert g["config"]["grid_rows"][0]["cells"][1] == "HSM-1"
+        assert g["content"]["tables"]["grid"]["rows"][0]["cells"][1]["value"] == "HSM-1"
+        assert not kept.get("needs_fill")

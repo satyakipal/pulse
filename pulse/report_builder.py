@@ -1224,6 +1224,13 @@ def get_layout(db) -> dict:
     """The layout document: the fixed sections every new report starts with. Super Admins edit
     it like a report (sections, order, settings); it is filled with last month's data as a preview."""
     doc = db.rb_reports.find_one({"layout": True})
+    if doc and doc.get("needs_fill"):      # after reset-for-golive: preview numbers from live data
+        p = stored_period(doc)
+        for x in doc["sections"]:
+            x["content"] = fill(db, x, p)
+        db.rb_reports.update_one({"_id": doc["_id"]}, {"$set": {"sections": doc["sections"]},
+                                                       "$unset": {"needs_fill": ""}})
+        doc.pop("needs_fill", None)
     if doc:
         return doc
     tpl = db.settings.find_one({"_id": "report_builder_template"})
