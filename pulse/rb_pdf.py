@@ -50,10 +50,7 @@ class _PDF(FPDF):
         self.set_y(27)
 
     def footer(self):
-        self.set_y(-10)
-        self.set_font("Inter", "", 7.5)
-        self.set_text_color(*MUTE)
-        self.cell(0, 4, "Page %d of {nb}" % self.page_no(), align="R")
+        pass   # no page numbers (user's choice)
 
 
 def _kpis(pdf, kpis, prev_word):
