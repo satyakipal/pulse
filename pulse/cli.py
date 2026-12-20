@@ -194,7 +194,7 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
     # run-state left by test runs: last daily report status, export-worker heartbeat
     db.settings.update_one({"_id": "report_daily"}, {"$unset": {"last_run_at": "", "last_status": "", "last_error": ""}})
     db.settings.delete_one({"_id": "export_worker"})
-    db.settings.delete_many({"_id": {"$in": ["backup_state", "backup_worker"]}})
+    db.settings.delete_many({"_id": {"$in": ["backup_state", "backup_worker", "system_health"]}})
     counts["report_layout_sections"] = _blank_layout(db)
     return counts
 

@@ -228,6 +228,12 @@ def register(app) -> None:
                 click.echo("\n" + click.style(area, bold=True))
             click.echo("  %s  %-36s %s" % (click.style(r["status"], fg=colour[r["status"]]), r["name"], r["detail"]))
         s = summary(results)
+        from .db import get_db
+        from .util import utcnow
+
+        get_db().settings.update_one({"_id": "system_health"}, {"$set": {"at": utcnow(), "pass": s[PASS],
+                                                                        "warn": s[WARN], "fail": s[FAIL]}},
+                                     upsert=True)
         click.echo("\n%d passed, %d warnings, %d failed" % (s[PASS], s[WARN], s[FAIL]))
         if s[FAIL]:
             click.echo("NOT READY: fix every FAIL above.")

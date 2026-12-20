@@ -152,3 +152,34 @@ def backup_settings():
     people.sort(key=lambda p: p["name"].lower())
     return render_template("admin/backup_settings.html", cfg=bk.settings(db), people=people, root=_root(),
                            mail_on=mailer.enabled(_cfg()), page_title="Backup settings")
+
+
+# ---------------- System health (option A: one-page board) ----------------
+
+@bp.route("/system")
+@role_required(SUPER_ADMIN)
+def system_health():
+    from .. import sysinfo
+
+    db = get_db()
+    h = sysinfo.health(current_app, db)
+    cap = sysinfo.capacity(current_app, db)
+    vol = sysinfo.volumes(current_app, db)
+    return render_template("admin/system_health.html", h=h, cap=cap, vol=vol, grow=sysinfo.growth(current_app, db, cap),
+                           human=bk.human, page_title="System health")
+
+
+@bp.route("/system/report.pdf")
+@role_required(SUPER_ADMIN)
+def system_report():
+    from flask import Response
+
+    from .. import sysinfo, timefmt
+
+    db = get_db()
+    h = sysinfo.health(current_app, db)
+    data = sysinfo.report_pdf(h, sysinfo.capacity(current_app, db), sysinfo.volumes(current_app, db),
+                              _cfg()["app"]["name"], bk.human)
+    name = "pulse-system-health-%s.pdf" % timefmt.now_local().strftime("%Y-%m-%d_%H%M")
+    return Response(data, mimetype="application/pdf",
+                    headers={"Content-Disposition": "attachment; filename=%s" % name})

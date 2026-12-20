@@ -1,0 +1,71 @@
+{% extends "layout.html" %}
+{% set icon = {"PASS": "✓", "WARN": "!", "FAIL": "✕"} %}
+{% block subtitle %}<p class="subtitle">Checks run when this page opens · last run {{ h.at|gst('%d %b %Y %I:%M %p') }}. Nothing here changes the server.</p>{% endblock %}
+{% block content %}
+<div class="bk-head">
+  <span></span>
+  <div class="actions">
+    <a class="btn btn-outline" href="{{ url_for('admin.system_report') }}">Download report</a>
+    <a class="btn btn-primary" href="{{ url_for('admin.system_health') }}">Run checks again</a>
+  </div>
+</div>
+
+<div class="card sh-banner st-{{ 'FAIL' if h.summary.FAIL else ('WARN' if h.summary.WARN else 'PASS') }}" role="status">
+  <div class="sh-big" aria-hidden="true">{{ icon['FAIL' if h.summary.FAIL else ('WARN' if h.summary.WARN else 'PASS')] }}</div>
+  <div>
+    <h2>{{ h.word }}</h2>
+    <div class="caption muted">{{ h.summary.PASS }} checks passed · {{ h.summary.WARN }} warning{{ "" if h.summary.WARN == 1 else "s" }} · {{ h.summary.FAIL }} failed{% if h.needs %}. {% for r in h.needs[:3] %}{{ r.name }}{{ ", " if not loop.last }}{% endfor %}{% if h.needs|length > 3 %} and {{ h.needs|length - 3 }} more{% endif %}.{% endif %}</div>
+  </div>
+  {% if h.needs %}<div class="sh-chips" role="group" aria-label="Show">
+    <button type="button" class="hub-chip on" data-sh-filter="all">All</button>
+    <button type="button" class="hub-chip" data-sh-filter="needs">Needs a look <b>{{ h.needs|length }}</b></button>
+  </div>{% endif %}
+</div>
+
+<div class="sh-areas" data-sh-board>
+{% for a in h.areas %}
+  <div class="card sh-area st-{{ a.status }}">
+    <h3>{{ a.label }}
+      {% if a.status == "PASS" %}<span class="chip chip-c-green">✓ {{ a.passed }} of {{ a.checks|length }}</span>
+      {% elif a.status == "WARN" %}<span class="chip chip-c-amber">! {{ a.passed }} of {{ a.checks|length }}</span>
+      {% else %}<span class="chip chip-c-red">✕ {{ a.passed }} of {{ a.checks|length }}</span>{% endif %}</h3>
+    {% for r in a.checks %}<div class="sh-line st-{{ r.status }}"><span class="sh-i" aria-label="{{ r.status }}">{{ icon[r.status] }}</span><span>{{ r.name }}</span><span class="sh-d">{{ r.detail }}</span></div>{% endfor %}
+  </div>
+{% endfor %}
+</div>
+
+{% macro meter(title, used_ratio, text, warn=false) %}
+<div class="sh-meter"><div class="sh-t"><b>{{ title }}</b><span>{{ text }}</span></div>
+{% if used_ratio is not none %}<div class="bk-bar" role="img" aria-label="{{ (used_ratio * 100)|round|int }}% used"><i style="width:{{ (used_ratio * 100)|round|int }}%" class="{{ 'low' if warn else '' }}"></i></div>{% endif %}</div>
+{% endmacro %}
+<div class="sh-cap">
+  <div class="card">
+    <h2>Server capacity</h2>
+    {% set d = cap.app_disk %}{% if d %}{{ meter("App disk", d.used_ratio, "%s · %s free of %s"|format(d.path, human(d.free), human(d.total)), d.free_ratio < 0.2) }}{% endif %}
+    {% set d = cap.backup_disk %}{% if d %}{{ meter("Backup disk" ~ (" (same disk)" if cap.same_disk else ""), d.used_ratio, "%s · %s free of %s"|format(d.path, human(d.free), human(d.total)), d.free_ratio < 0.2) }}{% endif %}
+    {% if cap.mongo %}{{ meter("Database", none, "MongoDB data %s · on disk %s · indexes %s"|format(human(cap.mongo.data), human(cap.mongo.storage), human(cap.mongo.indexes))) }}{% endif %}
+    {% if cap.memory %}{{ meter("Memory", cap.memory.used_ratio, "%s used of %s"|format(human(cap.memory.used), human(cap.memory.total)), cap.memory.used_ratio > 0.9) }}{% endif %}
+    {% if cap.load %}{{ meter("CPU load", cap.load_ratio, "%d CPUs · load %.1f (1 min), %.1f (15 min)"|format(cap.cpus, cap.load[0], cap.load[2]), cap.load_ratio > 0.9) }}{% endif %}
+  </div>
+  <div class="card">
+    <h2>Data handled</h2>
+    <div class="sh-vol">
+      <div><b>{{ "{:,}".format(vol.tickets) }}</b><span>tickets in total</span></div>
+      <div><b>{{ "{:,}".format(vol.this_month) }}</b><span>created this month</span></div>
+      <div><b>{{ "{:,}".format(vol.documents.count) }}</b><span>documents · {{ human(vol.documents.bytes) }}</span></div>
+      <div><b>{{ "{:,}".format(vol.audit) }}</b><span>audit entries</span></div>
+    </div>
+    <div class="caption muted">{{ "{:,}".format(vol.open) }} tickets not closed · {{ vol.users }} active users · {{ vol.exports }} exports · {{ vol.notifications }} notifications</div>
+    <h3 class="caption" style="margin:14px 0 0">Tickets created per month</h3>
+    <div class="sh-chart" role="img" aria-label="Tickets created per month: {% for m in vol.per_month %}{{ m.label }} {{ m.count }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for m in vol.per_month %}<div class="sh-col"><div class="sh-bar" style="height:{{ (m.count / vol.max_month * 100)|round|int }}%" title="{{ m.label }} {{ m.year }}: {{ '{:,}'.format(m.count) }} tickets"><span>{{ "{:,}".format(m.count) }}</span></div></div>{% endfor %}
+    </div>
+    <div class="sh-axis">{% for m in vol.per_month %}<span>{{ m.label }}</span>{% endfor %}</div>
+    <p class="caption muted" style="margin-top:10px">{% if not grow.enough %}The backup disk estimate needs a few nights of backups first.
+      {% elif grow.months_left is none %}Backups are not growing the backup disk at the moment.
+      {% elif grow.months_left > 60 %}Backups add about {{ human(grow.per_month) }} a month to the backup disk; at this pace it stays above 20% free for <b>more than 5 years</b>.
+      {% else %}Backups add about {{ human(grow.per_month) }} a month to the backup disk; at this pace it reaches 20% free in about <b>{{ grow.months_left|round|int }} month{{ "" if grow.months_left|round|int == 1 else "s" }}</b>.{% endif %}
+      Documents counted from the {{ vol.documents.source }}.</p>
+  </div>
+</div>
+{% endblock %}

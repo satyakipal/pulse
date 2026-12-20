@@ -318,3 +318,24 @@ def test_check_ready_reports_fails_then_passes_backup_items(bapp):
         beat(get_db())
         results = {r["name"]: r["status"] for r in readiness.checks(bapp)}
     assert results["pulse-worker (exports, daily report)"] == "PASS"
+
+
+def test_system_health_page_report_and_red_dot(bapp, client):
+    with bapp.app_context():
+        bk.run_night(bapp, date(2026, 12, 20), send=False)
+    change_admin_password(client)
+    page = client.get("/admin/system").get_data(as_text=True)
+    assert "Needs action" in page and "Server capacity" in page and "Data handled" in page
+    assert "Backups" in page and "Latest backup" in page and "Tickets created per month" in page
+    assert "3" in page and "documents" in page
+    assert 'class="nav-alert"' in client.get("/admin/users").get_data(as_text=True)   # a check failed
+    pdf = client.get("/admin/system/report.pdf")
+    assert pdf.status_code == 200 and pdf.data[:4] == b"%PDF"
+    from .conftest import login
+
+    other = bapp.test_client()
+    login(other, "editor1", "Editor#2026x")
+    assert other.get("/admin/system").status_code in (302, 403)
+    with bapp.app_context():
+        get_db().settings.update_one({"_id": "system_health"}, {"$set": {"fail": 0}})
+    assert 'class="nav-alert"' not in client.get("/admin/users").get_data(as_text=True)

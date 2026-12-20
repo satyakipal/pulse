@@ -1218,3 +1218,13 @@ document.addEventListener("click", function (e) {
   form.addEventListener("click", function () { setTimeout(sync, 0); });  /* new option rows */
   sync();
 })();
+
+// System health: "Needs a look" hides the checks that passed.
+document.addEventListener("click", function (e) {
+  var btn = e.target.closest && e.target.closest("[data-sh-filter]");
+  if (!btn) return;
+  var board = document.querySelector("[data-sh-board]");
+  if (!board) return;
+  board.classList.toggle("sh-hide-pass", btn.getAttribute("data-sh-filter") === "needs");
+  document.querySelectorAll("[data-sh-filter]").forEach(function (b) { b.classList.toggle("on", b === btn); });
+});

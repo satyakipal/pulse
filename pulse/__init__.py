@@ -119,6 +119,20 @@ def _can_feature(key: str) -> bool:
         return False
 
 
+def _sys_fail() -> bool:
+    """Red dot on Portal Management when the last system health check found a failure."""
+    from .rbac import is_super_admin
+
+    try:
+        if not is_super_admin(current_user):
+            return False
+        from .sysinfo import last_failed
+
+        return last_failed(get_db())
+    except Exception:
+        return False
+
+
 def _can_db() -> bool:
     from .dbview import can_browse
 
@@ -226,6 +240,7 @@ def _register_template_helpers(app: Flask) -> None:
             "can_report_builder": _can_feature("report_builder"),
             "can_ticket_reports": _can_feature("ticket_reports"),
             "admin_nav": _admin_nav(),
+            "sys_fail": _sys_fail(),
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,

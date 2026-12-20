@@ -14,6 +14,7 @@ AREAS = [
     ("backups", "Backups", [("admin.backups", "Status"), ("admin.backup_history", "History"),
                             ("admin.backup_folders", "Folders"), ("admin.backup_recovery", "Recovery"),
                             ("admin.backup_settings", "Settings")]),
+    ("system", "System", [("admin.system_health", "System health")]),
 ]
 
 # Pages that belong to an area without a pill of their own.

@@ -85,7 +85,7 @@
 
       {% if is_super_admin %}
       <div class="nav-sec-plain">
-        <a class="nav-link nav-admin {% if admin_nav %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">⚙️</span><span class="nav-text">Portal Management</span></a>
+        <a class="nav-link nav-admin {% if admin_nav %}active{% endif %}" href="{{ url_for('admin.users') }}"><span class="nav-emoji">⚙️</span><span class="nav-text">Portal Management</span>{% if sys_fail %}<span class="nav-alert" title="A system check failed: open Portal Management › System" aria-label="A system check failed"></span>{% endif %}</a>
       </div>
       {% endif %}
     </nav>
