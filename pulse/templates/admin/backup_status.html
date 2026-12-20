@@ -1,0 +1,87 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Nightly backups at {{ ov.cfg.run_at }} {{ tz_label() }} into <span class="mono">{{ ov.root }}</span>: daily, weekly (Friday end of day) and monthly (last day of the month).</p>{% endblock %}
+{% block content %}
+{% if not ov.alive %}
+<div class="card bk-alert" role="status"><b>The backup service is not running.</b> Backups and the buttons below need it. On the server: <span class="mono">systemctl enable --now pulse-backup</span> (set-up steps are in <span class="mono">deploy/pulse-backup.service</span>).</div>
+{% endif %}
+{% if not ov.cfg.enabled %}<div class="card bk-alert" role="status"><b>Nightly backups are switched off</b> in <a href="{{ url_for('admin.backup_settings') }}">Settings</a>. Back up now still works.</div>{% endif %}
+{% if ov.disk.low %}<div class="card bk-alert" role="status"><b>Less than 20% of the disk is free.</b> Add disk space, or shorten the keep limits in Settings.</div>{% endif %}
+
+<div class="bk-head">
+  <div class="caption muted">{% if ov.running %}● A backup is running now ({{ labels[ov.running.kind] }} {{ ov.running.name }}, started {{ ov.running.started_at|gst('%I:%M %p') }}).{% endif %}</div>
+  <div class="actions">
+    <form method="post" action="{{ url_for('admin.backup_now') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="verify">
+      <button class="btn btn-outline" type="submit" title="Check every checksum of the newest backup">Verify latest</button></form>
+    <form method="post" action="{{ url_for('admin.backup_now') }}" data-confirm="Make a backup now? Pulse stays online while it runs."><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-primary" type="submit">Back up now</button></form>
+  </div>
+</div>
+
+<div class="kpi-row bk-kpis">
+  <div class="card kpi-tile">
+    <div class="kpi-label">Last backup</div>
+    {% set r = ov.last %}
+    {% if r %}<div class="bk-kpi">{% include "admin/_backup_chip.html" %}</div>
+    <div class="kpi-note">{{ labels[r.kind] }} · {{ r.started_at|gst('%d %b %I:%M %p', false) }}{% if r.seconds is not none %} · {{ r.seconds // 60 }} min {{ r.seconds % 60 }} s{% endif %}</div>
+    {% if r.error %}<div class="kpi-note bk-err">{{ r.error }}</div>{% endif %}
+    {% else %}<div class="kpi-value">–</div><div class="kpi-note">No backup yet.</div>{% endif %}
+  </div>
+  <div class="card kpi-tile">
+    <div class="kpi-label">Next backup</div>
+    {% if ov.next_run and ov.next_due %}<div class="kpi-value bk-small">Due now</div>
+    {% elif ov.next_run %}<div class="kpi-value bk-small">{{ ov.next_run.strftime('%d %b %I:%M %p') }}</div>
+    {% set nd = ov.next_run.date() %}<div class="kpi-note">Daily{% if nd.weekday() == 5 %} + Weekly (Friday ended){% endif %}{% if nd.day == 1 %} + Monthly{% endif %}</div>
+    {% else %}<div class="kpi-value bk-small">Off</div><div class="kpi-note">Switched off in Settings.</div>{% endif %}
+  </div>
+  <div class="card kpi-tile">
+    <div class="kpi-label">Last restore test</div>
+    {% set t = ov.state.get("restore_test") %}
+    {% if t %}<div class="bk-kpi">{% if t.ok %}<span class="chip chip-c-green">✓ Passed</span>{% else %}<span class="chip chip-c-red">✕ Failed</span>{% endif %}</div>
+    <div class="kpi-note">{{ t.at|gst('%a %d %b', false) }} · {{ "{:,}".format(t.get("found") or 0) }} of {{ "{:,}".format(t.expected or 0) }} tickets{% if t.error %} · {{ t.error }}{% endif %}</div>
+    {% else %}<div class="kpi-value bk-small">–</div><div class="kpi-note">Runs every Sunday after the daily backup.</div>{% endif %}
+  </div>
+  <div class="card kpi-tile">
+    <div class="kpi-label">Disk</div>
+    {% if ov.disk.total %}<div class="kpi-value bk-small">{{ (ov.disk.free_ratio * 100)|round|int }}% free</div>
+    <div class="kpi-note">{{ human(ov.disk.free) }} free of {{ human(ov.disk.total) }} · backups use about {{ human(ov.space) }}</div>
+    <div class="bk-bar" role="img" aria-label="{{ (ov.disk.free_ratio * 100)|round|int }}% free"><i style="width:{{ 100 - (ov.disk.free_ratio * 100)|round|int }}%" class="{{ 'low' if ov.disk.low else '' }}"></i></div>
+    {% else %}<div class="kpi-value bk-small">–</div>{% endif %}
+  </div>
+  <div class="card kpi-tile">
+    <div class="kpi-label">Latest check</div>
+    {% set v = ov.state.get("verify") %}
+    {% if v %}<div class="bk-kpi">{% if v.ok %}<span class="chip chip-c-green">✓ Checksums match</span>{% else %}<span class="chip chip-c-red">✕ Problems</span>{% endif %}</div>
+    <div class="kpi-note">{{ v.get("backup", "") }} · {{ v.at|gst('%d %b %I:%M %p', false) }}</div>
+    {% for p in v.problems[:3] %}<div class="kpi-note bk-err">{{ p }}</div>{% endfor %}
+    {% else %}<div class="kpi-value bk-small">–</div><div class="kpi-note">Every backup is checked when it is made. Press Verify latest to check again.</div>{% endif %}
+  </div>
+</div>
+
+<div class="bk-kinds">
+{% for kind in ("daily", "weekly", "monthly") %}{% set k = ov.kinds[kind] %}
+  <div class="card bk-kind">
+    <h2>{{ labels[kind] }} <span class="caption muted">{{ k.count }} kept</span></h2>
+    {% if k.newest %}{% set m = k.newest %}
+    <dl class="bk-dl">
+      <dt>Newest</dt><dd><a href="{{ url_for('admin.backup_folders', path=m.rel) }}" class="mono">{{ m.name }}</a> · {{ human(m.size_new) }} new space</dd>
+      <dt>Excel covers</dt><dd>{{ m.label }}</dd>
+      <dt>Oldest</dt><dd class="mono">{{ k.oldest.name }}</dd>
+      <dt>Tickets in Excel</dt><dd>{{ "{:,}".format(m.excel|sum(attribute="tickets")) }} ({{ m.excel|length }} ticket type{{ "" if m.excel|length == 1 else "s" }})</dd>
+      <dt>Documents</dt><dd>{{ "{:,}".format(m.files.total) }} in total · {{ m.files.added }} new</dd>
+      <dt>Database</dt><dd>{% if m.database_removed %}removed by keep rule{% else %}{{ "{:,}".format(m.tickets_total) }} tickets{% endif %}</dd>
+    </dl>
+    {% else %}<p class="muted">None yet.{% if kind == "weekly" %} The first one is made when Friday ends.{% elif kind == "monthly" %} The first one is made when the month ends.{% endif %}</p>{% endif %}
+  </div>
+{% endfor %}
+</div>
+
+<div class="card bk-copy">
+  <h2>Off-server copy</h2>
+  {% set c = ov.state.get("copy") %}
+  {% if not ov.cfg.copy_to %}<p class="muted">Off. The backups sit on this server only; if its disk is lost they are lost too. Set a folder on another machine (for example a mounted network share) in <a href="{{ url_for('admin.backup_settings') }}">Settings</a>.</p>
+  {% elif c and c.status == "ok" %}<p><span class="chip chip-c-green">✓ Copied</span> to <span class="mono">{{ c.dest }}</span> · {{ c.at|gst('%d %b %I:%M %p') }}</p>
+  {% elif c %}<p><span class="chip chip-c-red">✕ Copy failed</span> {{ c.error }}</p>
+  {% else %}<p class="muted">Copies to <span class="mono">{{ ov.cfg.copy_to }}</span> after the next backup.</p>{% endif %}
+  {% if not mail_on %}<p class="caption bk-err">Email is not set up in config.yaml (mail section), so backup results are not emailed.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Read-only view of the backup folder. Excel files, manifests and the log can be downloaded; nothing can be deleted here.</p>{% endblock %}
+{% block content %}
+{% if not ls %}
+<div class="card"><p class="muted">The folder <span class="mono">{{ root }}</span> does not exist yet. It is created by the first backup (the pulse-backup service needs write access to it).</p></div>
+{% else %}
+<div class="card table-card">
+  <nav class="bk-crumbs mono" aria-label="Folder path"><a href="{{ url_for('admin.backup_folders') }}">{{ root }}</a>{% for name, rel in ls.crumbs %} / {% if loop.last %}<b>{{ name }}</b>{% else %}<a href="{{ url_for('admin.backup_folders', path=rel) }}">{{ name }}</a>{% endif %}{% endfor %}</nav>
+  {% if ls.manifest %}{% set m = ls.manifest %}
+  <p class="caption bk-man">{{ m.kind|capitalize }} backup · Excel covers {{ m.label }} · {% if m.verified %}✓ checksums matched when made{% else %}not checked{% endif %}{% if m.database_removed %} · database copy removed by keep rule on {{ m.database_removed }}{% endif %}</p>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Changed ({{ tz_label() }})</th><th class="right">Size</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% if ls.parent is not none %}<tr><td colspan="4"><a href="{{ url_for('admin.backup_folders', path=ls.parent) }}">📁 ..</a></td></tr>{% endif %}
+    {% for e in ls.entries %}
+      <tr><td>{% if e.dir %}<a href="{{ url_for('admin.backup_folders', path=e.rel) }}">📁 {{ e.name }}/</a> <span class="caption muted">{{ e.count }} item{{ "" if e.count == 1 else "s" }}</span>
+          {% else %}{{ "📊" if e.name.endswith(".xlsx") else "📄" }} {{ e.name }}{% endif %}</td>
+        <td class="tnum">{{ e.modified.strftime('%d %b %Y %I:%M %p') }}</td>
+        <td class="right tnum">{{ human(e.size) if e.size is not none else "" }}</td>
+        <td class="right">{% if e.download %}<a class="btn btn-outline btn-sm" href="{{ url_for('admin.backup_download', path=e.rel) }}">Download</a>{% elif e.private %}<span class="caption muted">server only</span>{% endif %}</td></tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">Empty folder.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

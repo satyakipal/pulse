@@ -1,0 +1,23 @@
+# Nightly backups (00:00 GST) into backup.path (default /home/pulse-system-backup).
+# Separate from pulse-worker, so a backup never holds up Excel exports.
+# One-time set-up as root:
+#   mkdir -p /home/pulse-system-backup && chown pulse:pulse /home/pulse-system-backup && chmod 750 /home/pulse-system-backup
+#   cp deploy/pulse-backup.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now pulse-backup
+[Unit]
+Description=Pulse backup service
+After=network.target mongod.service
+
+[Service]
+Type=simple
+User=pulse
+Group=pulse
+WorkingDirectory=/opt/pulse/app
+Environment=PULSE_CONFIG=/opt/pulse/app/config.yaml
+ExecStart=/opt/pulse/app/.venv/bin/flask --app wsgi backup worker
+Restart=always
+RestartSec=10
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

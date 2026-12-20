@@ -1225,3 +1225,30 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .hub-type { display: block; }
 .hub-table td:first-child { min-width: 220px; }
 .rb-filters .input[type="search"] { min-width: 0; flex: 1 1 180px; }
+
+/* ---- Backups (Portal Management) ---- */
+.bk-alert { border-color: var(--chip-red-bd, #f3c1bb); background: var(--chip-red-bg, #fff1ef); margin-bottom: 12px; }
+.bk-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.bk-head .actions { display: flex; gap: 8px; }
+.bk-kpis .kpi-value.bk-small { font-size: 22px; }
+.bk-kpi { margin: 8px 0 6px; }
+.bk-err { color: var(--chip-red-fg, #a02a1c); }
+.bk-bar { height: 6px; border-radius: 99px; background: var(--color-line, #ece7f7); margin-top: 8px; overflow: hidden; }
+.bk-bar i { display: block; height: 100%; background: var(--color-brand, #533afd); border-radius: 99px; }
+.bk-bar i.low { background: var(--chip-red-fg, #a02a1c); }
+.bk-kinds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.bk-kinds > .card { margin: 0; }
+@media (max-width: 1100px) { .bk-kinds { grid-template-columns: 1fr; } }
+.bk-kind h2 { display: flex; justify-content: space-between; align-items: baseline; }
+.bk-dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 8px 0 0; font-size: 13.5px; }
+.bk-dl dt { color: var(--color-ink-mute); }
+.bk-dl dd { margin: 0; }
+.bk-crumbs { padding: 4px 0 10px; font-size: 13px; overflow-wrap: anywhere; }
+.bk-man { margin: 0 0 8px; }
+.bk-log, .bk-cmd { background: var(--color-surface-soft, #f7f5ff); border: 1px solid var(--color-line, #ece7f7); border-radius: 10px; padding: 10px 12px; font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 4px; }
+.bk-log { max-height: 420px; overflow: auto; }
+.bk-steps ol { padding-left: 20px; display: grid; gap: 12px; }
+.bk-inline { display: flex; align-items: center; gap: 8px; }
+.bk-inline .input { width: 110px; }
+.bk-pick { min-width: 300px; }
+#run_at { max-width: 200px; }

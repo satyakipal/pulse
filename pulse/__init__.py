@@ -29,6 +29,9 @@ def create_app(config_path: Optional[str] = None,
 
     app = Flask(__name__)
     app.config["PULSE"] = cfg
+    import os
+
+    app.config["PULSE_CONFIG_PATH"] = os.path.abspath(config_path or os.environ.get("PULSE_CONFIG") or "config.yaml")
     from . import timefmt
 
     timefmt.configure(cfg["app"].get("timezone") or "Asia/Dubai",
@@ -177,6 +180,11 @@ def _register_template_helpers(app: Flask) -> None:
 
     @app.context_processor
     def inject():
+        from flask import has_request_context
+
+        if not has_request_context():
+            # emails built by the worker and backup services: no signed-in user, no page chrome
+            return {"app_name": app.config["PULSE"]["app"]["name"], "app_version": __version__}
         nav_tree, nav_counts = [], {}
         if current_user.is_authenticated:
             from .perms import EDIT, NONE, menu_level

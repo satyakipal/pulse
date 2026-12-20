@@ -11,13 +11,17 @@ AREAS = [
     ("fields", "Fields", [("admin.fields", "All fields"), ("admin.field_flags", "Field flags"),
                           ("admin.removed_fields", "Removed fields")]),
     ("reports", "Reports", [("admin.report_daily", "Daily reporting"), ("admin.report_history", "Run history")]),
+    ("backups", "Backups", [("admin.backups", "Status"), ("admin.backup_history", "History"),
+                            ("admin.backup_folders", "Folders"), ("admin.backup_recovery", "Recovery"),
+                            ("admin.backup_settings", "Settings")]),
 ]
 
 # Pages that belong to an area without a pill of their own.
 EXTRA = {"admin.user_edit": ("users", "admin.users"), "admin.menu_form": ("menus", "admin.menus"),
          "admin.builder": ("screens", "admin.screens"), "admin.preview": ("screens", "admin.screens"),
          "admin.email_template": ("screens", "admin.email_templates"),
-         "admin.field_form": ("fields", "admin.fields"), "admin.index": ("users", "admin.users")}
+         "admin.field_form": ("fields", "admin.fields"), "admin.index": ("users", "admin.users"),
+         "admin.backup_run": ("backups", "admin.backup_history")}
 
 
 def locate(endpoint: Optional[str]) -> Optional[Dict]:

@@ -43,6 +43,15 @@ mail:
   from_name: Pulse
   base_url: ""          # portal address used in "Open ticket" links, e.g. http://az1hp-as02-bc2:6006
 
+backup:
+  # Nightly backups at 00:00 (deploy/pulse-backup.service). Daily, weekly (Friday end of day)
+  # and monthly (last day of the month) folders are made here. Keep it outside /opt and /root
+  # so a bigger disk can be mounted for it. Keep rules and email are set on
+  # Portal Management > Backups.
+  path: /home/pulse-system-backup
+  mongodump: ""         # full path when it is not on PATH, e.g. /usr/bin/mongodump
+  mongorestore: ""
+
 bootstrap_admin:
   # Seeded only when no active Super Admin exists. The user must change the
   # password at first sign-in.

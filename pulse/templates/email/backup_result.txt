@@ -1,0 +1,13 @@
+{{ app_name }} backup {{ word }}
+{{ root }}
+{% for r in runs %}
+{{ kind_labels[r.kind] }} {{ r.name }}: {{ r.status|upper }}{% if r.status == "failed" %} - {{ r.error }}{% else %}
+  Excel covers {{ r.label }}
+  Database: {{ r.tickets_total }} tickets · Excel: {{ r.excel_files }} file(s), {{ r.excel_tickets }} ticket(s) · Documents: {{ r.files_total }} total, {{ r.files_added }} new
+  Check: {{ "all checksums match" if r.verified else "problems found" }}{% for w in r.warnings %}
+  Warning: {{ w }}{% endfor %}{% endif %}
+{% endfor %}
+{% if extra.restore_test %}Restore test: {{ "passed" if extra.restore_test.ok else "FAILED" }}
+{% endif %}{% set cp = extra.get("copy") %}{% if cp %}Off-server copy: {{ cp.status }} {{ cp.get("error", "") }}
+{% endif %}{% if disk.total %}Disk: {{ human(disk.free) }} free of {{ human(disk.total) }}{% if disk.low %} (less than 20% free){% endif %}
+{% endif %}

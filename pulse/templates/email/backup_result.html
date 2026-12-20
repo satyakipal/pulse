@@ -1,0 +1,39 @@
+{%- set INK = "#0d253d" %}{% set MUTE = "#5b6a7d" %}{% set LINE = "#ece7f7" %}{% set SOFT = "#f7f5ff" -%}
+{%- macro chip(status) -%}
+{%- if status == "ok" %}{% set c = ("#e3f6ec", "#11683d", "✓ OK") %}{% elif status == "warning" %}{% set c = ("#fff1d6", "#7a4b00", "⚠ OK with warnings") %}{% else %}{% set c = ("#ffe4e1", "#a02a1c", "✕ Failed") %}{% endif -%}
+<span style="display:inline-block;padding:2px 9px;border-radius:999px;background:{{ c[0] }};color:{{ c[1] }};font-size:12px;font-weight:700">{{ c[2] }}</span>
+{%- endmacro -%}
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{ app_name }} backup {{ word }}</title></head>
+<body style="margin:0;background:#f3f1ff;font-family:Inter,Segoe UI,Arial,sans-serif">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f1ff"><tr><td align="center" style="padding:24px 8px">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:640px;max-width:100%;background:#ffffff;border-radius:16px;overflow:hidden">
+<tr><td style="background:linear-gradient(120deg,#533afd 0%,#8b5cf6 55%,#ec4899 100%);background-color:#533afd;padding:20px 26px">
+ <div style="font-size:12px;letter-spacing:.12em;color:#e4ddff;font-weight:700">{{ app_name|upper }} · BACKUP</div>
+ <div style="font-size:22px;font-weight:700;color:#ffffff;margin-top:4px">Backup {{ word }}</div>
+ <div style="font-size:13px;color:#f1edff;margin-top:4px">{{ root }}</div>
+</td></tr>
+{% for r in runs %}
+<tr><td style="padding:16px 26px 4px">
+ <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {{ LINE }};border-radius:12px"><tr><td style="padding:12px 16px">
+  <div style="font-size:16px;font-weight:700;color:{{ INK }}">{{ kind_labels[r.kind] }} · {{ r.name }} &nbsp;{{ chip(r.status) }}</div>
+  <div style="font-size:12.5px;color:{{ MUTE }};margin:3px 0 8px">Excel covers {{ r.label }} · took {{ (r.seconds // 60) }} min {{ r.seconds % 60 }} s</div>
+  {% if r.status == "failed" %}<div style="font-size:13px;color:#a02a1c">{{ r.error }}</div>{% else %}
+  <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px;color:{{ INK }}">
+   <tr><td style="padding:2px 14px 2px 0;color:{{ MUTE }}">Database</td><td>{{ "{:,}".format(r.tickets_total or 0) }} tickets in total ({{ "mongodump" if r.db_method == "mongodump" else "JSON copy" }})</td></tr>
+   <tr><td style="padding:2px 14px 2px 0;color:{{ MUTE }}">Excel</td><td>{{ r.excel_files }} file(s), {{ "{:,}".format(r.excel_tickets or 0) }} ticket(s) created in the period</td></tr>
+   <tr><td style="padding:2px 14px 2px 0;color:{{ MUTE }}">Documents</td><td>{{ "{:,}".format(r.files_total or 0) }} in total, {{ r.files_added }} new ({{ human(r.bytes_added) }})</td></tr>
+   <tr><td style="padding:2px 14px 2px 0;color:{{ MUTE }}">Check</td><td>{{ "All checksums match" if r.verified else "Problems found" }} · new space {{ human(r.size_new) }}</td></tr>
+  </table>
+  {% for w in r.warnings %}<div style="font-size:12.5px;color:#7a4b00;margin-top:6px">⚠ {{ w }}</div>{% endfor %}
+  {% endif %}
+ </td></tr></table>
+</td></tr>
+{% endfor %}
+<tr><td style="padding:10px 26px 22px;font-size:12.5px;color:{{ MUTE }}">
+ {% if extra.restore_test %}Restore test: {{ "passed" if extra.restore_test.ok else "FAILED" }} ({{ extra.restore_test.get("found", "–") }} of {{ extra.restore_test.expected }} tickets).<br>{% endif %}
+ {% set cp = extra.get("copy") %}{% if cp %}Off-server copy: {{ "done" if cp.status == "ok" else ("failed: " ~ cp.get("error", "")) }}<br>{% endif %}
+ {% if disk.total %}Disk: {{ human(disk.free) }} free of {{ human(disk.total) }}{% if disk.low %} <b style="color:#a02a1c">· less than 20% free</b>{% endif %}<br>{% endif %}
+ {% if extra.prune and (extra.prune.removed or extra.prune.db_removed) %}Keep rules: {{ extra.prune.removed|length }} old backup(s) removed, database copy removed from {{ extra.prune.db_removed|length }} old daily backup(s).<br>{% endif %}
+ {% if base_url %}<a href="{{ base_url.rstrip('/') }}/admin/backups" style="color:#533afd">Open the Backups screen</a>{% endif %}
+</td></tr>
+</table></td></tr></table></body></html>

@@ -79,6 +79,9 @@ def register(app: Flask) -> None:
 
     register_cleanup(app)
     register_reset(app)
+    from .backup_cli import register_backup
+
+    register_backup(app)
 
 
 CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",
@@ -131,7 +134,7 @@ def register_cleanup(app: Flask) -> None:
 
 RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications", "exports",
                      "bulk_uploads", "bulk_updates", "report_runs", "rb_reports", "rb_versions",
-                     "rb_finals", "ticket_reports")  # upload / ticket report templates are kept
+                     "rb_finals", "ticket_reports", "backup_runs")  # upload / ticket report templates are kept
 
 
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "",
@@ -188,6 +191,7 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
     # run-state left by test runs: last daily report status, export-worker heartbeat
     db.settings.update_one({"_id": "report_daily"}, {"$unset": {"last_run_at": "", "last_status": "", "last_error": ""}})
     db.settings.delete_one({"_id": "export_worker"})
+    db.settings.delete_many({"_id": {"$in": ["backup_state", "backup_worker"]}})
     counts["report_layout_sections"] = _blank_layout(db)
     return counts
 

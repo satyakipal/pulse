@@ -33,6 +33,8 @@ DEFAULTS: Dict[str, Any] = {
     # Outgoing mail (Email ticket). host empty = emailing is switched off.
     "mail": {"host": "", "port": 25, "starttls": True, "ssl": False, "username": "", "password": "",
              "from_address": "", "from_name": "Pulse", "base_url": "", "timeout_seconds": 20},
+    # Nightly backups (pulse-backup service). mongodump / mongorestore: full paths, or empty = on PATH.
+    "backup": {"path": "/home/pulse-system-backup", "mongodump": "", "mongorestore": ""},
     "bootstrap_admin": {"username": None, "password": None, "display_name": "Super Admin"},
     "logging": {"level": "INFO"},
 }

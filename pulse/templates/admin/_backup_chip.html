@@ -1,0 +1,5 @@
+{#- Result chip for a backup run: r.status ok | warning | failed | running -#}
+{% if r.status == "ok" %}<span class="chip chip-c-green">✓ OK{% if r.verified %} · checked{% endif %}</span>
+{% elif r.status == "warning" %}<span class="chip chip-c-amber" title="{{ r.warnings|join(' · ') }}">⚠ OK with warnings</span>
+{% elif r.status == "running" %}<span class="chip chip-c-blue">● Running</span>
+{% else %}<span class="chip chip-c-red" title="{{ r.error }}">✕ Failed</span>{% endif %}
