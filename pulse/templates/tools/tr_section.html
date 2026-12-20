@@ -1,0 +1,128 @@
+{% extends "tools/_tr_base.html" %}
+{% from "tools/_rb_md.html" import md_editor %}
+{% block page_name %}Ticket reports / {{ report.number }} / {{ s.name }}{% endblock %}
+{% block subtitle %}<p class="subtitle">Section {{ n }} of {{ report.sections|length }} · {{ report.parent_name }} · {{ report.title }}</p>{% endblock %}
+{% block content %}
+{% set st = s.state or "todo" %}
+<form class="tr-sec" method="post" enctype="multipart/form-data" data-rb-form data-tr-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="rev" value="{{ s.rev or 0 }}">
+  <button class="rb-default-submit" type="submit" name="action" value="save" tabindex="-1" aria-hidden="true">Save</button>
+  <button type="submit" name="action" value="upload" hidden data-upload-submit>Upload</button>
+
+  <div class="card tr-card">
+    <div class="tr-card-head"><h2><span class="n">1</span> Name and title</h2>
+      <span class="rb-kid st-{{ st }}"><i class="rb-dot st-{{ st }}" aria-hidden="true"></i>{{ states[st] }}</span></div>
+    <div class="tr-two">
+      <div class="field"><label for="tr-name">Section name (in Pulse)</label><input class="input" id="tr-name" name="name" maxlength="120" required value="{{ s.name }}"></div>
+      <div class="field"><label for="tr-title">Section title (printed in the report)</label><input class="input" id="tr-title" name="title" maxlength="200" value="{{ s.title }}"></div>
+    </div>
+  </div>
+
+  <div class="card tr-card" id="fields">
+    <input type="hidden" name="fields_shown" value="1">
+    <input type="hidden" name="fields_order" value="{{ s.fields|join(',') }}" data-fields-order>
+    <div class="tr-card-head"><h2><span class="n">2</span> Fields to show</h2>
+      <input class="input tr-search" type="search" placeholder="Search fields" aria-label="Search fields" data-field-search></div>
+    <p class="caption muted">Every field of {{ report.parent_name }}, A to Z. Ticked fields print as a two-column table with the ticket's current values.</p>
+    <div class="tr-fields" data-field-list>
+      {% for k, l in choices %}
+      <label class="tr-field {% if k in s.fields %}on{% endif %}" data-field-label="{{ l|lower }}"><input type="checkbox" name="fields" value="{{ k }}" data-label="{{ l }}" {% if k in s.fields %}checked{% endif %}>
+        <span><b>{{ l }}</b><span class="caption muted">{{ values.get(k) or "(empty)" }}</span></span></label>
+      {% endfor %}
+    </div>
+    <div class="tr-order" data-order-box {% if not s.fields %}hidden{% endif %}>
+      <span class="caption">Order in the report:</span>
+      <ol class="tr-chips" data-order-list>{% for k in s.fields if k in labels %}<li data-key="{{ k }}"><span>{{ labels[k] }}</span><button type="button" class="rb-mv" data-chip-up aria-label="Move {{ labels[k] }} up">↑</button><button type="button" class="rb-mv" data-chip-down aria-label="Move {{ labels[k] }} down">↓</button></li>{% endfor %}</ol>
+    </div>
+  </div>
+
+  <div class="card tr-card" id="paragraphs">
+    <div class="tr-card-head"><h2><span class="n">3</span> Paragraphs</h2><button class="btn btn-outline btn-sm" type="submit" name="action" value="addpara">+ Add paragraph</button></div>
+    {% for p in s.paragraphs %}
+    <div class="tr-item">
+      <div class="tr-item-head">
+        <div class="field"><label for="p-{{ p.id }}">Paragraph title</label><input class="input tr-ptitle" id="p-{{ p.id }}" name="p_{{ p.id }}_title" maxlength="200" value="{{ p.title }}" placeholder="e.g. Root cause"></div>
+        <span class="tr-item-acts">
+          <button class="rb-mv" type="submit" name="action" value="uppara:{{ p.id }}" aria-label="Move paragraph up" {% if loop.first %}disabled{% endif %}>↑</button>
+          <button class="rb-mv" type="submit" name="action" value="downpara:{{ p.id }}" aria-label="Move paragraph down" {% if loop.last %}disabled{% endif %}>↓</button>
+          <button class="rb-mv" type="submit" name="action" value="delpara:{{ p.id }}" data-confirm-click="Remove this paragraph?">✕ Remove</button></span>
+      </div>
+      {{ md_editor("p_%s_text"|format(p.id), p.text, "Paragraph text", 6) }}
+    </div>
+    {% else %}
+    <p class="muted">No paragraphs. “+ Add paragraph” adds one with its own title.</p>
+    {% endfor %}
+  </div>
+
+  <div class="card tr-card" id="images">
+    <div class="tr-card-head"><h2><span class="n">4</span> Images</h2><span class="caption muted">{{ s.images|length }} of {{ max_images }}</span></div>
+    {% if s.images %}
+    <div class="tr-images">
+      {% for im in s.images %}
+      <figure class="tr-img">
+        <a href="{{ url_for('tools.tr_image', report_id=report._id, iid=im.id) }}" target="_blank" rel="noopener"><img src="{{ url_for('tools.tr_image', report_id=report._id, iid=im.id) }}" alt="{{ im.caption or 'Image ' ~ loop.index }}" loading="lazy"></a>
+        <input class="input" name="i_{{ im.id }}_caption" value="{{ im.caption }}" maxlength="300" placeholder="Caption" aria-label="Caption for image {{ loop.index }}">
+        <div class="tr-img-acts">
+          <select class="input select" name="i_{{ im.id }}_width" aria-label="Size of image {{ loop.index }}"><option value="full" {% if im.width != 'half' %}selected{% endif %}>Full width</option><option value="half" {% if im.width == 'half' %}selected{% endif %}>Half width</option></select>
+          <button class="rb-mv" type="submit" name="action" value="upimg:{{ im.id }}" aria-label="Move image up" {% if loop.first %}disabled{% endif %}>←</button>
+          <button class="rb-mv" type="submit" name="action" value="downimg:{{ im.id }}" aria-label="Move image down" {% if loop.last %}disabled{% endif %}>→</button>
+          <button class="rb-mv" type="submit" name="action" value="delimg:{{ im.id }}" aria-label="Remove image {{ loop.index }}" data-confirm-click="Remove this image?">✕</button>
+        </div>
+      </figure>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="tr-paste" tabindex="0" role="button" aria-label="Paste a screenshot: click here and press Control V or Command V, or drop image files" data-paste-zone>
+      <b>Paste a screenshot here</b>
+      <span class="caption">Click here and press Ctrl+V / ⌘V, drop image files, or <label class="tr-browse">browse<input type="file" name="images" accept="image/*" multiple data-image-input></label></span>
+      <span class="caption muted" data-paste-msg aria-live="polite"></span>
+    </div>
+  </div>
+
+  <div class="card tr-card" id="tables">
+    <div class="tr-card-head"><h2><span class="n">5</span> Tables from CSV</h2></div>
+    {% for t in s.tables %}
+    <div class="tr-item">
+      <div class="tr-item-head">
+        <div class="field"><label for="t-{{ t.id }}">Table title</label><input class="input tr-ptitle" id="t-{{ t.id }}" name="t_{{ t.id }}_title" maxlength="200" value="{{ t.title }}"></div>
+        <span class="tr-item-acts">
+          <label class="btn btn-outline btn-sm tr-file">{{ "Replace CSV" if t.head else "Upload CSV" }}<input type="file" name="csv_{{ t.id }}" accept=".csv,text/csv,text/plain" data-auto-submit></label>
+          <button class="rb-mv" type="submit" name="action" value="deltable:{{ t.id }}" data-confirm-click="Remove this table?">✕ Remove</button></span>
+      </div>
+      {% if t.head %}
+      <div class="table-wrap tr-csv"><table class="table">
+        <thead><tr>{% for h in t.head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in t.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ t.head|length }}" class="muted">Header only.</td></tr>{% endfor %}</tbody>
+      </table></div>
+      <p class="caption muted">{{ t.file }} · {{ t.rows|length }} row{{ "" if t.rows|length == 1 else "s" }}. The first CSV row is the header.</p>
+      {% else %}
+      <p class="caption rb-warn">No data yet: upload this ticket's CSV (the template kept the title only). Left out of the report until then.</p>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <div class="tr-newtable">
+      <div class="field"><label for="tr-ntitle">New table title</label><input class="input" id="tr-ntitle" name="csv_new_title" maxlength="200" placeholder="e.g. Sharing stats by service provider"></div>
+      <div class="field"><label for="tr-nfile">CSV file</label><input class="input" id="tr-nfile" type="file" name="csv_new" accept=".csv,text/csv,text/plain"></div>
+      <div class="field rb-add-go"><button class="btn btn-outline" type="submit" name="action" value="addtable">+ Add table</button></div>
+    </div>
+    <p class="caption muted">Comma, semicolon or tab separated; up to 500 rows and 20 columns.</p>
+  </div>
+
+  <div class="rb-bar">
+    {% if prev_id %}<a class="btn btn-outline" href="{{ url_for('tools.tr_section', report_id=report._id, sid=prev_id) }}">← Previous</a>{% endif %}
+    <a class="btn btn-ghost" href="{{ url_for('tools.tr_report', report_id=report._id) }}">All sections</a>
+    <span class="caption muted">{% if s.edited_at %}Saved {{ s.edited_at|gst('%d %b %I:%M %p') }} by {{ name(s.edited_by) }}{% endif %}</span>
+    <span class="rb-bar-r">
+      <button class="btn btn-ghost rb-danger" type="submit" name="action" value="delete_section" data-confirm-click="Delete the section “{{ s.name }}” with its paragraphs, images and tables?">Delete section</button>
+      <button class="btn btn-outline" type="submit" name="action" value="preview">Preview section</button>
+      <button class="btn btn-outline" type="submit" name="action" value="save">Save</button>
+      {% if st == "complete" %}<button class="btn btn-outline" type="submit" name="action" value="reopen">Reopen</button>
+      {% else %}<button class="btn btn-primary" type="submit" name="action" value="complete">✓ Mark section complete</button>{% endif %}
+      {% if next_id %}<a class="btn btn-outline" href="{{ url_for('tools.tr_section', report_id=report._id, sid=next_id) }}">Next →</a>{% endif %}
+    </span>
+  </div>
+</form>
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/ticket_reports.js') }}" defer></script>
+{% endblock %}

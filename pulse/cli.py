@@ -83,7 +83,7 @@ def register(app: Flask) -> None:
 
 CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",
                        "notifications", "bulk_uploads", "bulk_templates", "bulk_updates", "report_runs",
-                       "rb_reports", "rb_versions", "rb_finals")
+                       "rb_reports", "rb_versions", "rb_finals", "ticket_reports", "tr_templates")
 
 
 def _empty_dir(root: str) -> int:
@@ -131,7 +131,7 @@ def register_cleanup(app: Flask) -> None:
 
 RESET_COLLECTIONS = ("records", "counters", "attachments", "audit", "notifications", "exports",
                      "bulk_uploads", "bulk_updates", "report_runs", "rb_reports", "rb_versions",
-                     "rb_finals")  # upload templates are kept: they belong to the screens
+                     "rb_finals", "ticket_reports")  # upload / ticket report templates are kept
 
 
 def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_dir: str = "",

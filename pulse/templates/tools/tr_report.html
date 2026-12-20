@@ -1,0 +1,81 @@
+{% extends "tools/_tr_base.html" %}
+{% block page_name %}Ticket reports / {{ report.number }}{% endblock %}
+{% block subtitle %}<p class="subtitle">{{ report.parent_name }} · {{ report.title }}{% if report.template %} · from template “{{ report.template }}”{% endif %}</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
+<div class="card rb-head tr-head">
+  <span class="rb-kid st-{{ state }}"><i class="rb-dot st-{{ state }}" aria-hidden="true"></i>{{ states[state] }}{% if state == "complete" and report.completed_by %} · {{ name(report.completed_by) }} {{ report.completed_at|gst('%d %b %I:%M %p', false) }}{% endif %}</span>
+  <span class="caption">{{ prog.complete }} of {{ prog.total }} sections complete</span>
+  <span class="tr-spacer"></span>
+  <a class="btn btn-outline" href="{{ url_for('tools.tr_view', report_id=report._id) }}">Preview report</a>
+  <button class="btn btn-outline" type="button" data-open-dialog="tr-tpl-dialog" {% if not report.sections %}disabled title="Add a section first"{% endif %}>Save as template</button>
+  <button class="btn btn-outline" type="button" data-open-dialog="tr-dl-dialog">⇩ Download</button>
+  <form class="inline" method="post">{{ csrf }}
+    {% if state == "complete" %}<button class="btn btn-outline" type="submit" name="action" value="reopen">Reopen report</button>
+    {% else %}<button class="btn btn-primary" type="submit" name="action" value="complete" {% if not prog.total or prog.complete < prog.total %}disabled title="Mark every section complete first"{% endif %}>✓ Mark report complete</button>{% endif %}
+  </form>
+</div>
+
+<div class="card table-card">
+  <div class="rb-table-head"><h2>Sections</h2><span class="caption muted">The report prints them in this order.</span></div>
+  <div class="table-wrap">
+  <table class="table rb-sec-table">
+    <thead><tr><th>#</th><th>Section name · printed title</th><th>Contents</th><th>Status</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for s in report.sections %}{% set st = s.state or "todo" %}
+      <tr>
+        <td><span class="rb-sec-n">{{ loop.index }}</span></td>
+        <td class="wrap"><a class="rb-sec-name" href="{{ url_for('tools.tr_section', report_id=report._id, sid=s.id) }}">{{ s.name }}</a><br><span class="caption muted">{{ s.title or s.name }}</span></td>
+        <td class="caption wrap">{% set parts = [] %}{% if s.fields %}{% set _ = parts.append(s.fields|length ~ " field" ~ ("" if s.fields|length == 1 else "s")) %}{% endif %}{% if s.paragraphs %}{% set _ = parts.append(s.paragraphs|length ~ " paragraph" ~ ("" if s.paragraphs|length == 1 else "s")) %}{% endif %}{% if s.images %}{% set _ = parts.append(s.images|length ~ " image" ~ ("" if s.images|length == 1 else "s")) %}{% endif %}{% if s.tables %}{% set _ = parts.append(s.tables|length ~ " table" ~ ("" if s.tables|length == 1 else "s")) %}{% endif %}{{ parts|join(" · ") or "—" }}</td>
+        <td><span class="rb-kid st-{{ st }}"><i class="rb-dot st-{{ st }}" aria-hidden="true"></i>{{ states[st] }}</span></td>
+        <td class="tnum wrap">{% if s.edited_at %}{{ s.edited_at|gst('%d %b %I:%M %p', false) }}<br><span class="caption muted">{{ name(s.edited_by) }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="right tr-sec-cell"><div class="tr-sec-actions">
+          <form class="inline" method="post">{{ csrf }}
+            <button class="btn btn-ghost btn-sm" type="submit" name="action" value="up:{{ s.id }}" aria-label="Move {{ s.name }} up" {% if loop.first %}disabled{% endif %}>↑</button>
+            <button class="btn btn-ghost btn-sm" type="submit" name="action" value="down:{{ s.id }}" aria-label="Move {{ s.name }} down" {% if loop.last %}disabled{% endif %}>↓</button></form>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.tr_section', report_id=report._id, sid=s.id) }}">Edit</a>
+          <a class="btn btn-ghost btn-sm" href="{{ url_for('tools.tr_view', report_id=report._id, sid=s.id) }}">Preview</a>
+          <form class="inline" method="post" data-confirm="Delete the section “{{ s.name }}” with its paragraphs, images and tables?">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" name="action" value="delete:{{ s.id }}">Delete</button></form></div>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">No sections yet. Add the first one below.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <form class="rb-add" method="post">{{ csrf }}
+    <div class="field"><label for="tr-sname">Section name</label><input class="input" id="tr-sname" name="name" maxlength="120" required placeholder="e.g. Summary"></div>
+    <div class="field"><label for="tr-stitle">Section title (printed in the report)</label><input class="input" id="tr-stitle" name="title" maxlength="200" placeholder="e.g. Incident summary"></div>
+    <div class="field rb-add-go"><button class="btn btn-primary" type="submit" name="action" value="add">+ Add section</button></div>
+  </form>
+</div>
+
+<div class="rb-more">
+  <form method="post" action="{{ url_for('tools.tr_delete', report_id=report._id) }}" data-confirm="Delete the report for {{ report.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+</div>
+
+<dialog class="tr-dialog" id="tr-dl-dialog" aria-labelledby="tr-dl-h">
+  <form method="get" action="{{ url_for('tools.tr_download', report_id=report._id) }}" data-close-on-submit>
+    <h2 id="tr-dl-h">Download report</h2>
+    <fieldset class="tr-choice"><legend>Type</legend>
+      {% for k, l in kinds %}<label class="tr-opt"><input type="radio" name="kind" value="{{ k }}" {% if loop.first %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}</fieldset>
+    <fieldset class="tr-choice"><legend>Style</legend>
+      {% for k, l in styles %}<label class="tr-opt"><input type="radio" name="style" value="{{ k }}" {% if loop.first %}checked{% endif %}><span>{{ l }}</span></label>{% endfor %}</fieldset>
+    {% if prog.complete < prog.total %}<p class="caption rb-warn">{{ prog.total - prog.complete }} section{{ "" if prog.total - prog.complete == 1 else "s" }} not marked complete yet; they are included as they are.</p>{% endif %}
+    <div class="tr-dialog-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit">Download</button></div>
+  </form>
+</dialog>
+
+<dialog class="tr-dialog" id="tr-tpl-dialog" aria-labelledby="tr-tpl-h">
+  <form method="post">{{ csrf }}
+    <h2 id="tr-tpl-h">Save as template</h2>
+    <p class="caption">Keeps the {{ report.sections|length }} sections: names, titles, chosen fields, paragraph titles and table titles. Text, images and CSV data are not kept. For {{ report.parent_name }} reports.</p>
+    <div class="field"><label for="tr-tname">Template name</label><input class="input" id="tr-tname" name="tpl_name" maxlength="120" required list="tr-tnames" value="{{ report.template }}" placeholder="e.g. P1/P2 incident report"></div>
+    <datalist id="tr-tnames">{% for n in tpl_names %}<option value="{{ n }}"></option>{% endfor %}</datalist>
+    {% if tpl_names %}<p class="caption muted">An existing name replaces that template.</p>{% endif %}
+    <div class="tr-dialog-actions"><button class="btn btn-outline" type="button" data-close-dialog>Cancel</button><button class="btn btn-primary" type="submit" name="action" value="save_tpl">Save template</button></div>
+  </form>
+</dialog>
+<script src="{{ url_for('static', filename='js/ticket_reports.js') }}" defer></script>
+{% endblock %}

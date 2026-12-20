@@ -13,6 +13,8 @@ FEATURES = OrderedDict([
                      [EDITOR])),
     ("report_builder", ("🧾 Report builder", "Build monthly, weekly and custom reports from data, edit them and "
                         "generate the final report (Tools menu).", [EDITOR])),
+    ("ticket_reports", ("📝 Ticket reports", "Write a Word / PDF report for one ticket (incident, component …), "
+                        "section by section, and save templates (Tools menu).", [VIEWER, EDITOR])),
     ("reports", ("📰 Reports", "Read the daily reports and final monthly / weekly reports in the portal (user menu). Who gets them by email is set "
                  "in Portal Management → Reports.", [VIEWER, EDITOR])),
     ("db_browser", ("🗄️ Database browser", "Read-only view of every MongoDB collection (user menu). "
