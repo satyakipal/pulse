@@ -28,6 +28,24 @@ def _writable(path: str) -> Tuple[bool, str]:
         return False, "not writable (%s)" % exc.strerror
 
 
+def _links_work(folder: str) -> bool:
+    """Snapshots hard-link unchanged documents to the previous backup in the same folder."""
+    try:
+        fd, a = tempfile.mkstemp(dir=folder, prefix=".pulse-link-")
+        os.close(fd)
+        b = a + ".2"
+        try:
+            os.link(a, b)
+            os.unlink(b)
+            return True
+        except OSError:
+            return False
+        finally:
+            os.unlink(a)
+    except OSError:
+        return False
+
+
 def _age_hours(dt) -> float:
     if dt is None:
         return 1e9
@@ -112,8 +130,10 @@ def checks(app, deep: bool = False) -> List[Dict]:
         mail.get("base_url") or "mail.base_url is empty: links in emails won't open the portal")
 
     W = "Services"
-    beat = (db.settings.find_one({"_id": "export_worker"}) or {}).get("beat")
-    add(W, "pulse-worker (exports, daily report)", PASS if _age_hours(beat) < 0.1 else FAIL,
+    from .jobs import HEARTBEAT_ID, worker_alive
+
+    beat = (db.settings.find_one({"_id": HEARTBEAT_ID}) or {}).get("at")
+    add(W, "pulse-worker (exports, daily report)", PASS if worker_alive(db) else FAIL,
         "heartbeat %s" % ("never" if beat is None else "%.0f min ago" % (_age_hours(beat) * 60)))
     beat = (db.settings.find_one({"_id": bk.BEAT_ID}) or {}).get("beat")
     add(W, "pulse-backup (nightly backups)", PASS if bk.worker_alive(db) else FAIL,
@@ -127,9 +147,10 @@ def checks(app, deep: bool = False) -> List[Dict]:
     add(B, "Backup folder", PASS if ok else FAIL, root + ("" if ok else ": " + why))
     if root.startswith(("/root", "/opt/pulse")):
         add(B, "Backup folder location", WARN, "inside %s: keep backups apart from the app" % root.split("/")[1])
-    up = os.path.realpath(app.config["UPLOAD_PATH"])
-    if ok and os.stat(root).st_dev != os.stat(up).st_dev:
-        add(B, "Same disk as uploads", WARN, "documents are copied, not hard-linked: snapshots use more space")
+    if ok:
+        add(B, "Hard links in backup folder", PASS if _links_work(root) else WARN,
+            "unchanged documents share space between backups" if _links_work(root)
+            else "not supported on this file system: every backup copies all documents again")
     dump, rest = bk._mongo_tool(cfg, "mongodump"), bk._mongo_tool(cfg, "mongorestore")
     add(B, "mongodump / mongorestore", PASS if dump and rest else WARN,
         "%s, %s" % (dump, rest) if dump and rest else "not installed: JSON copies are made instead (slower); "

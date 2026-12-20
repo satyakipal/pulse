@@ -311,3 +311,10 @@ def test_check_ready_reports_fails_then_passes_backup_items(bapp):
     assert results["pulse-backup (nightly backups)"] == "PASS" and results["Backup folder"] == "PASS"
     assert results["Database copy to restore from"] == "PASS"
     assert results["pulse-worker (exports, daily report)"] == "FAIL"           # no export worker in tests
+    assert results["Hard links in backup folder"] == "PASS"
+    with bapp.app_context():
+        from pulse.jobs import beat
+
+        beat(get_db())
+        results = {r["name"]: r["status"] for r in readiness.checks(bapp)}
+    assert results["pulse-worker (exports, daily report)"] == "PASS"
