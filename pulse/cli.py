@@ -82,6 +82,9 @@ def register(app: Flask) -> None:
     from .backup_cli import register_backup
 
     register_backup(app)
+    from .readiness import register as register_readiness
+
+    register_readiness(app)
 
 
 CLEANUP_COLLECTIONS = ("menus", "screens", "records", "counters", "attachments", "audit",

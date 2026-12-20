@@ -294,3 +294,20 @@ def test_prod_reset_clears_backup_runs(bapp):
         bk.run_night(bapp, date(2026, 12, 20), send=False)
         reset_for_golive(db, bapp.config["UPLOAD_PATH"])
         assert db.backup_runs.count_documents({}) == 0
+
+
+def test_check_ready_reports_fails_then_passes_backup_items(bapp):
+    from pulse import readiness
+
+    runner = bapp.test_cli_runner()
+    res = runner.invoke(args=["check-ready"])
+    assert res.exit_code == 1 and "NOT READY" in res.output
+    assert "Latest backup" in res.output and "none yet" in res.output
+    with bapp.app_context():
+        bk.run_manual(bapp, by="t", send=False)
+        get_db().settings.update_one({"_id": bk.BEAT_ID}, {"$set": {"beat": datetime.now(UTC)}}, upsert=True)
+        results = {r["name"]: r["status"] for r in readiness.checks(bapp, deep=True)}
+    assert results["Latest backup"] == "PASS" and results["Checksums of latest"] == "PASS"
+    assert results["pulse-backup (nightly backups)"] == "PASS" and results["Backup folder"] == "PASS"
+    assert results["Database copy to restore from"] == "PASS"
+    assert results["pulse-worker (exports, daily report)"] == "FAIL"           # no export worker in tests
