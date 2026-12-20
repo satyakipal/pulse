@@ -52,7 +52,8 @@
 </div>
 
 <div class="rb-more">
-  <form method="post" action="{{ url_for('tools.tr_delete', report_id=report._id) }}" data-confirm="Delete the report for {{ report.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+  {% if can_delete(report, current_user) %}<form method="post" action="{{ url_for('tools.tr_delete', report_id=report._id) }}" data-confirm="Delete the report for {{ report.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete report</button></form>
+  {% else %}<p class="caption muted">This report is complete. Only a Super Admin can delete it.</p>{% endif %}
 </div>
 
 <dialog class="tr-dialog" id="tr-dl-dialog" aria-labelledby="tr-dl-h">

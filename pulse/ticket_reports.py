@@ -251,6 +251,13 @@ def progress(report: dict) -> Dict:
     return {"total": len(secs), "complete": done}
 
 
+def can_delete(report: dict, user) -> bool:
+    """Draft reports: anyone who can write ticket reports. Complete ones: only a Super Admin."""
+    from .rbac import is_super_admin
+
+    return report.get("state") != "complete" or is_super_admin(user)
+
+
 def report_state(report: dict) -> str:
     if report.get("state") == "complete":
         return "complete"
@@ -277,8 +284,11 @@ def delete(db, report: dict, upload_root: str = "") -> None:
         shutil.rmtree(os.path.join(upload_root, "_reports", str(report["_id"])), ignore_errors=True)
 
 
-def list_reports(db, q: str = "", parent_id: str = "", state: str = "", limit: int = 300) -> List[dict]:
+def list_reports(db, q: str = "", parent_id: str = "", state: str = "", limit: int = 300,
+                 since=None, until=None) -> List[dict]:
     query: Dict = {}
+    if since is not None and until is not None:
+        query["updated_at"] = {"$gte": since, "$lt": until}
     if parent_id:
         query["parent_id"] = parent_id
     if state == "complete":

@@ -68,14 +68,20 @@ def _rev():
 @tr_required
 def tr_list():
     db = get_db()
+    from .. import reports_hub as hub
+
+    d_from, d_to, since, until, err = hub.date_range(request.args.get("from", ""), request.args.get("to", ""))
+    if err:
+        flash(err, "info")
     f = {"q": request.args.get("q", ""), "parent_id": request.args.get("parent_id", ""),
-         "state": request.args.get("state", "")}
-    types = tr.ticket_types(db)
+         "state": request.args.get("state", ""), "from": d_from.isoformat(), "to": d_to.isoformat()}
+    types = hub.ticket_types(db)
     tpls = list(db.tr_templates.find({}).sort("name_lower", 1))
     names = {str(t["_id"]): t["name"] for t in types}
     return render_template("tools/tr_list.html", **_ctx(
-        rows=tr.list_reports(db, f["q"], f["parent_id"], f["state"]), f=f, types=types, templates=tpls,
-        type_names=names, progress=tr.progress, report_state=tr.report_state, page_title="Ticket reports"))
+        rows=tr.list_reports(db, f["q"], f["parent_id"], f["state"], since=since, until=until), f=f, types=types, templates=tpls,
+        type_names=names, progress=tr.progress, report_state=tr.report_state, can_delete=tr.can_delete,
+        page_title="Ticket reports"))
 
 
 @bp.route("/ticket-reports/lookup")
@@ -164,6 +170,7 @@ def tr_report(report_id):
     tpl_names = [t["name"] for t in tr.templates_for(db, report["parent_id"])]
     return render_template("tools/tr_report.html", **_ctx(
         report=report, prog=tr.progress(report), state=tr.report_state(report), tpl_names=tpl_names,
+        can_delete=tr.can_delete,
         page_title="%s report" % report.get("number", "")))
 
 
@@ -171,6 +178,8 @@ def tr_report(report_id):
 @tr_required
 def tr_delete(report_id):
     report = _report(report_id)
+    if not tr.can_delete(report, current_user):
+        abort(403)
     tr.delete(get_db(), report, _root())
     flash("Report for %s deleted." % report.get("number", ""), "success")
     return redirect(url_for("tools.tr_list"))

@@ -6,6 +6,7 @@
   <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Search by name, ref or period" aria-label="Search reports">
   <select class="input select" name="kind" aria-label="Report type"><option value="">All types</option>{% for k, l in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select class="input select" name="state" aria-label="State"><option value="">Any state</option><option value="draft" {% if f.state == 'draft' %}selected{% endif %}>In progress</option><option value="complete" {% if f.state == 'complete' %}selected{% endif %}>Every ticket type complete</option></select>
+  {% include "partials/date_range.html" %}
   <button class="btn btn-outline" type="submit">Filter</button>
   <a class="btn btn-primary rb-new" href="{{ url_for('tools.rb_new') }}">+ New report</a>
 </form>

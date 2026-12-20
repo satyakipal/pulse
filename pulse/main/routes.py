@@ -947,23 +947,41 @@ def healthz():
 
 # ---------------- Reports (user menu) ----------------
 
+@bp.route("/reports")
+@role_required(VIEWER)
+def reports():
+    """Every generated report in one list: scheduled, report builder and ticket reports."""
+    from .. import reports_hub as hub
+
+    db = get_db()
+    allowed = hub.sources_for(current_user, db)
+    if not allowed:
+        abort(403)
+    a = request.args
+    d_from, d_to, since, until, err = hub.date_range(a.get("from", ""), a.get("to", ""))
+    if err:
+        flash(err, "info")
+    f = {"q": a.get("q", "").strip()[:120], "source": a.get("source", "") if a.get("source") in allowed else "",
+         "parent_id": a.get("parent_id", ""), "state": a.get("state", "") if a.get("state") in ("draft", "complete") else "",
+         "from": d_from.isoformat(), "to": d_to.isoformat()}
+    data = hub.collect(db, current_user, f["q"], f["source"], f["parent_id"], f["state"], since, until)
+    page = max(1, int(a.get("page", "1") or 1)) if (a.get("page", "1") or "1").isdigit() else 1
+    rows = data["rows"]
+    pages = max(1, (len(rows) + hub.PAGE - 1) // hub.PAGE)
+    page = min(page, pages)
+    return render_template("main/reports.html", rows=rows[(page - 1) * hub.PAGE: page * hub.PAGE], n=len(rows),
+                           page=page, pages=pages, counts=data["counts"], total=data["total"], f=f,
+                           sources=[(k, l) for k, l in hub.SOURCES if k in allowed],
+                           types=hub.ticket_types(db) if "ticket" in allowed or "builder" in allowed else [],
+                           states=hub.STATES, page_title="Reports")
+
+
 def _reports_allowed():
+    """Scheduled report pages: feature "reports"."""
     from ..features import allowed
 
     if not allowed(current_user, get_db(), "reports"):
         abort(403)
-
-
-@bp.route("/reports")
-@role_required(VIEWER)
-def reports():
-    from ..scheduled_reports import runs
-
-    from ..report_builder import list_reports, progress
-
-    _reports_allowed()
-    return render_template("main/reports.html", runs=runs(get_db(), 100), built=list_reports(get_db(), limit=100), progress=progress,
-                           page_title="Reports")
 
 
 @bp.route("/reports/<run_id>")

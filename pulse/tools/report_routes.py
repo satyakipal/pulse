@@ -91,9 +91,15 @@ def _back(report, sid=None):
 @builder_required
 def rb_list():
     db = get_db()
-    f = {"q": request.args.get("q", ""), "kind": request.args.get("kind", ""), "state": request.args.get("state", "")}
-    rows = rb.list_reports(db, f["q"], f["kind"], f["state"])
-    return render_template("tools/rb_list.html", **_ctx(rows=rows, f=f, kinds=rb.KINDS,
+    from .. import reports_hub as hub
+
+    d_from, d_to, since, until, err = hub.date_range(request.args.get("from", ""), request.args.get("to", ""))
+    if err:
+        flash(err, "info")
+    f = {"q": request.args.get("q", ""), "kind": request.args.get("kind", ""), "state": request.args.get("state", ""),
+         "from": d_from.isoformat(), "to": d_to.isoformat()}
+    rows = rb.list_reports(db, f["q"], f["kind"], f["state"], since=since, until=until)
+    return render_template("tools/rb_list.html", **_ctx(rows=rows, f=f, kinds=sorted(rb.KINDS, key=lambda k: k[1].lower()),
                                                         progress=lambda r: rb.child_progress(db, r),
                                                         can_delete=rb.can_delete, page_title="Report builder"))
 

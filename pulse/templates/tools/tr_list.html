@@ -27,6 +27,7 @@
   <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Ticket number or title" aria-label="Search reports">
   <select class="input select" name="parent_id" aria-label="Ticket type"><option value="">All ticket types</option>{% for t in types %}<option value="{{ t._id }}" {% if f.parent_id == t._id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
   <select class="input select" name="state" aria-label="Status"><option value="">Any status</option><option value="draft" {% if f.state == 'draft' %}selected{% endif %}>Not complete</option><option value="complete" {% if f.state == 'complete' %}selected{% endif %}>Complete</option></select>
+  {% include "partials/date_range.html" %}
   <button class="btn btn-outline" type="submit">Filter</button>
 </form>
 
@@ -44,7 +45,7 @@
         <td class="tnum">{% if pg.total %}{{ pg.complete }} of {{ pg.total }} complete{% else %}<span class="muted">none yet</span>{% endif %}</td>
         <td class="tnum">{{ r.updated_at|gst('%d %b %Y %I:%M %p', false) }} · {{ name(r.updated_by) }}</td>
         <td class="right rb-sec-actions"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.tr_report', report_id=r._id) }}">Open</a>
-          <form class="inline" method="post" action="{{ url_for('tools.tr_delete', report_id=r._id) }}" data-confirm="Delete the report for {{ r.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" aria-label="Delete the report for {{ r.number }}">Delete</button></form></td>
+          {% if can_delete(r, current_user) %}<form class="inline" method="post" action="{{ url_for('tools.tr_delete', report_id=r._id) }}" data-confirm="Delete the report for {{ r.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" aria-label="Delete the report for {{ r.number }}">Delete</button></form>{% endif %}</td>
       </tr>
     {% else %}
       <tr><td colspan="7"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Start one above: pick the ticket type and the ticket.</p></div></td></tr>

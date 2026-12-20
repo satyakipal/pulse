@@ -1193,3 +1193,35 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .options-table select[name="option_color"], .options-table select[name="option_group"] { min-width: 120px; }
 .ff-role { display: grid; gap: 6px; margin: 18px 0 6px; max-width: 760px; }
 .ff-role .select { max-width: 420px; }
+
+/* ---- Reports hub ---- */
+.hub-filters { display: grid; gap: 10px; }
+.hub-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.hub-search { position: relative; flex: 1 1 260px; }
+.hub-search svg { position: absolute; left: 11px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); stroke: var(--color-ink-mute); }
+.hub-search .input { width: 100%; padding-left: 34px; }
+.hub-row .select { width: auto; min-width: 150px; }
+.hub-date { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--color-ink-mute); }
+.hub-date .input { width: 150px; }
+.hub-chips { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.hub-chip { height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--nav-border, #dcd6f3); background: var(--color-canvas, #fff);
+  display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--color-ink-secondary); }
+.hub-chip:hover { text-decoration: none; border-color: var(--color-primary); }
+.hub-chip.on { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }
+.hub-range { margin-left: auto; }
+.hub-title { display: block; font-weight: 600; color: var(--color-ink); }
+.hub-src { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 9px; border-radius: 99px; white-space: nowrap;
+  background: rgba(83, 58, 253, .08); color: var(--color-primary-deep); }
+.hub-src-scheduled { background: #e3f6ee; color: #0e7a55; }
+.hub-src-ticket { background: #fff3e0; color: #9a5a00; }
+.hub-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 12.5px; }
+.hub-act { width: 1%; white-space: nowrap; }
+.hub-act > div { display: flex; gap: 4px; justify-content: flex-end; }
+[data-mode="dark"] .hub-src-scheduled { background: rgba(14, 138, 95, .2); color: #7fe0b8; }
+[data-mode="dark"] .hub-src-ticket { background: rgba(217, 154, 0, .2); color: #ffd27a; }
+.hub-search { flex: 1 1 220px; }
+.hub-row .select { min-width: 0; width: 165px; }
+.hub-date .input { width: 140px; }
+.hub-type { display: block; }
+.hub-table td:first-child { min-width: 220px; }
+.rb-filters .input[type="search"] { min-width: 0; flex: 1 1 180px; }

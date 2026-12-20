@@ -179,6 +179,10 @@ def test_pages(data, client, app):
     r = client.post("/tools/ticket-reports/new", data={"csrf_token": token, "parent_id": pid, "ticket": "11-26-IM-003"},
                     follow_redirects=True)
     assert "already has a report" in r.get_data(as_text=True)
+    # a complete report can be deleted by a Super Admin only
+    assert client.post("/tools/ticket-reports/%s/delete" % rid, data={"csrf_token": token}).status_code == 403
+    assert "Only a Super Admin can delete it" in client.get(url).get_data(as_text=True)
+    client.post(url, data={"csrf_token": token, "action": "reopen"})
     client.post("/tools/ticket-reports/%s/delete" % rid, data={"csrf_token": token})
     with app.app_context():
         assert get_db().ticket_reports.count_documents({}) == 0

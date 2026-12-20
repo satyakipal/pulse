@@ -1,36 +1,60 @@
 {% extends "layout.html" %}
-{% block subtitle %}<p class="subtitle">Monthly, weekly and custom reports, and daily reports from the last 90 days, newest first.</p>{% endblock %}
+{% block header %}<h1 class="title-line"><span class="t-page">📰 Reports</span></h1><p class="subtitle">Every generated report in one place, newest first.</p>{% endblock %}
 {% block content %}
-{% if built %}
-<div class="card table-card">
-  <div class="table-wrap">
-  <table class="table">
-    <thead><tr><th>Report</th><th>Period</th><th>Sections generated</th><th class="right"></th></tr></thead>
-    <tbody>
-    {% for r in built %}{% set pg = progress(r) %}
-      <tr><td class="wrap"><b>🧾 {{ r.title }}</b> <span class="caption muted mono">{{ r.ref }}</span></td><td class="wrap">{{ r.period.label }}</td>
-        <td>{{ pg.generated }} of {{ pg.total }}{% if pg.generated == pg.total %} <span class="chip chip-c-green">complete</span>{% endif %}</td>
-        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_view', report_id=r._id) }}" target="_blank" rel="noopener">Open</a>
-          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_pdf', report_id=r._id) }}">PDF</a></td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
+{% set base = {"q": f.q, "parent_id": f.parent_id, "state": f.state, "from": f.from, "to": f.to} %}
+<form class="card hub-filters" method="get" action="{{ url_for('main.reports') }}">
+  {% if f.source %}<input type="hidden" name="source" value="{{ f.source }}">{% endif %}
+  <div class="hub-row">
+    <label class="hub-search"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Search title, ticket no., Ref ID, author…" aria-label="Search reports"></label>
+    {% if types %}<select class="input select" name="parent_id" aria-label="Ticket type">
+      <option value="">All ticket types</option>
+      {% for t in types %}<option value="{{ t._id }}" {% if f.parent_id == t._id|string %}selected{% endif %}>{{ t.emoji }} {{ t.name }}</option>{% endfor %}
+    </select>{% endif %}
+    <select class="input select" name="state" aria-label="Status">
+      <option value="">Any status</option>
+      {% for k, l in states %}<option value="{{ k }}" {% if f.state == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
+    </select>
+    <label class="hub-date"><span>From</span><input class="input" type="date" name="from" value="{{ f.from }}" required aria-label="From date"></label>
+    <label class="hub-date"><span>To</span><input class="input" type="date" name="to" value="{{ f.to }}" required aria-label="To date"></label>
+    <button class="btn btn-primary" type="submit">Apply</button>
   </div>
-</div>
-{% endif %}
+  <div class="hub-chips" role="tablist" aria-label="Kind of report">
+    <a class="hub-chip {% if not f.source %}on{% endif %}" href="{{ url_for('main.reports', **base) }}" {% if not f.source %}aria-current="true"{% endif %}>All <b>{{ total }}</b></a>
+    {% for k, l in sources %}<a class="hub-chip {% if f.source == k %}on{% endif %}" href="{{ url_for('main.reports', source=k, **base) }}" {% if f.source == k %}aria-current="true"{% endif %}>{{ l }} <b>{{ counts.get(k, 0) }}</b></a>{% endfor %}
+    <span class="caption muted hub-range">Last change between {{ f.from }} and {{ f.to }} ({{ tz_label() }})</span>
+  </div>
+</form>
+
 <div class="card table-card">
   <div class="table-wrap">
-  <table class="table">
-    <thead><tr><th>Report</th><th>Period</th><th>Built ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+  <table class="table hub-table">
+    <thead><tr><th>Report</th><th>Source</th><th>Ticket / period</th><th>Status</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
     <tbody>
-    {% for r in runs %}
-      <tr><td><b>📰 Daily update</b></td><td class="wrap">{{ r.label }}</td><td class="tnum">{{ r.at|gst('%d %b %Y %I:%M %p', false) }}</td>
-        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('main.report_view', run_id=r._id) }}">Open</a></td></tr>
+    {% for r in rows %}
+      <tr>
+        <td class="wrap"><a class="hub-title" href="{{ r.open }}">{{ r.title }}</a><span class="caption muted">{{ r.sub }}</span></td>
+        <td><span class="hub-src hub-src-{{ r.source }}">{{ dict(sources).get(r.source, r.source) }}</span></td>
+        <td class="wrap"><span class="{% if r.source == 'ticket' %}mono{% endif %}">{{ r.period }}</span><span class="caption muted hub-type">{{ r.type if r.type != "All" else "All ticket types" }}</span></td>
+        <td><span class="hub-state"><i class="rb-dot st-{{ 'complete' if r.state == 'complete' and not r.warn else 'working' }}" aria-hidden="true"></i>{{ r.state_label }}</span></td>
+        <td class="tnum">{% if r.at %}{{ r.at|gst('%d %b %Y %I:%M %p', false) }}{% endif %}<br><span class="caption muted">{{ r.by }}</span></td>
+        <td class="right hub-act"><div>
+          <a class="btn btn-outline btn-sm" href="{{ r.open }}">Open</a>
+          {% if r.pdf %}<a class="btn btn-ghost btn-sm" href="{{ r.pdf }}">PDF</a>{% endif %}
+          {% if r.word %}<a class="btn btn-ghost btn-sm" href="{{ r.word }}">Word</a>{% endif %}</div></td>
+      </tr>
     {% else %}
-      <tr><td colspan="4"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Reports show up here once a Super Admin switches on Daily reporting.</p></div></td></tr>
+      <tr><td colspan="6"><div class="empty-state"><h2>No reports here</h2><p class="muted">Nothing matches these filters between {{ f.from }} and {{ f.to }}. Widen the dates or clear the search.</p></div></td></tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
+  {% if pages > 1 %}
+  <div class="pager"><span class="caption muted tnum">{{ (page - 1) * 50 + 1 }}–{{ [page * 50, n]|min }} of {{ n }} reports</span>
+    <span class="pager-nav">{% set args = request.args.to_dict() %}
+      {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.reports', **args) }}">← Previous</a>{% endif %}
+      <span class="caption">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for('main.reports', **args) }}">Next →</a>{% endif %}</span></div>
+  {% endif %}
 </div>
 {% endblock %}

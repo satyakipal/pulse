@@ -1491,8 +1491,11 @@ def restore_section(db, report: dict, s: Dict, rev: int, by: str) -> Dict:
     return store_section(db, report, s, by, "Restored version %d" % rev)
 
 
-def list_reports(db, q: str = "", kind: str = "", state: str = "", limit: int = 200) -> List[dict]:
+def list_reports(db, q: str = "", kind: str = "", state: str = "", limit: int = 200,
+                 since=None, until=None) -> List[dict]:
     query: Dict = {"layout": {"$ne": True}}
+    if since is not None and until is not None:
+        query["updated_at"] = {"$gte": since, "$lt": until}
     if kind in dict(KINDS):
         query["kind"] = kind
     if state in ("draft", "complete"):
@@ -1500,16 +1503,16 @@ def list_reports(db, q: str = "", kind: str = "", state: str = "", limit: int = 
     if q.strip():
         rx = re.compile(re.escape(q.strip()), re.I)
         query["$or"] = [{"title": rx}, {"ref": rx}, {"period.label": rx}]
-    return list(db.rb_reports.find(query).sort("period.start", -1).limit(limit))
+    return list(db.rb_reports.find(query).sort("updated_at", -1).limit(limit))
 
 
 def can_delete(report: dict, user) -> bool:
-    """Draft reports: anyone who can build reports. Complete ones: their creator or a Super Admin."""
+    """Draft reports: anyone who can build reports. Complete ones: only a Super Admin."""
     from .rbac import is_super_admin
 
     if report.get("layout"):
         return False
-    return report.get("state") != "complete" or report.get("created_by") == user.username or is_super_admin(user)
+    return report.get("state") != "complete" or is_super_admin(user)
 
 
 # ------------------------------------------------------------------ editing one section from a form
