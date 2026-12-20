@@ -1,18 +1,24 @@
-# systemd unit for RHEL / Rocky / Alma 8.x. Install to /etc/systemd/system/pulse.service
+# systemd unit for RHEL / Rocky / Alma 8.x. Install to /etc/systemd/system/pulse.service, then:
+#   systemctl daemon-reload && systemctl enable --now pulse
+# App in /opt/pulse/app (code, .venv, config.yaml), run as user pulse, portal on port 6006.
 [Unit]
 Description=Pulse operations portal
 After=network.target mongod.service
+Wants=mongod.service
 
 [Service]
 Type=simple
 User=pulse
 Group=pulse
-WorkingDirectory=/opt/pulse
-Environment=PULSE_CONFIG=/etc/pulse/config.yaml
+WorkingDirectory=/opt/pulse/app
+Environment=PULSE_CONFIG=/opt/pulse/app/config.yaml
+Environment=PULSE_BIND=0.0.0.0:6006
+Environment=PULSE_WORKERS=4
 # Keep secrets out of config.yaml if you prefer:
-# EnvironmentFile=/etc/pulse/pulse.env
-ExecStart=/opt/pulse/.venv/bin/gunicorn -c deploy/gunicorn.conf.py wsgi:app
+# EnvironmentFile=/opt/pulse/app/pulse.env
+ExecStart=/opt/pulse/app/.venv/bin/gunicorn -c deploy/gunicorn.conf.py wsgi:app
 Restart=on-failure
+RestartSec=5
 
 [Install]
 WantedBy=multi-user.target

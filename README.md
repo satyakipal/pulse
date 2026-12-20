@@ -186,26 +186,29 @@ other sessions.
 
 ## Deployment (RHEL 8.6 family)
 
+Layout: app in `/opt/pulse/app` (code, `.venv`, `config.yaml`), uploads and exports in
+`/opt/pulse/app/storage/`, user `pulse`, portal on port 6006. The full step-by-step guide
+(online and offline install, upgrades, migration, recovery) is the technical documentation.
+
 ```bash
-sudo dnf install -y python39 python39-devel nginx
+sudo dnf install -y python39 python39-pip rsync
 # MongoDB: add the official repo, see https://www.mongodb.com/docs/manual/tutorial/install-mongodb-on-red-hat/
-sudo useradd --system --home /opt/pulse pulse
-sudo git clone https://github.com/satyakipal/pulse /opt/pulse
-cd /opt/pulse && sudo python3.9 -m venv .venv && sudo .venv/bin/pip install -r requirements.txt
-sudo mkdir -p /etc/pulse /var/lib/pulse/uploads
-sudo cp config.example.yaml /etc/pulse/config.yaml   # set secret_key, mongo, upload_path=/var/lib/pulse/uploads
-sudo chown -R pulse:pulse /opt/pulse /var/lib/pulse && sudo chmod 640 /etc/pulse/config.yaml && sudo chgrp pulse /etc/pulse/config.yaml
-sudo cp deploy/pulse.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now pulse
-# Background Excel exports (more than 100 days): a second, small service
-sudo cp deploy/pulse-worker.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now pulse-worker
+sudo useradd --system --home-dir /opt/pulse --shell /sbin/nologin pulse
+sudo mkdir -p /opt/pulse/app && sudo tar -xzf pulse-release-<date>.tar.gz -C /opt/pulse/app --strip-components=1
+cd /opt/pulse/app && sudo -u pulse python3.9 -m venv .venv && sudo -u pulse .venv/bin/pip install -r requirements.txt
+sudo cp config.example.yaml config.yaml   # set secret_key, mongo, upload_path=/opt/pulse/app/storage/uploads
+sudo chown -R pulse:pulse /opt/pulse && sudo chmod 640 config.yaml
+sudo cp deploy/pulse.service deploy/pulse-worker.service deploy/pulse-backup.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now pulse pulse-worker pulse-backup
+sudo firewall-cmd --permanent --add-port=6006/tcp && sudo firewall-cmd --reload
 ```
 
 After upgrading from a version without the scale package, run once:
-`sudo -u pulse PULSE_CONFIG=/etc/pulse/config.yaml .venv/bin/flask --app wsgi reindex-records`
+`sudo -u pulse PULSE_CONFIG=/opt/pulse/app/config.yaml .venv/bin/flask --app wsgi reindex-records`
 (it stores search keys and status groups on existing tickets). See `docs/capacity.md`.
 
-Gunicorn listens on `127.0.0.1:8000`; put nginx in front for TLS and proxy to it.
-If SELinux is enforcing, allow nginx to connect: `sudo setsebool -P httpd_can_network_connect 1`.
+Gunicorn listens on `0.0.0.0:6006` (`PULSE_BIND` in `deploy/pulse.service`). For HTTPS, set it to
+`127.0.0.1:6006` and put nginx in front; with SELinux enforcing: `sudo setsebool -P httpd_can_network_connect 1`.
 Health check: `GET /healthz`.
 
 ## Theme
