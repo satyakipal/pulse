@@ -23,9 +23,14 @@ ACTION_LABELS = {"created": "Created", "updated": "Updated", "commented": "Comme
 
 def record_title(screen: dict, record: dict) -> str:
     """A short human title: a field named like title/subject/summary, else the longest text field."""
+    from .screens import role_field
+
     fields = [f for f in ScreenRepository.fields(screen)
               if f["control"] == "text" and f["data_type"] == "string"]
-    named = [f for f in fields if re.search(r"title|subject|summary|name", f["key"] + " " + f["label"], re.I)]
+    chosen = role_field(screen, "title")
+    named = ([chosen] if chosen else []) + [
+        f for f in fields if f is not chosen and not (f.get("role") and f["role"] != "title")
+        and re.search(r"title|subject|summary|name", f["key"] + " " + f["label"], re.I)]
     rest = sorted((f for f in fields if f not in named), key=lambda f: -(f.get("max_char") or 0))
     for f in named + rest:
         value = record.get("data", {}).get(f["key"])
@@ -41,9 +46,17 @@ REF_TYPE = re.compile(r"\bref(erence)?[\s_-]*type\b", re.I)
 def record_refs(screen: dict, record: dict) -> Dict[str, str]:
     """Ref ID and Ref Type of a record: the values of fields labelled like "Ref ID" /
     "Reference Type" (label or key), shown with the record in the audit trail."""
+    from .screens import role_field
+
     out = {"ref_id": "", "ref_type": ""}
     data = record.get("data", {})
+    for slot in ("ref_id", "ref_type"):
+        f = role_field(screen, slot)
+        if f and data.get(f["key"]) not in (None, "", []):
+            out[slot] = display_value(f, data.get(f["key"]))[:80]
     for f in ScreenRepository.fields(screen, include_archived=True):
+        if f.get("role") and f["role"] not in ("ref_id", "ref_type"):
+            continue
         name = "%s %s" % (f["label"], f["key"].replace("_", " "))
         for slot, pattern in (("ref_id", REF_ID), ("ref_type", REF_TYPE)):
             if not out[slot] and pattern.search(name) and data.get(f["key"]) not in (None, "", []):

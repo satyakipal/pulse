@@ -70,6 +70,39 @@ COLUMN_TYPES = {
     "datetime": ("Date and time", "datetime", "datetime"),
 }
 MAX_COLUMNS = 20
+
+# What a field MEANS, chosen by the Super Admin on the field form. Tools find "the status field",
+# "the priority field" … by this role, so renaming a field (or its options) never breaks them.
+# Fields with no role fall back to a guess from the label. One field per role per screen.
+_OPT = ("dropdown", "radio")
+_DATES = ("date", "datetime")
+FIELD_ROLES = {
+    "status": ("Status", _OPT),
+    "priority": ("Priority / severity", _OPT),
+    "entity": ("Responsible / assigned entity", OPTION_CONTROLS),
+    "category": ("Category", OPTION_CONTROLS),
+    "title": ("Ticket title", ("text",)),
+    "ref_id": ("Ref ID (searchable identifier)", ("text",)),
+    "ref_type": ("Ref type", ("text", "dropdown", "radio")),
+    "name": ("Name (e.g. service provider name)", ("text", "dropdown", "radio")),
+    "start": ("Start time (incident start / detected)", _DATES),
+    "end": ("End time (resolved / restored)", _DATES),
+    "duration": ("Duration / downtime", ("calculated", "text")),
+    "go_live": ("Go-live date", _DATES),
+}
+# Status options: which group each option counts in. "" = guess from the option's label.
+STATUS_GROUPS = {"open": "Open", "progress": "In progress", "pending": "Pending / on hold",
+                 "closed": "Closed", "cancelled": "Cancelled (closed, hidden from lists)"}
+
+
+def role_field(screen: Optional[dict], role: str) -> Optional[dict]:
+    """The active field the Super Admin gave this role on the screen, if any."""
+    if not screen:
+        return None
+    for f in screen.get("fields", []):
+        if f.get("role") == role and f.get("active", True):
+            return f
+    return None
 WIDTHS = {"third": "One third", "half": "Half", "two_thirds": "Two thirds", "full": "Full row"}
 DEFAULT_WIDTH = {"calculated": "third", "textarea": "full", "markdown": "full", "file": "half", "table": "full",
                  "multiselect": "half", "multidropdown": "third"}
@@ -226,6 +259,10 @@ class ScreenRepository:
                                           if f["tab_id"] == field["tab_id"]], default=0)
             else:
                 field["order"] = existing["order"]
+        if field.get("role"):
+            for f in fields:
+                if f.get("role") == field["role"]:
+                    f["role"] = ""
         fields.append(field)
         self._save(screen, {"fields": fields}, user)
         return field
@@ -340,8 +377,20 @@ def merge_bulk(labels: List[str], values: List[str], actives: List[str], colors:
     return labels, values, actives, colors
 
 
+def _clean_role(role, control: str) -> str:
+    role = (role or "").strip()
+    if not role:
+        return ""
+    if role not in FIELD_ROLES:
+        raise SchemaError("Unknown field role.")
+    if control not in FIELD_ROLES[role][1]:
+        raise SchemaError("The role \u201c%s\u201d needs a field of type: %s." % (
+            FIELD_ROLES[role][0], ", ".join(CONTROLS[c][0] for c in FIELD_ROLES[role][1] if c in CONTROLS)))
+    return role
+
+
 def clean_options(labels: List[str], values: List[str], actives: List[str],
-                  colors: Optional[List[str]] = None) -> List[dict]:
+                  colors: Optional[List[str]] = None, groups: Optional[List[str]] = None) -> List[dict]:
     """Build the option list from parallel form lists. Values are kept for existing options."""
     out, seen = [], set()
     for i, label in enumerate(labels):
@@ -355,8 +404,10 @@ def clean_options(labels: List[str], values: List[str], actives: List[str],
         seen.add(value)
         active = (actives[i] if i < len(actives) else "1") == "1"
         color = (colors[i] if colors and i < len(colors) else "") or ""
+        group = (groups[i] if groups and i < len(groups) else "") or ""
         out.append({"value": value, "label": label[:MAX_LABEL], "active": active,
-                    "color": color if color in OPTION_COLORS else ""})
+                    "color": color if color in OPTION_COLORS else "",
+                    "group": group if group in STATUS_GROUPS else ""})
     return out
 
 
@@ -487,6 +538,8 @@ def clean_field(values: Dict, screen: dict, existing: Optional[dict]) -> dict:
         "in_email": _bool(values.get("in_email")),
         # dates shown under Upcoming activity on the dashboard
         "upcoming": _bool(values.get("upcoming")) and control in ("date", "datetime"),
+        # what the field means to the tools (FIELD_ROLES); "" = none
+        "role": _clean_role(values.get("role"), control),
         "options": [], "prefix": None, "accept": None, "default": None, "columns": [],
     }
     if field["unique"]:

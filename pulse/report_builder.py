@@ -510,9 +510,11 @@ def _top(ts: TicketSet, p: Dict, cat_key: str, closed: bool, n: int) -> Dict:
 
 def ticket_columns(screen: Optional[dict]) -> List[str]:
     """Default columns of a ticket list: title, entity/priority option fields, reported, status."""
+    from . import roles
+
     cols = ["title"]
-    for f in option_fields(screen):
-        if (GROUP_HINT.search(f["label"]) or PRIORITY_HINT.search(f["label"])) and len(cols) < 4:
+    for f in roles.fields_like(screen, "entity") + roles.fields_like(screen, "priority"):
+        if f.get("options") and f["key"] not in cols and len(cols) < 4:
             cols.append(f["key"])
     return cols + ["created", "status"]
 
@@ -791,9 +793,11 @@ def _incident_table(ts: TicketSet, rows: List[dict], columns: List[str]) -> Dict
 
 
 def incident_columns(screen: Optional[dict], cfg: Dict) -> List[str]:
+    from . import roles
+
     cols = ["number", "title"]
-    for f in option_fields(screen):
-        if (GROUP_HINT.search(f["label"]) or CATEGORY_HINT.search(f["label"])) and len(cols) < 5:
+    for f in roles.fields_like(screen, "entity") + roles.fields_like(screen, "category"):
+        if f.get("options") and f["key"] not in cols and len(cols) < 5:
             cols.append(f["key"])
     cols += [k for k in (cfg.get("start_key"), cfg.get("end_key")) if k]
     return cols + ["duration"]
@@ -934,24 +938,31 @@ def default_config(db, type_: str, parent_id=None, filter_key: str = "", filter_
         return cfg
     ts = TicketSet(db, cfg) if parent_id else None
     if ts and ts.ok:
-        fields = option_fields(ts.screen)
-        cfg["group_key"] = next((f["key"] for f in fields if GROUP_HINT.search(f["label"])), "")
-        cfg["category_key"] = next((f["key"] for f in fields if CATEGORY_HINT.search(f["label"])), "")
+        from . import roles
+
+        ent, cat = roles.field(ts.screen, "entity"), roles.field(ts.screen, "category")
+        cfg["group_key"] = ent["key"] if ent and ent.get("options") else ""
+        cfg["category_key"] = cat["key"] if cat and cat.get("options") else ""
         cfg["series_key"] = cfg["category_key"] or cfg["group_key"]
         cfg["columns"] = ticket_columns(ts.screen)
         if type_ == "incidents":
             dates = date_fields(ts.screen)
-            cfg["start_key"] = next((f["key"] for f in dates if START_HINT.search(f["label"])), "")
-            cfg["end_key"] = next((f["key"] for f in dates if END_HINT.search(f["label"])
-                                   and f["key"] != cfg["start_key"]), "")
-            cfg["duration_key"] = next((f["key"] for f in number_fields(ts.screen)
-                                        if DURATION_HINT.search(f["label"])), "")
+            start = roles.field(ts.screen, "start", among=dates)
+            cfg["start_key"] = start["key"] if start else ""
+            end = roles.field(ts.screen, "end", among=[f for f in dates if f["key"] != cfg["start_key"]])
+            cfg["end_key"] = end["key"] if end else ""
+            dur = roles.field(ts.screen, "duration", among=number_fields(ts.screen),
+                              allowed=tuple({f["control"] for f in number_fields(ts.screen)}) or ("calculated",))
+            cfg["duration_key"] = dur["key"] if dur else ""
             cfg["columns"] = incident_columns(ts.screen, cfg)
     return cfg
 
 
 def _priority_field(screen: Optional[dict]) -> Optional[dict]:
-    return next((f for f in option_fields(screen) if PRIORITY_HINT.search(f["label"])), None)
+    from . import roles
+
+    f = roles.field(screen, "priority")
+    return f if f and f.get("options") else None
 
 
 def _default_sources(db, parent_id=None) -> List[Dict]:

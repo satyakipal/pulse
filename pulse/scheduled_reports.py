@@ -172,14 +172,23 @@ def _group_fields(screen: dict) -> List[Tuple[dict, Optional[dict]]]:
     """[(group field, nested "entity name" field or None)] for the grouped tables."""
     fields = [f for f in ScreenRepository.fields(screen)
               if f["control"] in ("dropdown", "radio", "multidropdown", "multiselect") and f.get("options")]
-    names = [f for f in fields if NAME_RX.search(f["label"])]
+    from . import roles
+
+    chosen = {f.get("role"): f for f in fields if f.get("role")}
+    skip = {k: f["key"] for k, f in chosen.items() if k in ("status", "priority")}
+    names = [chosen["name"]] if "name" in chosen else \
+        [f for f in fields if not f.get("role") and NAME_RX.search(f["label"])]
+    ent = roles.field(screen, "entity", among=fields, allowed=("dropdown", "radio", "multidropdown", "multiselect"))
     out, used = [], set()
     for f in fields:
-        if f in names or not GROUP_RX.search(f["label"]) or PRIORITY_RX.search(f["label"]) \
-                or STATUS_LABEL_RX.search(f["label"]):
+        if f in names or f["key"] in skip.values():
+            continue
+        by_role = f.get("role") in ("entity", "category", "ref_type")
+        if not by_role and (f.get("role") or not GROUP_RX.search(f["label"]) or PRIORITY_RX.search(f["label"])
+                            or STATUS_LABEL_RX.search(f["label"])):
             continue
         nested = None
-        if re.search(r"entity", f["label"], re.I):
+        if ent is not None and f["key"] == ent["key"]:
             nested = next((n for n in names if n["key"] not in used), None)
             if nested:
                 used.add(nested["key"])
@@ -202,8 +211,9 @@ def track_data(db, parent: dict, since: datetime, until: datetime) -> Dict:
         return out
     sf = status_field(screen)
     labels = _labels(sf)
-    pf = next((f for f in ScreenRepository.fields(screen)
-               if f["control"] in ("dropdown", "radio") and PRIORITY_RX.search(f["label"])), None)
+    from . import roles
+
+    pf = roles.field(screen, "priority")
     plabels = _labels(pf)
     window = {"$gte": since, "$lt": until}
     base = {"screen_id": {"$in": sids}, "deleted": {"$ne": True}}
@@ -224,7 +234,7 @@ def track_data(db, parent: dict, since: datetime, until: datetime) -> Dict:
                 new = c.get("new") or ""
                 moved[new] += 1
                 transitions[(c.get("old") or "–", new)] += 1
-                if status_group(new) == "closed":
+                if status_group(new, sf) == "closed":
                     closed_ids.add(a["record_id"])
                     people[who]["resolved"] += 1
                 if REOPEN_RX.search(new):
@@ -240,7 +250,7 @@ def track_data(db, parent: dict, since: datetime, until: datetime) -> Dict:
         rows = []
         for o in sf.get("options", []):
             lab = o["label"]
-            closed = status_group(lab) == "closed"
+            closed = status_group(lab, sf) == "closed"
             n_moved = moved.get(lab, 0) + (sum(1 for r in created if r.get("data", {}).get(sf["key"]) == o["value"]))
             n_now = None if closed else now_counts.get(lab, 0)
             if n_moved or n_now:
@@ -251,7 +261,7 @@ def track_data(db, parent: dict, since: datetime, until: datetime) -> Dict:
     touched_ids = list(closed_ids | reopened_ids)
     touched = {r["_id"]: r for r in db.records.find({"_id": {"$in": touched_ids}}, proj)} if touched_ids else {}
     if pf and sf:
-        open_cols = [o["label"] for o in sf.get("options", []) if status_group(o["label"]) != "closed"]
+        open_cols = [o["label"] for o in sf.get("options", []) if status_group(o["label"], sf) != "closed"]
         grid = defaultdict(Counter)
         for r in open_recs:
             grid[plabels.get(r.get("data", {}).get(pf["key"]), "Not set")][labels.get(r.get("data", {}).get(sf["key"]), "")] += 1

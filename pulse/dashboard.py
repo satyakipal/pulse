@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional
 
 from . import timefmt
+from . import roles
 from .indexing import (CLOSED_RX, PENDING_RX, PROGRESS_RX, UAT_RX, status_field,  # noqa: F401
                        status_group)
 from .paging import MAX_SPAN_DAYS
@@ -224,7 +225,7 @@ class Data:
         r["track"] = self.menu_parent.get(r.get("menu_id")) or self.screen_parent.get(r["screen_id"])
         sf = self.status_fields.get(r["screen_id"])
         r["status_label"] = option_label(sf, r.get("data", {}).get(sf["key"])) if sf else ""
-        r["group"] = status_group(r["status_label"])
+        r["group"] = status_group(r["status_label"], sf)
         r["created_at"] = _aware(r.get("created_at"))
         r["closed_at"] = _aware(r.get("closed_at"))
         return r
@@ -475,9 +476,9 @@ def _title(screen, rec) -> str:
 def entity_screens(data: Data) -> List[dict]:
     out = []
     for sid, s in data.screens.items():
-        f = find_field(s, ENTITY_RX, controls=OPTION_CONTROLS)
+        f = roles.field(s, "entity", allowed=OPTION_CONTROLS)
         if f:
-            out.append({"screen": s, "field": f, "priority": find_field(s, PRIORITY_RX, ("dropdown", "radio")),
+            out.append({"screen": s, "field": f, "priority": roles.field(s, "priority"),
                         "status": data.status_fields.get(sid)})
     return out
 
@@ -645,11 +646,12 @@ def overview(db, user, args) -> Dict:
 def sp_onboarding(db, user, args) -> Dict:
     per = period(args)
     data = Data(db, user)
-    screen = next((s for s in data.screens.values() if find_field(s, GOLIVE_RX, DATE_CONTROLS)), None)
+    screen = next((s for s in data.screens.values() if roles.role_field(s, "go_live")), None) or \
+        next((s for s in data.screens.values() if roles.field(s, "go_live")), None)
     out = {"per": per, "screen": screen, "groups": GROUPS}
     if screen is None:
         return out
-    golive = find_field(screen, GOLIVE_RX, DATE_CONTROLS)
+    golive = roles.field(screen, "go_live")
     sf = data.status_fields.get(screen["_id"])
     # one screen and a small track: its closed (live) providers are read too, for the pipeline
     closed_all = [data._prep(r) for r in db.records.find(
@@ -658,7 +660,8 @@ def sp_onboarding(db, user, args) -> Dict:
         [r for r in closed_all if r["track"] is not None]
     mix_fields = [f for f in ScreenRepository.fields(screen)
                   if f["control"] in ("dropdown", "radio", "checkbox", "multiselect", "multidropdown")
-                  and f is not sf and not re.search(r"\bref", f["label"], re.I)
+                  and f is not sf and f.get("role") not in ("ref_id", "ref_type")
+                  and not (not f.get("role") and re.search(r"\bref", f["label"], re.I))
                   and (f["control"] == "checkbox" or 1 < len(f.get("options", [])) <= 10)][:4]
     filters = {}
     for f in mix_fields:
@@ -669,6 +672,9 @@ def sp_onboarding(db, user, args) -> Dict:
 
     def stage(r):
         lbl = r["status_label"]
+        opt = next((o for o in (sf or {}).get("options", []) if o["label"] == lbl), None) if lbl else None
+        if opt and opt.get("group"):           # the admin said what this status counts as
+            return {"closed": "live", "cancelled": "closed", "pending": "hold"}.get(opt["group"], "onboarding")
         if lbl and LIVE_RX.search(lbl) and not PENDING_RX.search(lbl):
             return "live"
         if lbl and UAT_RX.search(lbl):
@@ -698,7 +704,7 @@ def sp_onboarding(db, user, args) -> Dict:
         for o in sf.get("options", []):
             n = sum(1 for r in recs if r.get("data", {}).get(sf["key"]) == o["value"])
             if o.get("active", True) or n:
-                pipeline.append({"label": o["label"], "count": n, "color": _stage_color(status_group(o["label"]), o["label"])})
+                pipeline.append({"label": o["label"], "count": n, "color": _stage_color(status_group(o["label"], sf), o["label"])})
     blank = sum(1 for r in recs if not r["status_label"])
     if blank:
         pipeline.insert(0, {"label": "No status yet", "count": blank, "color": GROUP_COLOR["open"]})
@@ -716,7 +722,7 @@ def sp_onboarding(db, user, args) -> Dict:
         months.append({"label": m.strftime("%b %y"), "live": live_n, "planned": plan_n, "current": m == first})
         m = nxt
     mmax = max([x["live"] + x["planned"] for x in months] + [1])
-    name_f = find_field(screen, NAME_RX, ("text",))
+    name_f = roles.field(screen, "name", allowed=("text",))
     table = sorted([r for r in recs if r["stage"] != "live"],
                    key=lambda r: (r["golive"] is None, r["golive"] or today))
     rows = []

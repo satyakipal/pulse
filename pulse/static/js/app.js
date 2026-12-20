@@ -1083,3 +1083,138 @@ document.addEventListener("click", function (e) {
   });
   sync();
 })();
+
+/* Side bar filter: type to show only matching menus and screens ("/" focuses it, Esc clears). */
+(function () {
+  "use strict";
+  var box = document.querySelector("[data-nav-filter]");
+  if (!box) return;
+  var side = box.closest(".sidebar");
+  var none = side.querySelector("[data-nav-nomatch]");
+  var saved = null;
+  function textOf(el) { var t = el.querySelector(".nav-text"); return (t ? t.textContent : el.textContent).trim().toLowerCase(); }
+  function apply() {
+    var q = box.value.trim().toLowerCase();
+    var any = false;
+    if (q && saved === null) {
+      saved = [];
+      side.querySelectorAll("details").forEach(function (d) { saved.push([d, d.open]); });
+    }
+    side.querySelectorAll(".nav-group").forEach(function (g) {
+      var head = g.querySelector(":scope > summary");
+      var kids = g.querySelectorAll(".nav-children > .nav-link");
+      var headHit = !q || textOf(head).indexOf(q) >= 0;
+      var kidHit = false;
+      kids.forEach(function (k) {
+        var hit = !q || headHit || textOf(k).indexOf(q) >= 0;
+        if (hit) kidHit = true;
+        k.toggleAttribute("data-nav-hide", !hit);
+      });
+      var show = headHit || kidHit;
+      g.toggleAttribute("data-nav-hide", !show);
+      if (q && show) { g.open = true; any = true; }
+    });
+    side.querySelectorAll(".nav > .nav-link, .nav-sec > .nav-link, .nav-sec-plain > .nav-link, .nav-bottom > .nav-link").forEach(function (a) {
+      var hit = !q || textOf(a).indexOf(q) >= 0;
+      a.toggleAttribute("data-nav-hide", !hit);
+      if (q && hit) any = true;
+    });
+    side.querySelectorAll(".nav-sec").forEach(function (sec) {
+      var visible = sec.querySelector(":scope > .nav-group:not([data-nav-hide]), :scope > .nav-link:not([data-nav-hide])");
+      sec.toggleAttribute("data-nav-hide", !!q && !visible);
+      if (q && visible) sec.open = true;
+    });
+    if (none) none.hidden = !q || any;
+    if (!q && saved) { saved.forEach(function (p) { p[0].open = p[1]; }); saved = null; }
+  }
+  box.addEventListener("input", apply);
+  box.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") { box.value = ""; apply(); box.blur(); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      var first = side.querySelector(".nav-children > .nav-link:not([data-nav-hide]), .nav-sec > .nav-link:not([data-nav-hide]), .nav-bottom > .nav-link:not([data-nav-hide])");
+      var g = side.querySelector(".nav-group:not([data-nav-hide])");
+      if (g && g.querySelector(".nav-children > .nav-link:not([data-nav-hide])")) first = g.querySelector(".nav-children > .nav-link:not([data-nav-hide])");
+      if (first && first.href) window.location.href = first.href;
+    }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (side.offsetParent === null) return;
+    e.preventDefault();
+    box.focus();
+  });
+})();
+
+/* Back button on every screen: returns to the screen you came from in this tab (with its filters
+   and page), skipping reloads of the same page after a save. Without one, it goes to the home page. */
+(function () {
+  "use strict";
+  var btn = document.querySelector("[data-back]");
+  var KEY = "pulse:trail";
+  var here = window.location.pathname + window.location.search;
+  var trail = [];
+  try { trail = JSON.parse(window.sessionStorage.getItem(KEY) || "[]"); } catch (e) { trail = []; }
+  if (!Array.isArray(trail)) trail = [];
+  var going = null;
+  try { going = window.sessionStorage.getItem(KEY + ":back"); window.sessionStorage.removeItem(KEY + ":back"); } catch (e) { /* storage off */ }
+  function path(u) { return (u || "").split("?")[0]; }
+  if (going && trail.length && trail[trail.length - 1] === going) {
+    /* arrived by the Back button: keep the trail as it is */
+  } else if (trail.length && path(trail[trail.length - 1]) === path(here)) {
+    trail[trail.length - 1] = here;                  /* same screen again (filter, page, save) */
+  } else if (trail.length > 1 && trail[trail.length - 2] === here) {
+    trail.pop();                                     /* the browser's own back */
+  } else {
+    trail.push(here);
+  }
+  trail = trail.slice(-30);
+  try { window.sessionStorage.setItem(KEY, JSON.stringify(trail)); } catch (e) { /* storage off */ }
+  if (!btn) return;
+  var home = "/";
+  var target = trail.length > 1 ? trail[trail.length - 2] : (path(here) !== home ? home : null);
+  if (!target) return;
+  btn.hidden = false;
+  function goBack() {
+    if (trail.length > 1) {
+      trail.pop();
+      try {
+        window.sessionStorage.setItem(KEY, JSON.stringify(trail));
+        window.sessionStorage.setItem(KEY + ":back", target);
+      } catch (e) { /* storage off */ }
+    }
+    window.location.href = target;
+  }
+  btn.addEventListener("click", goBack);
+  document.addEventListener("keydown", function (e) {
+    if (e.altKey && e.key === "ArrowLeft" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); goBack(); }
+  });
+})();
+
+/* Field form: offer only the roles that fit the chosen control, and show the Status
+   "Counts as" column only for the Status field. */
+(function () {
+  "use strict";
+  var sel = document.querySelector("[data-role-select]");
+  if (!sel) return;
+  var form = sel.form;
+  var control = form.querySelector("[name=control]");
+  var wasStatus = sel.getAttribute("data-is-status") === "1";
+  function sync() {
+    var c = control ? control.value : "";
+    Array.prototype.forEach.call(sel.options, function (o) {
+      var ok = !o.value || (o.getAttribute("data-controls") || "").split(" ").indexOf(c) >= 0;
+      o.disabled = !ok;
+      o.hidden = !ok;
+    });
+    if (sel.selectedOptions[0] && sel.selectedOptions[0].disabled) sel.value = "";
+    var status = sel.value === "status" || (!sel.value && wasStatus);
+    form.querySelectorAll("[data-status-only]").forEach(function (el) { el.hidden = !status; });
+  }
+  sel.addEventListener("change", sync);
+  if (control) control.addEventListener("change", sync);
+  form.addEventListener("click", function () { setTimeout(sync, 0); });  /* new option rows */
+  sync();
+})();

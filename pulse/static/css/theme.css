@@ -1147,3 +1147,49 @@ a.bu-step:hover { filter: brightness(.97); text-decoration: none; }
 .tr-sec-cell { width: 1%; white-space: nowrap; }
 .tr-sec-actions { display: flex; gap: 4px; align-items: center; justify-content: flex-end; }
 .tr-sec-actions form { margin: 0; }
+
+/* ---- Side bar, option A: one-line names, even emoji tiles, one group open, filter box ---- */
+.sidebar { --sidebar-width: 252px; }
+.nav-link { white-space: nowrap; min-height: 36px; padding: 6px 10px; gap: 10px; font-size: 13.5px; margin-bottom: 1px; }
+.nav-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-link > .nav-emoji, .nav-group > summary > .nav-emoji { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--nav-tile, rgba(83, 58, 253, .07)); font-size: 14px; }
+.nav-link.active > .nav-emoji { background: rgba(255, 255, 255, .22); }
+.nav-group > summary .nav-text { font-weight: 500; }
+.nav-group > summary.nav-link.has-active .nav-text { font-weight: 600; color: var(--color-primary-deep, #4434d4); }
+.nav-children { margin: 2px 0 6px 22px; padding: 0 0 0 10px; border-left: 2px solid var(--nav-line); }
+.nav-child { min-height: 30px; font-size: 13px; padding: 4px 10px; }
+.nav-child > .nav-emoji { width: 18px; height: auto; background: none; font-size: 12px; }
+.nav-label { font-size: 10.5px; font-weight: 600; padding: 12px 10px 5px; }
+.nav-filter { position: relative; margin: 10px 12px 4px; }
+.nav-filter svg { position: absolute; left: 10px; top: 50%; width: 14px; height: 14px; transform: translateY(-50%); stroke: var(--nav-mute); pointer-events: none; }
+.nav-filter .input { width: 100%; height: 32px; padding: 0 30px 0 30px; border-radius: 8px; font-size: 12.5px; }
+.nav-filter kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 10px/1 var(--font-sans); color: var(--nav-mute);
+  border: 1px solid var(--nav-line); border-radius: 4px; padding: 2px 5px; pointer-events: none; }
+.nav-filter .input:focus + kbd, .nav-filter .input:not(:placeholder-shown) + kbd { display: none; }
+.nav-nomatch { margin: 6px 22px; color: var(--nav-mute); }
+.sidebar [data-nav-hide] { display: none !important; }
+.nav-link mark { background: rgba(255, 214, 0, .35); color: inherit; border-radius: 2px; }
+.nav-link:focus-visible, .nav-sec > summary:focus-visible { outline: 2px solid var(--color-primary, #533afd); outline-offset: 1px; }
+[data-mode="dark"] .nav-link > .nav-emoji, [data-mode="dark"] .nav-group > summary > .nav-emoji { background: rgba(255, 255, 255, .07); }
+[data-mode="dark"] .nav-group > summary.nav-link.has-active .nav-text { color: #c9bfff; }
+
+/* ---- Back button on every screen ---- */
+.back-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px 0 8px; border-radius: 99px;
+  border: 1px solid var(--nav-border, #e3ddfa); background: var(--color-canvas, #fff); color: var(--color-ink-secondary, #273951);
+  font: 500 12.5px/1 var(--font-sans); cursor: pointer; }
+.back-btn svg { width: 16px; height: 16px; stroke: currentColor; }
+.back-btn:hover { border-color: var(--color-primary, #533afd); color: var(--color-primary-deep, #4434d4); }
+.back-btn:focus-visible { outline: 2px solid var(--color-primary, #533afd); outline-offset: 2px; }
+[data-mode="dark"] .back-btn { background: rgba(255, 255, 255, .06); color: #dcdcf5; border-color: #3a3f66; }
+/* header: the screen name wins the space; the ticket type shortens first */
+.band-title h1.title-line { font-size: 22px; }
+.title-line .t-parent { flex: 0 3 auto; min-width: 40px; font-weight: 300; }
+.title-line .t-page { flex: 0 1 auto; min-width: 60px; }
+.band-row { gap: 12px; }
+@media (max-width: 1500px) { .global-search .input { width: 160px; } }
+@media (max-width: 1200px) { .user-chip-text { display: none; } }
+.options-table td:nth-child(2) { min-width: 180px; }
+.options-table select[name="option_color"], .options-table select[name="option_group"] { min-width: 120px; }
+.ff-role { display: grid; gap: 6px; margin: 18px 0 6px; max-width: 760px; }
+.ff-role .select { max-width: 420px; }

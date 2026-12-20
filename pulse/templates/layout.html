@@ -9,7 +9,13 @@
       <span class="wordmark">{{ app_name|lower }}</span>
       <span class="brand-note">Maintained by DV OPS team</span>
     </a>
-    <nav class="nav">
+    <div class="nav-filter" role="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input class="input" type="search" placeholder="Filter menu" aria-label="Filter the menu" autocomplete="off" data-nav-filter>
+      <kbd aria-hidden="true">/</kbd>
+    </div>
+    <p class="nav-nomatch caption" data-nav-nomatch hidden>No menu matches.</p>
+    <nav class="nav" aria-label="Menus">
       {% set dash_on = dash if dash is defined else "" %}
       {% if my_dashboards %}
       <details class="nav-group nav-dash" {% if dash_on %}open{% endif %}>
@@ -32,7 +38,7 @@
         {% set m = node.menu %}
         <details class="nav-group" {% if active_parent == m._id %}open{% endif %}>
           <summary class="nav-link {% if active_id == m._id %}active{% elif active_parent == m._id %}has-active{% endif %}">
-            <span class="nav-emoji">{{ m.emoji or "•" }}</span><span class="nav-text">{{ m.name }}</span>
+            <span class="nav-emoji">{{ m.emoji or "•" }}</span><span class="nav-text" title="{{ m.name }}">{{ m.name }}</span>
             <svg class="chev" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
           </summary>
           <div class="nav-children">
@@ -40,7 +46,7 @@
               <a class="nav-link nav-child {% if active_id == c._id %}active{% endif %}"
                  href="{{ url_for('main.menu', slug=c.slug) }}" title="{{ c.description }}"
                  {% if active_id == c._id %}aria-current="page"{% endif %}>
-                <span class="nav-emoji">{{ c.emoji or "◦" }}</span><span class="nav-text">{{ c.name }}</span>
+                <span class="nav-emoji">{{ c.emoji or "◦" }}</span><span class="nav-text" title="{{ c.name }}">{{ c.name }}</span>
               </a>
             {% else %}
               <span class="nav-empty caption">No sub menus yet</span>
@@ -100,6 +106,8 @@
         <button class="sidebar-toggle" type="button" data-sidebar-toggle aria-label="Hide side bar" title="Hide side bar">
           <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="M15 10l-2 2 2 2" data-chev/></svg>
         </button>
+        <button class="back-btn" type="button" data-back hidden title="Back to the previous screen (Alt + ←)">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Back</span></button>
         <div class="band-title">
           {% block header %}
           {% block breadcrumb %}{% endblock %}

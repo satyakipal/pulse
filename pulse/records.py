@@ -282,10 +282,12 @@ def auto_color(field: dict, option: dict, index: int) -> str:
     from .indexing import STATUS_RX, status_group
 
     label = option.get("label") or str(option.get("value", ""))
-    if field.get("key") == "status" or STATUS_RX.search(field.get("label", "")):
-        if re.search(r"cancel|reject", label, re.I):
+    is_status = field.get("role") == "status" or (not field.get("role") and (
+        field.get("key") == "status" or STATUS_RX.search(field.get("label", ""))))
+    if is_status:
+        if option.get("group") == "cancelled" or (not option.get("group") and re.search(r"cancel|reject", label, re.I)):
             return "grey"
-        return _STATUS_COLORS.get(status_group(label), "indigo")
+        return _STATUS_COLORS.get(status_group(label, field), "indigo")
     for rx, color in _LEVELS:
         if rx.search(label):
             return color

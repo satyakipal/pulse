@@ -109,9 +109,10 @@
 
   <div class="options-editor" data-show-for="dropdown radio multiselect multidropdown">
     <label class="ff-label">Options</label>
+    <p class="caption" data-status-only>For the Status field, "Counts as" decides open / in progress / pending / closed in dashboards, reports and lists; Auto guesses from the label.</p>
     <p class="caption">Rename freely: stored records keep the option's value. Colour sets the chip in the list. Untick Active to retire an option, or × to delete it. Changes apply when you click Save field.</p>
     <table class="table options-table">
-      <thead><tr><th></th><th>Label</th><th>Value</th><th>Colour</th><th>Active</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Label</th><th>Value</th><th>Colour</th><th data-status-only>Counts as</th><th>Active</th><th></th></tr></thead>
       <tbody data-options>
         {% for o in values.options or [] %}
         <tr data-option-row>
@@ -119,6 +120,7 @@
           <td><input class="input input-sm" name="option_label" value="{{ o.label }}"></td>
           <td><input type="hidden" name="option_value" value="{{ o.value }}"><span class="mono caption">{{ o.value }}</span></td>
           <td><select class="input input-sm select" name="option_color" aria-label="Colour"><option value="">Auto</option>{% for c in colors %}<option value="{{ c }}" {% if o.color == c %}selected{% endif %}>{{ c|capitalize }}</option>{% endfor %}</select></td>
+          <td data-status-only><select class="input input-sm select" name="option_group" aria-label="Counts as"><option value="">Auto (from label)</option>{% for k, l in status_groups.items() %}<option value="{{ k }}" {% if o.group == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></td>
           <td><input type="hidden" name="option_active" value="{{ '1' if o.active else '0' }}" data-opt-active><input type="checkbox" {% if o.active %}checked{% endif %} data-opt-toggle aria-label="Active"></td>
           <td><button type="button" class="icon-btn danger" data-opt-remove data-opt-existing="{{ o.label }}" title="Delete option" aria-label="Delete option">×</button></td>
         </tr>
@@ -131,6 +133,7 @@
         <td><input class="input input-sm" name="option_label" placeholder="Option label"></td>
         <td><input type="hidden" name="option_value" value=""><span class="caption">new</span></td>
         <td><select class="input input-sm select" name="option_color" aria-label="Colour"><option value="">Auto</option>{% for c in colors %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}</select></td>
+        <td data-status-only><select class="input input-sm select" name="option_group" aria-label="Counts as"><option value="">Auto (from label)</option>{% for k, l in status_groups.items() %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></td>
         <td><input type="hidden" name="option_active" value="1" data-opt-active><input type="checkbox" checked data-opt-toggle aria-label="Active"></td>
         <td><button type="button" class="icon-btn danger" data-opt-remove title="Delete option" aria-label="Delete option">×</button></td>
       </tr>
@@ -146,6 +149,15 @@
         <span class="caption" data-opt-bulk-note>Values already in the list are skipped. Anything left here is also added when you save.</span>
       </div>
     </div>
+  </div>
+
+  <div class="ff-role">
+    <label class="ff-label" for="role">What this field means to the tools</label>
+    <select class="input select" id="role" name="role" data-role-select data-is-status="{{ '1' if is_status else '0' }}">
+      <option value="">Nothing special</option>
+      {% for k, r in field_roles.items() %}<option value="{{ k }}" data-controls="{{ r[1]|join(' ') }}" {% if values.role == k %}selected{% endif %}>{{ r[0] }}{% if role_owner.get(k) and role_owner[k] != values.key %} (now: {{ role_owner[k] }}){% endif %}</option>{% endfor %}
+    </select>
+    <p class="caption">Dashboards, reports, bulk update and search find the status, priority, entity, Ref ID … fields by this role, so renaming the field or its options never breaks them. One field per role on a screen: choosing a role here takes it from any other field.{% if guessed %} Today the tools treat this field as <b>{{ guessed }}</b> (guessed from its label).{% endif %}</p>
   </div>
 
   <div class="flag-row">

@@ -27,7 +27,13 @@ ID_EXCLUDE_RX = re.compile(r"\btype\b", re.I)
 GROUPS = ("open", "progress", "pending", "closed")
 
 
-def status_group(label: str) -> str:
+def status_group(label: str, field: Optional[dict] = None) -> str:
+    """open / progress / pending / closed for a Status option label. An option's "Counts as"
+    (set on the field form) wins; otherwise the label decides."""
+    if field is not None and label:
+        for o in field.get("options", []):
+            if o.get("label") == label and o.get("group"):
+                return "closed" if o["group"] == "cancelled" else o["group"]
     if not label:
         return "open"
     if UAT_RX.search(label):
@@ -42,10 +48,15 @@ def status_group(label: str) -> str:
 
 
 def status_field(screen: dict) -> Optional[dict]:
-    for f in ScreenRepository.fields(screen):
-        if f["control"] in ("dropdown", "radio") and (f["key"] == "status" or STATUS_RX.search(f["label"])):
-            return f
-    return None
+    """The screen's Status field: the one with role "status", else guessed from its label."""
+    from .roles import field
+
+    return field(screen, "status")
+
+
+def is_cancelled(option: dict) -> bool:
+    g = option.get("group")
+    return g == "cancelled" if g else bool(CANCEL_RX.search(option.get("label", "")))
 
 
 CANCEL_RX = re.compile(r"cancel", re.I)
@@ -54,7 +65,7 @@ CANCEL_RX = re.compile(r"cancel", re.I)
 def cancelled_values(screen: dict) -> List:
     """Stored values of the screen's Status options that mean cancelled."""
     sf = status_field(screen)
-    return [o["value"] for o in (sf or {}).get("options", []) if CANCEL_RX.search(o["label"])]
+    return [o["value"] for o in (sf or {}).get("options", []) if is_cancelled(o)]
 
 
 def hide_cancelled(screens: List[dict]) -> Optional[Dict]:
@@ -81,6 +92,9 @@ def id_fields(screen: dict) -> List[dict]:
     """One-line text fields whose label or key reads like an identifier."""
     out = []
     for f in ScreenRepository.fields(screen, include_archived=True):
+        if f.get("role") == "ref_id" and f["control"] == "text":
+            out.append(f)
+            continue
         if f["control"] != "text" or f.get("data_type") not in (None, "string"):
             continue
         name = "%s %s" % (f["label"], f["key"].replace("_", " "))
@@ -106,7 +120,7 @@ def derived(screen: dict, number: Optional[str], data: Dict, before: Optional[di
             now: datetime) -> Dict:
     """Fields to $set on the record: keys, sgroup, closed_at, reopened_at."""
     sf = status_field(screen)
-    group = status_group(status_label(sf, data.get(sf["key"]))) if sf else "open"
+    group = status_group(status_label(sf, data.get(sf["key"])), sf) if sf else "open"
     out = {"keys": id_keys(screen, number, data), "sgroup": group}
     was = (before or {}).get("sgroup")
     if group == "closed":
@@ -129,7 +143,7 @@ def sync_status_groups(db, screen: dict) -> int:
     key = "data.%s" % sf["key"]
     known = []
     for o in sf.get("options", []):
-        g = status_group(o["label"])
+        g = status_group(o["label"], sf)
         known.append(o["value"])
         q = dict(base, **{key: o["value"], "sgroup": {"$ne": g}})
         if g == "closed":

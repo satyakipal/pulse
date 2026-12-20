@@ -7,7 +7,7 @@ from ..menus import EMOJI_CHOICES, VIEW_LABELS, VIEW_LIST, MenuError, MenuReposi
 from ..rbac import SUPER_ADMIN, role_required
 from ..records import RecordRepository
 from ..screens import (COLUMN_TYPES, CONTROLS, DATA_TYPES, OPTION_COLORS, WIDTHS, SchemaError,
-                       ScreenRepository, clean_columns, clean_options,
+                       ScreenRepository, clean_columns, clean_options, FIELD_ROLES, STATUS_GROUPS,
                        CALC_OPS, CALC_UNITS, calc_operands, merge_bulk)
 from . import bp
 
@@ -271,7 +271,8 @@ def field_form(screen_id, field_id=None):
                                                       request.form.getlist("option_value"),
                                                       request.form.getlist("option_active"),
                                                       request.form.getlist("option_color"),
-                                                      request.form.get("option_bulk", "")))
+                                                      request.form.get("option_bulk", "")),
+                                            groups=request.form.getlist("option_group"))
         try:
             values["columns"] = clean_columns(request.form.getlist("col_label"),
                                               request.form.getlist("col_key"),
@@ -305,7 +306,33 @@ def field_form(screen_id, field_id=None):
                            colors=OPTION_COLORS, column_types=COLUMN_TYPES, admin_section="screens",
                            calc_fields=calc_operands(screen, (field or {}).get("key", "")),
                            calc_ops=CALC_OPS, calc_units=CALC_UNITS,
+                           field_roles=FIELD_ROLES, status_groups=STATUS_GROUPS,
+                           role_owner={f["role"]: f["label"] for f in ScreenRepository.fields(screen) if f.get("role")},
+                           guessed=_guessed_role(screen, field),
+                           is_status=_is_status(screen, field, field_values),
                            page_title=("Edit field" if field else "Add field"))
+
+
+def _guessed_role(screen, field):
+    """The role the tools guess today for a field that has none set (shown on the field form)."""
+    if not field or field.get("role"):
+        return ""
+    from .. import roles
+
+    for key, (label, _) in FIELD_ROLES.items():
+        f = roles.field(screen, key)
+        if f and f["key"] == field["key"]:
+            return label
+    return ""
+
+
+def _is_status(screen, field, values) -> bool:
+    if (values or {}).get("role") == "status":
+        return True
+    from ..indexing import status_field
+
+    sf = status_field(screen)
+    return bool(field and sf and sf["key"] == field["key"])
 
 
 @bp.route("/screens/<screen_id>/fields/<field_id>/move", methods=["POST"])
