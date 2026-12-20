@@ -157,6 +157,11 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
         for name in RESET_COLLECTIONS + (("screens",) if clear_options else ()):
             with open(os.path.join(backup_dir, name + ".json"), "w", encoding="utf-8") as fh:
                 json.dump(list(db[name].find()), fh, default=json_util.default)
+        # uploaded files (ticket attachments, comment files, ticket report images) as one archive
+        if upload_root and os.path.isdir(upload_root) and os.listdir(upload_root):
+            import shutil
+
+            shutil.make_archive(os.path.join(backup_dir, "uploads"), "gztar", upload_root)
     # the Report builder's layout is structure, like screens: kept
     counts = {name: db[name].delete_many({"layout": {"$ne": True}} if name == "rb_reports" else {}).deleted_count
               for name in RESET_COLLECTIONS}
@@ -180,6 +185,9 @@ def reset_for_golive(db, upload_root: str, clear_options: bool = False, backup_d
     if export_root and os.path.abspath(export_root) != os.path.abspath(upload_root):
         counts["export_files"] = _empty_dir(export_root)
     db.users.update_many({}, {"$unset": {"list_columns": ""}})
+    # run-state left by test runs: last daily report status, export-worker heartbeat
+    db.settings.update_one({"_id": "report_daily"}, {"$unset": {"last_run_at": "", "last_status": "", "last_error": ""}})
+    db.settings.delete_one({"_id": "export_worker"})
     counts["report_layout_sections"] = _blank_layout(db)
     return counts
 
@@ -245,7 +253,8 @@ def register_reset(app: Flask) -> None:
                   help="Also empty the value lists of dropdown, radio and multi-select fields.")
     @click.option("--backup-dir", default="", help="Write everything removed to this folder as JSON first.")
     @click.option("--yes", is_flag=True, help="Skip the confirmation prompt.")
-    def reset_cmd(clear_options, backup_dir, yes):
+    @click.option("--dry-run", is_flag=True, help="Only show what would be deleted and kept.")
+    def reset_cmd(clear_options, backup_dir, yes, dry_run):
         """Clear test data before go-live. Users, menus, screens and fields are kept."""
         from datetime import datetime
 
@@ -255,17 +264,25 @@ def register_reset(app: Flask) -> None:
         backup_dir = backup_dir or "backup_before_golive_%s" % datetime.now().strftime("%Y%m%d_%H%M")
         click.echo("Database: %s on %s" % (cfg["mongo"]["db_name"], cfg["mongo"]["uri"]))
         click.echo("Uploads:  %s" % upload_root)
-        click.echo("Will delete: %d records, %d audit entries, %d notifications, %d bulk uploads, %d bulk updates, "
-                   "%d daily report runs, %d builder reports, record counters, uploaded files, Excel exports." % (
-                       db.records.count_documents({}), db.audit.count_documents({}),
-                       db.notifications.count_documents({}), db.bulk_uploads.count_documents({}),
-                       db.bulk_updates.count_documents({}), db.report_runs.count_documents({}),
-                       db.rb_reports.count_documents({"layout": {"$ne": True}})))
+        click.echo("WILL DELETE (test data):")
+        for name in RESET_COLLECTIONS:
+            q = {"layout": {"$ne": True}} if name == "rb_reports" else {}
+            click.echo("  %-16s %d" % (name, db[name].count_documents(q)))
+        click.echo("  plus every uploaded file (attachments, comment files, ticket report images) and Excel export files")
         if clear_options:
             click.echo("Will also EMPTY the value lists of every dropdown, radio and multi-select field.")
-        click.echo("Kept: users, menus, screens, tabs and fields%s, permissions and tool access, settings and email "
-                   "templates, bulk upload templates, the report layout." % ("" if clear_options else ", dropdown values"))
+        click.echo("KEPT (structure and people):")
+        kept = (("users", {}), ("menus", {}), ("screens", {}), ("settings", {}), ("bulk_templates", {}),
+                ("tr_templates", {}), ("rb_reports", {"layout": True}))
+        for name, q in kept:
+            label = "report layout" if name == "rb_reports" else name
+            click.echo("  %-16s %d" % (label, db[name].count_documents(q)))
+        click.echo("  (fields, tabs, field roles%s, permissions, tool access, email and report "
+                   "templates)" % ("" if clear_options else ", dropdown values"))
         click.echo("Backup:   %s" % backup_dir)
+        if dry_run:
+            click.echo("Dry run: nothing deleted.")
+            return
         if not yes and not click.confirm("Continue?", default=False):
             click.echo("Cancelled; nothing deleted.")
             return

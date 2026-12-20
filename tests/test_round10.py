@@ -97,7 +97,7 @@ def test_reset_for_golive(seeded, client, app):
 def test_reset_cli_prompt(seeded, app):
     runner = app.test_cli_runner()
     result = runner.invoke(args=["reset-for-golive"], input="n\n")
-    assert "Cancelled; nothing deleted." in result.output and "Kept: users, menus, screens" in result.output
+    assert "Cancelled; nothing deleted." in result.output and "KEPT (structure and people)" in result.output
 
 
 def test_date_picker_assets(client):
@@ -136,3 +136,55 @@ def test_reset_keeps_configuration_and_clears_every_kind_of_data(seeded, client,
         assert g["config"]["grid_rows"][0]["cells"][1] == "HSM-1"
         assert g["content"]["tables"]["grid"]["rows"][0]["cells"][1]["value"] == "HSM-1"
         assert not kept.get("needs_fill")
+
+
+def test_prod_reset_covers_ticket_reports_roles_and_backup(seeded, client, app, tmp_path):
+    """Everything added later: ticket reports go (images archived), their templates, field roles,
+    status "Counts as" and report settings stay; a dry run deletes nothing."""
+    import os
+    import tarfile
+
+    from pulse import ticket_reports as tr
+    from pulse.screens import ScreenRepository
+
+    login(client, *EDITOR)
+    _create(client, ref_no="JIRA-77")
+    with app.app_context():
+        db = get_db()
+        sr = ScreenRepository(db)
+        s = sr.get(seeded["_id"])
+        st = next(f for f in s["fields"] if f["key"] == "status")
+        sr.save_field(s, dict(st, role="status", options=[dict(o, group="closed") if o["value"] == "closed" else o
+                                                          for o in st["options"]]), st["id"])
+        parent = db.menus.find_one({"parent_id": None})
+        rep = tr.create(db, parent, db.records.find_one(), "editor1")
+        tr.add_section(db, rep, "Summary", "Summary", "editor1")
+        tr.save_template(db, tr.get(db, rep["_id"]), "Std", "editor1")
+        img_dir = os.path.join(app.config["UPLOAD_PATH"], "_reports", str(rep["_id"]))
+        os.makedirs(img_dir, exist_ok=True)
+        open(os.path.join(img_dir, "a.png"), "wb").write(b"png")
+        db.settings.update_one({"_id": "report_daily"}, {"$set": {"enabled": True, "last_status": "sent"}}, upsert=True)
+        db.settings.insert_one({"_id": "export_worker", "beat": 1})
+
+    runner = app.test_cli_runner()
+    dry = runner.invoke(args=["reset-for-golive", "--dry-run"])
+    assert "Dry run: nothing deleted." in dry.output and "ticket_reports" in dry.output
+    with app.app_context():
+        assert get_db().ticket_reports.count_documents({}) == 1
+
+    backup = str(tmp_path / "bk")
+    with app.app_context():
+        db = get_db()
+        counts = reset_for_golive(db, app.config["UPLOAD_PATH"], backup_dir=backup)
+        assert counts["ticket_reports"] == 1 and db.ticket_reports.count_documents({}) == 0
+        assert db.tr_templates.count_documents({}) == 1                         # template kept
+        s = db.screens.find_one({"_id": seeded["_id"]})
+        st = next(f for f in s["fields"] if f["key"] == "status")
+        assert st["role"] == "status" and any(o.get("group") == "closed" for o in st["options"])
+        daily = db.settings.find_one({"_id": "report_daily"})
+        assert daily["enabled"] and "last_status" not in daily                  # set-up kept, run state gone
+        assert db.settings.find_one({"_id": "export_worker"}) is None
+        assert not os.path.exists(img_dir)
+    assert os.path.exists(os.path.join(backup, "ticket_reports.json"))
+    with tarfile.open(os.path.join(backup, "uploads.tar.gz")) as t:
+        assert any(n.endswith("a.png") for n in t.getnames())
