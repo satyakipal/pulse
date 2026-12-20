@@ -26,7 +26,6 @@ from .util import new_id, oid, utcnow
 STATES = {"todo": "Not started", "working": "In progress", "complete": "Complete"}
 STYLES = [("pulse", "Pulse"), ("formal", "Formal")]
 KINDS = [("pdf", "PDF"), ("docx", "Word (.docx)")]
-SKIP_CONTROLS = ("file", "table")
 BUILTIN = [("_number", "Ticket number"), ("_created", "Date created"), ("_owner", "Owner")]
 MAX_SECTIONS = 40
 MAX_IMAGES = 30
@@ -73,11 +72,33 @@ def ticket_title(screen: dict, record: dict) -> str:
     return record_title(screen, record) if screen else ""
 
 
+def ticket_screen(db, record: Optional[dict], parent_id: str = "") -> Optional[dict]:
+    """Every active field the ticket type has, read live from Portal Management: the ticket's own
+    screen first, then any other screen under the same parent menu (a field added there shows up
+    too). Nothing is listed by hand."""
+    from .report_builder import screens_of
+
+    own = db.screens.find_one({"_id": record.get("screen_id")}) if record else None
+    if not parent_id and own:
+        menu = db.menus.find_one({"screen_id": own["_id"], "parent_id": {"$ne": None}}) or {}
+        parent_id = str(menu.get("parent_id") or "")
+    others = screens_of(db, oid(parent_id)) if parent_id else []
+    screens = ([own] if own else []) + [s for s in others if not own or s["_id"] != own["_id"]]
+    if not screens:
+        return None
+    fields, seen = [], set()
+    for n, s in enumerate(screens):
+        for f in ScreenRepository.fields(s):
+            if f["key"] not in seen:
+                seen.add(f["key"])
+                fields.append(dict(f, tab_id=f["tab_id"] if n == 0 else "_other"))
+    return dict(screens[0], fields=fields)
+
+
 def field_choices(screen: Optional[dict]) -> List[Tuple[str, str]]:
-    """Every field a section can show: the ticket's screen fields (no files / tables), A to Z,
-    then ticket number, date created and owner."""
-    fields = [(f["key"], f["label"]) for f in (ScreenRepository.fields(screen) if screen else [])
-              if f["control"] not in SKIP_CONTROLS]
+    """Every field a section can show (all field types), A to Z, then ticket number, date created
+    and owner. Pass ticket_screen(...) so fields of every screen of the ticket type are included."""
+    fields = [(f["key"], f["label"]) for f in (ScreenRepository.fields(screen) if screen else [])]
     return sorted(fields, key=lambda kv: kv[1].lower()) + BUILTIN
 
 
@@ -103,7 +124,7 @@ def field_value(screen: Optional[dict], record: dict, key: str) -> str:
 def field_rows(db, report: dict, sec: Dict) -> List[Tuple[str, str]]:
     """(label, value) for the section's fields, from the ticket as it is now."""
     record = db.records.find_one({"_id": oid(report["record_id"])}) or {}
-    screen = db.screens.find_one({"_id": record.get("screen_id")}) if record else None
+    screen = ticket_screen(db, record, report.get("parent_id", "")) if record else None
     labels = dict(field_choices(screen))
     return [(labels.get(k, k), field_value(screen, record, k)) for k in sec.get("fields", []) if k in labels]
 
@@ -135,7 +156,7 @@ def create(db, parent: dict, record: dict, by: str, template_id: str = "") -> di
     if old:
         old["existing"] = True
         return old
-    screen = db.screens.find_one({"_id": record.get("screen_id")})
+    screen = ticket_screen(db, record, str(parent["_id"]))
     secs = []
     tpl = get_template(db, template_id) if template_id else None
     if tpl:

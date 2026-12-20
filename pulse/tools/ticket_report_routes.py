@@ -184,7 +184,7 @@ def tr_section(report_id, sid):
     report = _report(report_id)
     sec = _sec(report, sid)
     record = db.records.find_one({"_id": oid(report["record_id"])}) or {}
-    screen = db.screens.find_one({"_id": record.get("screen_id")}) if record else None
+    screen = tr.ticket_screen(db, record, report.get("parent_id", "")) if record else None
     choices = tr.field_choices(screen)
     me = current_user.username
     here = url_for("tools.tr_section", report_id=report_id, sid=sid)

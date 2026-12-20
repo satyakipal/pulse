@@ -183,3 +183,23 @@ def test_pages(data, client, app):
     with app.app_context():
         assert get_db().ticket_reports.count_documents({}) == 0
     post(client, "/logout", page="/")
+
+
+def test_fields_are_read_live_from_every_screen_of_the_ticket_type(data, app):
+    """A field added later in Portal Management (any type, any screen of the ticket type) is offered."""
+    from pulse.screens import ScreenRepository
+
+    with app.test_request_context():
+        db = get_db()
+        parent = data["parent"]
+        rec = tr.find_ticket(db, str(parent["_id"]), "11-26-IM-003")
+        sr = ScreenRepository(db)
+        own = db.screens.find_one({"_id": rec["screen_id"]})
+        sr.save_field(own, {"tab_id": own["tabs"][0]["id"], "label": "Vendor Ticket", "control": "text"})
+        sr.save_field(db.screens.find_one({"_id": rec["screen_id"]}),
+                      {"tab_id": own["tabs"][0]["id"], "label": "Timeline", "control": "table",
+                       "columns": [{"label": "When", "control": "text"}]})
+        rep = tr.create(db, parent, rec, "editor1")
+        labels = [l for _, l in tr.field_choices(tr.ticket_screen(db, rec, rep["parent_id"]))]
+        assert "Vendor Ticket" in labels and "Timeline" in labels
+        assert "Vendor Ticket" in [l for _, l in tr.field_choices(tr.ticket_screen(db, rec))]
