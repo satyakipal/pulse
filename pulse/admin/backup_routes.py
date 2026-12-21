@@ -183,3 +183,24 @@ def system_report():
     name = "pulse-system-health-%s.pdf" % timefmt.now_local().strftime("%Y-%m-%d_%H%M")
     return Response(data, mimetype="application/pdf",
                     headers={"Content-Disposition": "attachment; filename=%s" % name})
+
+
+# ---------------- Beta mode (marks a test server so it is never mistaken for production) ----------------
+
+@bp.route("/system/beta", methods=["GET", "POST"])
+@role_required(SUPER_ADMIN)
+def beta_mode():
+    from .. import environment as env
+
+    db = get_db()
+    if request.method == "POST":
+        cfg = env.save(db, request.form.get("beta") == "1", request.form.get("label"),
+                       request.form.get("colour"), current_user.username)
+        if cfg["beta"]:
+            flash("Beta mode is on. Every page now shows the %s badge and a %s side bar."
+                  % (cfg["label"], env.COLOURS[cfg["colour"]][0].split(" ")[0].lower()), "success")
+        else:
+            flash("Beta mode is off. The portal looks like production again.", "success")
+        return redirect(url_for("admin.beta_mode"))
+    return render_template("admin/beta_mode.html", cfg=env.get(db), colours=env.COLOURS,
+                           max_label=env.MAX_LABEL, page_title="Beta mode")

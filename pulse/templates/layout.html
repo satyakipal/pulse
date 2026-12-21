@@ -7,6 +7,7 @@
     <a class="brand" href="{{ url_for('main.home') }}">
       <img class="brand-logo" src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="" width="44" height="32">
       <span class="wordmark">{{ app_name|lower }}</span>
+      {% if env.beta %}<span class="env-badge" title="This is a test copy of the portal, not production">{{ env.label }}</span>{% endif %}
       <span class="brand-note">Maintained by DV OPS team</span>
     </a>
     <div class="nav-filter" role="search">

@@ -15,11 +15,13 @@
         </div>
       </div>
       <div class="wordmark wordmark-lg">{{ app_name|lower }}</div>
+      {% if env.beta %}<span class="env-badge env-badge-lg">{{ env.label }}</span>{% endif %}
       <p class="login-caption">Never miss a beat</p>
     </div>
     <p class="hero-note">Maintained by DV OPS team</p>
   </section>
   <div class="auth-card">
+    {% if env.beta %}<p class="env-note">This is the <b>{{ env.label }}</b> portal, a test copy. It is not production.</p>{% endif %}
     <h1 class="auth-title">Welcome back</h1>
     <p class="auth-sub">Sign in to continue to {{ app_name|lower }}.</p>
     {% include "partials/flash.html" %}

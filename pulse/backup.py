@@ -59,7 +59,7 @@ DEFAULT_ROOT = "/home/pulse-system-backup"
 DEFAULTS = {"enabled": True, "run_at": "00:00", "keep_years": 3, "db_daily_days": 60,
             "recipients": [], "extra": [], "copy_to": "", "restore_test": True}
 STRUCTURE = ("menus", "screens", "settings", "users", "counters", "bulk_templates", "tr_templates")
-RUNTIME_SETTINGS = (STATE_ID, BEAT_ID, "export_worker", "system_health")   # not structure: never restored
+RUNTIME_SETTINGS = (STATE_ID, BEAT_ID, "export_worker", "system_health", "environment")   # not structure: never restored
 LOCK_HOURS = 6
 BEAT_STALE = 180                # seconds without a heartbeat = service not running
 CHUNK = 30000                   # characters of ticket JSON per Excel cell (limit 32,767)
