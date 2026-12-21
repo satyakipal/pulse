@@ -1,0 +1,15 @@
+{{ track }} · {{ record.number }}
+{{ title }}
+Shared by {{ sender }} on {{ sent_at }} {{ tz }}
+{% if note %}
+Message from {{ sender }}:
+{{ note }}
+{% endif %}
+{% for r in rows %}{% if r.table %}{{ r.label }}:
+{% for row in r.table.rows %}  - {{ row|select|join(" · ") }}
+{% endfor %}{% else %}{{ r.label }}: {{ r.text }}
+{% endif %}{% endfor %}
+{% if link %}Open ticket: {{ link }}
+{% endif %}
+--
+Maintained by DV Operation Team

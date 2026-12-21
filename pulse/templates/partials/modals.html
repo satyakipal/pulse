@@ -1,0 +1,144 @@
+{# Shared pop-ups and the table pager. #}
+
+{% macro export_button(label="Export") -%}
+<button class="btn btn-secondary" type="button" data-modal-open="export-modal">
+  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M8 8l8 8M16 8l-8 8"/></svg>
+  {{ label }} to Excel</button>
+{%- endmacro %}
+
+{% macro export_modal(action, ranges, keep, subject) -%}
+<dialog class="modal" id="export-modal" aria-labelledby="export-title">
+  <form method="get" action="{{ action }}" data-download data-range-form>
+    <h2 id="export-title">Export to Excel</h2>
+    <p class="muted caption">{{ subject }}. Times are in {{ tz_label() }}.{% if keep.values()|select|list %} Your current search and filters apply.{% endif %}</p>
+    {% for k, v in keep.items() if v %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <fieldset class="options">
+      <legend class="label">Time frame</legend>
+      {% for k, r in ranges.items() %}
+      <label class="check"><input type="radio" name="range" value="{{ k }}" {% if k == "1m" %}checked{% endif %}> {{ r[0] }}</label>
+      {% if k == "year" %}
+      <div class="custom-range"><select class="input select" name="year" aria-label="Year">{% for y in export_years() %}<option value="{{ y }}">{{ y }}</option>{% endfor %}</select></div>
+      {% endif %}
+      {% if k == "custom" %}
+      <div class="custom-range">
+        <input class="input" type="date" name="from" aria-label="From date">
+        <span class="muted">to</span>
+        <input class="input" type="date" name="to" aria-label="To date">
+      </div>
+      {% endif %}
+      {% endfor %}
+    </fieldset>
+    <p class="caption muted">At most 1 year per export. Exports longer than 100 days are prepared in the background: you'll find them under <b>My exports</b> (user menu), kept for 7 days.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Export .xlsx</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro pdf_modal(tabs, action="") -%}
+<dialog class="modal" id="pdf-modal" aria-labelledby="pdf-title">
+  <form method="get" action="{{ action }}" data-download>
+    <input type="hidden" name="pick" value="1">
+    <h2 id="pdf-title">PDF report <span class="mono muted" data-modal-subject></span></h2>
+    <p class="muted caption">Choose the sections to include.</p>
+    <div class="options">
+      <label class="check strong"><input type="checkbox" data-check-all checked> All sections</label>
+      {% for t in tabs %}
+      <label class="check"><input type="checkbox" name="tab" value="{{ t.id }}" data-pick checked> {{ loop.index }}. {{ t.name }}</label>
+      {% endfor %}
+      <label class="check"><input type="checkbox" name="comments" value="1" data-pick checked> Comments</label>
+      <label class="check"><input type="checkbox" name="audit" value="1" data-pick checked> Audit trail</label>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Download PDF</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro mail_modal(people, enabled) -%}
+{#- people: [(username, name, email)] of active users with an email address -#}
+<dialog class="modal mail-modal" id="mail-modal" aria-labelledby="mail-title">
+  <form method="post" action="">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ request.full_path }}">
+    <h2 id="mail-title">Email ticket <span class="mono muted" data-modal-subject></span></h2>
+    {% if not enabled %}
+    <p class="notice warn">Email is not set up on this server yet. Ask the administrator to fill the <span class="mono">mail</span> section of config.yaml.</p>
+    {% endif %}
+    <p class="muted caption">Sends the ticket's current details (the fields chosen in the screen's email template) with a link to open it.</p>
+    <label class="ff-label mail-to">To <span class="req">*</span></label>
+    <div class="mail-people" data-mail-list>
+      <input class="input input-sm" type="search" placeholder="Type to filter people…" aria-label="Filter people" data-mail-filter>
+      <div class="mail-scroll">
+      {% for u, n, e in people %}
+        <label class="check mail-person" data-name="{{ (n ~ ' ' ~ e)|lower }}"><input type="checkbox" name="to" value="{{ u }}"><span>{{ n }} <span class="caption muted">{{ e }}</span></span></label>
+      {% else %}
+        <p class="caption muted">No users have an email address yet. A Super Admin can add them under Users &amp; access.</p>
+      {% endfor %}
+      </div>
+    </div>
+    <label class="check mail-cc"><input type="checkbox" name="cc_me" value="1" checked> <span>Send me a copy</span></label>
+    <div class="mail-note"><label class="ff-label" for="mail_note">Message <span class="muted">(optional)</span></label>
+    <textarea class="input textarea" id="mail_note" name="note" rows="3" maxlength="2000" placeholder="Add a short note for the recipients"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-modal-close>Cancel</button>
+      <button class="btn btn-primary" type="submit" {% if not enabled or not people %}disabled{% endif %}>Send email</button>
+    </div>
+  </form>
+</dialog>
+{%- endmacro %}
+
+{% macro cancel_toggle(show, has) -%}
+{% if has or show %}<label class="check cancel-toggle" title="Cancelled records are hidden unless this is ticked"><input type="checkbox" name="cancelled" value="1" {% if show %}checked{% endif %} onchange="this.form.submit()"><span>Show cancelled</span></label>{% endif %}
+{%- endmacro %}
+
+{% macro pager(page, total, per_page, noun="rows", cap=0) -%}
+{% set over = cap and total > cap %}
+{% set shown = cap if over else total %}
+{% set pages = ((shown - 1) // per_page) + 1 if shown else 1 %}
+<div class="pager">
+  <span class="caption muted tnum">{% if shown %}{{ (page - 1) * per_page + 1 }}–{{ [page * per_page, shown]|min }} of {{ shown }}{{ "+" if over else "" }} {{ noun }}{% else %}0 {{ noun }}{% endif %}</span>
+  <span class="pager-nav">
+    {% set args = request.args.to_dict() %}
+    {% set va = request.view_args or {} %}
+    {% if page > 1 %}{% set _ = args.update(page=page-1) %}<a class="btn btn-outline btn-sm" href="{{ url_for(request.endpoint, **dict(va, **args)) }}">← Previous</a>{% endif %}
+    <span class="caption">Page {{ page }} of {{ pages }}</span>
+    {% if page < pages %}{% set _ = args.update(page=page+1) %}<a class="btn btn-outline btn-sm" href="{{ url_for(request.endpoint, **dict(va, **args)) }}">Next →</a>{% endif %}
+  </span>
+  <label class="page-size caption muted">Rows
+    <select class="input select" data-page-size aria-label="Rows per page">
+      {% for n in (10, 25, 50, 100) %}<option value="{{ n }}" {% if n == per_page %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+  </label>
+</div>
+{%- endmacro %}
+
+{#- "Columns" chooser for a list table: colset is [{key, label, on}]; the table carries
+    data-cols="<table>" and each cell data-col="<key>". Only a Super Admin sees it; the choice
+    applies to every user. -#}
+{% macro column_picker(table, colset) -%}{% if is_super_admin %}
+<details class="pop col-picker" data-pop data-col-picker="{{ table }}" data-save="{{ url_for('main.save_columns') }}">
+  <summary class="btn btn-outline" title="Add or remove columns for every user">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+    Columns <span class="caption tnum" data-col-count>{{ colset|selectattr("on")|list|length }}/{{ colset|length }}</span></summary>
+  <div class="pop-panel col-panel">
+    <div class="pop-head"><b>Columns for all users</b><button class="link-btn" type="button" data-col-reset>Reset</button></div>
+    <div class="col-list">
+      {% for c in colset %}
+      <label class="col-opt"><input type="checkbox" value="{{ c.key }}" {% if c.on %}checked{% endif %}> <span>{{ c.label }}</span></label>
+      {% endfor %}
+    </div>
+  </div>
+</details>
+{% endif %}{%- endmacro %}
+
+{#- Notices above a search result table. -#}
+{% macro search_notes(q, total, cap, capped, window, id_match, frame_hint="") -%}
+{% if capped %}<div class="search-note warn">⚠ More than {{ cap }} results. Only the first {{ cap }} are shown: add filters or a shorter time frame to narrow it down.</div>{% endif %}
+{% if id_match %}<div class="search-note">🔎 Ticket number / reference ID match: searched every year.</div>
+{% elif window and q %}<div class="search-note">🕑 Text search covers tickets created in the last 6 months.{% if frame_hint %} {{ frame_hint }}{% endif %}</div>{% endif %}
+{%- endmacro %}

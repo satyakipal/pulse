@@ -1,0 +1,51 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Restoring is done on the server, not from the browser: if the app or database is broken, this page may not open at all. Pick a backup and copy the commands.</p>{% endblock %}
+{% block content %}
+{% if not found %}
+<div class="card"><p class="muted">No backup yet. The first one is made at {{ ov.cfg.run_at }} {{ tz_label() }}, or press Back up now on the Status page.</p></div>
+{% else %}
+<form class="card hub-filters" method="get" action="{{ url_for('admin.backup_recovery') }}">
+  <div class="hub-row">
+    <label class="hub-date"><span>Backup</span><select class="input select bk-pick" name="backup" onchange="this.form.submit()">
+      {% for m in found %}<option value="{{ m.rel }}" {% if chosen and m.rel == chosen.rel %}selected{% endif %}>{{ labels[m.kind] }} · {{ m.name }}{% if m.database_removed %} (no database copy){% elif m.verified %} · checked{% endif %}</option>{% endfor %}
+    </select></label>
+    <input type="hidden" name="case" value="{{ case }}">
+  </div>
+  <div class="hub-chips" role="tablist" aria-label="What happened">
+    {% for k, l in cases %}<a class="hub-chip {% if case == k %}on{% endif %}" href="{{ url_for('admin.backup_recovery', backup=chosen.rel, case=k) }}">{{ l }}</a>{% endfor %}
+  </div>
+</form>
+{% set path = ov.root ~ "/" ~ chosen.rel %}
+{% set script = app_dir ~ "/scripts/restore.sh" %}
+<div class="card bk-steps">
+  {% if case == "B" %}
+  <h2>Database damaged or deleted</h2>
+  {% if chosen.database_removed %}<p class="bk-err">This daily backup no longer holds a database copy (keep rule). Pick a newer daily, or a weekly or monthly backup.</p>{% endif %}
+  <ol>
+    <li>Check the backup first; nothing is changed:<pre class="bk-cmd">sudo bash {{ script }} --dry-run {{ path }}</pre></li>
+    <li>Restore. You are asked to type <b class="mono">{{ chosen.name }}</b> to confirm:<pre class="bk-cmd">sudo bash {{ script }} {{ path }}</pre>
+      The script stops pulse, pulse-worker and pulse-backup, saves the current database into <span class="mono">{{ ov.root }}/pre-restore/</span>, restores the database and the documents, then starts the services.</li>
+    <li>Sign in and check the newest tickets. Changes made after {{ started|gst("%d %b %Y %I:%M %p") }} are not in this backup.</li>
+  </ol>
+  {% elif case == "A" %}
+  <h2>App lost or broken, database fine</h2>
+  <ol>
+    <li>Reinstall the app the usual way (code, <span class="mono">.venv</span>, <span class="mono">pip install -r requirements.txt</span>).</li>
+    <li>Copy back the configuration:<pre class="bk-cmd">sudo cp {{ path }}/app/config.yaml {{ app_dir }}/config.yaml</pre></li>
+    <li>Bring back the documents:<pre class="bk-cmd">sudo bash {{ script }} --files-only {{ path }}</pre></li>
+    <li>Start the services: <span class="mono">systemctl start pulse pulse-worker pulse-backup</span>. No ticket data is lost.</li>
+  </ol>
+  {% else %}
+  <h2>Database and its copies can't be used</h2>
+  <ol>
+    <li>Rebuild menus, screens, fields, dropdown values, users and settings:<pre class="bk-cmd">sudo bash {{ script }} --structure-only {{ path }}</pre></li>
+    <li>Load every ticket back from the Excel files of all backups (newest copy of each ticket wins; tickets already there are skipped by ticket no.):<pre class="bk-cmd">sudo -u pulse {{ app_dir }}/.venv/bin/flask --app wsgi backup import-excel --dry-run {{ ov.root }}
+sudo -u pulse {{ app_dir }}/.venv/bin/flask --app wsgi backup import-excel {{ ov.root }}</pre></li>
+    <li>Bring back the documents:<pre class="bk-cmd">sudo bash {{ script }} --files-only {{ path }}</pre></li>
+  </ol>
+  <p class="caption">Lost in this case: the audit trail and per-field history, and changes to a ticket made after the Excel file that holds it was written.</p>
+  {% endif %}
+  <p class="caption">Run from <span class="mono">{{ app_dir }}</span> on the server as root. Every restore refuses a backup whose checksums don't match its manifest. The same steps are in <span class="mono">{{ ov.root }}/RESTORE.md</span>, readable without Pulse.</p>
+</div>
+{% endif %}
+{% endblock %}

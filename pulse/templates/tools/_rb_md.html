@@ -1,0 +1,29 @@
+{# A Markdown editor: toolbar, text, live preview, optional fetch from a ticket's follow-up timeline. #}
+{% macro md_editor(name, value, label, rows=5, timeline_url=None, open=True) -%}
+<div class="rb-md" data-rb-md {% if timeline_url %}data-timeline="{{ timeline_url }}"{% endif %}>
+  <div class="rb-md-bar" role="toolbar" aria-label="Formatting for {{ label }}">
+    <button type="button" class="rb-tb" data-wrap="**" title="Bold" aria-label="Bold"><b>B</b></button>
+    <button type="button" class="rb-tb" data-wrap="*" title="Italic" aria-label="Italic"><i>I</i></button>
+    <button type="button" class="rb-tb" data-wrap="++" title="Underline" aria-label="Underline"><u>U</u></button>
+    <button type="button" class="rb-tb rb-tb-hl" data-wrap="==" title="Highlight" aria-label="Highlight">H</button>
+    <button type="button" class="rb-tb" data-line="- " title="Bullet list" aria-label="Bullet list">•</button>
+    <button type="button" class="rb-tb" data-line="1. " title="Numbered list" aria-label="Numbered list">1.</button>
+    <button type="button" class="rb-tb" data-link title="Link" aria-label="Link">🔗</button>
+    {% if timeline_url %}<button type="button" class="btn btn-secondary btn-sm rb-fetch" data-fetch>Fetch from follow-up timeline</button>{% endif %}
+  </div>
+  <div class="rb-md-panes">
+    <textarea class="input textarea rb-md-text" name="{{ name }}" rows="{{ rows }}" aria-label="{{ label }}" placeholder="Write here. **bold**, *italic*, ++underline++, ==highlight==, - lists">{{ value }}</textarea>
+    <div class="rb-md-preview rb-prose" aria-live="polite" data-preview></div>
+  </div>
+  {% if timeline_url %}
+  <div class="rb-tl" data-tl hidden>
+    <div class="rb-tl-head"><b>Follow-up timeline</b>
+      <label class="check"><input type="checkbox" data-tl-all><span>All dates (not only this period)</span></label>
+      <button type="button" class="btn btn-ghost btn-sm" data-tl-close aria-label="Close timeline">✕</button></div>
+    <div class="rb-tl-list" data-tl-list><p class="caption muted">Loading…</p></div>
+    <div class="rb-tl-foot"><button type="button" class="btn btn-primary btn-sm" data-tl-insert>Insert selected</button><button type="button" class="btn btn-outline btn-sm" data-tl-insert-all>Insert all</button>
+      <span class="caption muted">Added as “**[date]** text”, newest first. Edit freely after.</span></div>
+  </div>
+  {% endif %}
+</div>
+{%- endmacro %}

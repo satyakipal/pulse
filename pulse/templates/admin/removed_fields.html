@@ -1,0 +1,29 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">Fields removed from their forms. Their stored values are kept, so you can restore them. Delete permanently removes the field and its saved values from every ticket; it can't be undone.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% include "admin/_field_filters.html" %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Field</th><th>Key</th><th>Screen</th><th>Control</th><th class="right">Actions</th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set f = r.f %}
+      <tr><td><b>{{ f.label }}</b></td><td class="mono">{{ f.key }}</td><td>{{ r.screen.name }}</td><td>{{ controls[f.control][0] if f.control in controls else f.control }}</td>
+        <td class="right"><div class="actions">
+          <form method="post" action="{{ url_for('admin.field_flag', screen_id=r.screen._id, field_id=f.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="flag" value="active"><input type="hidden" name="value" value="1"><input type="hidden" name="back" value="{{ request.full_path }}">
+            <button class="btn btn-outline btn-sm" type="submit">Restore</button></form>
+          <form method="post" action="{{ url_for('admin.field_purge', screen_id=r.screen._id, field_id=f.id) }}" data-confirm="Delete {{ f.label }} permanently? Its saved values are removed from every ticket and this can't be undone.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+            <button class="btn btn-danger-outline btn-sm" type="submit">Delete permanently</button></form>
+        </div></td></tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No removed fields.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "fields") }}
+</div>
+{% endblock %}

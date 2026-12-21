@@ -1,0 +1,38 @@
+{% extends "tools/_rb_base.html" %}
+{% block subtitle %}<p class="subtitle">One report per period, with one part per ticket type. Anyone with access can start one and work on any ticket type.</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
+<form class="card rb-filters" method="get">
+  <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Search by name, ref or period" aria-label="Search reports">
+  <select class="input select" name="kind" aria-label="Report type"><option value="">All types</option>{% for k, l in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select class="input select" name="state" aria-label="State"><option value="">Any state</option><option value="draft" {% if f.state == 'draft' %}selected{% endif %}>In progress</option><option value="complete" {% if f.state == 'complete' %}selected{% endif %}>Every ticket type complete</option></select>
+  {% include "partials/date_range.html" %}
+  <button class="btn btn-outline" type="submit">Filter</button>
+  <a class="btn btn-primary rb-new" href="{{ url_for('tools.rb_new') }}">+ New report</a>
+</form>
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Period</th><th>Report</th><th>Ticket types</th><th>Started by</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set pg = progress(r) %}
+      <tr>
+        <td><b>{{ r.period.label }}</b><br><span class="caption muted">{{ dict(kinds)[r.kind] }} · <span class="mono">{{ r.ref }}</span></span></td>
+        <td class="wrap">{{ r.title }}</td>
+        <td><span class="rb-prog" aria-label="{{ pg.complete }} of {{ pg.total }} ticket types complete"><i style="width: {{ (100 * pg.complete / pg.total) if pg.total else 0 }}%"></i></span>
+          <span class="caption">{{ pg.complete }}/{{ pg.total }} complete{% if pg.working %} · {{ pg.working }} in progress{% endif %}</span></td>
+        <td>{{ name(r.created_by) }}</td>
+        <td class="tnum">{{ r.updated_at|gst('%d %b %Y %I:%M %p', false) }} · {{ name(r.updated_by) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_report', report_id=r._id) }}">Open</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_view', report_id=r._id) }}" target="_blank" rel="noopener">View</a>
+          <a class="btn btn-outline btn-sm" href="{{ url_for('tools.rb_pdf', report_id=r._id) }}">PDF</a>
+          {% if can_delete(r, current_user) %}<form class="inline" method="post" action="{{ url_for('tools.rb_delete', report_id=r._id) }}" data-confirm="Delete the {{ r.period.label }} report ({{ r.ref }}) and all its section history? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" aria-label="Delete {{ r.ref }}">Delete</button></form>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Start one with New report.</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">Turn field rules on or off without opening each screen. Click a cell to switch it. Unique is set on the field's Edit page, as it checks existing tickets first.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  {% include "admin/_field_filters.html" %}
+  <div class="table-wrap">
+  <table class="table flags-table">
+    <thead><tr><th>Field</th><th>Screen</th>{% for k, label in flags %}<th class="center">{{ label }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for r in rows %}{% set f = r.f %}
+      <tr><td><a href="{{ url_for('admin.field_form', screen_id=r.screen._id, field_id=f.id) }}"><b>{{ f.label }}</b></a><div class="caption mono">{{ f.key }}</div></td><td>{{ r.screen.name }}</td>
+        {% for k, label in flags %}
+        <td class="center">{% set na = (k == "upcoming" and f.control not in ("date", "datetime")) or (k == "required" and f.control in ("auto_number", "checkbox", "calculated")) or (k == "locked" and f.control in ("auto_number", "calculated")) or (k == "searchable" and f.control == "file") %}{% if na %}<span class="flag-no" title="Not available for this control">·</span>{% elif k in toggles %}<form method="post" action="{{ url_for('admin.field_flag', screen_id=r.screen._id, field_id=f.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="flag" value="{{ k }}"><input type="hidden" name="value" value="{{ '0' if f.get(k) else '1' }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+          <button class="flag-btn {{ 'on' if f.get(k) else 'off' }}" type="submit" aria-label="{{ 'Turn off' if f.get(k) else 'Turn on' }} {{ label }} for {{ f.label }}">{{ "✓" if f.get(k) else "–" }}</button></form>
+        {% else %}<span class="{{ 'flag-yes' if f.get(k) else 'flag-no' }}">{{ "✓" if f.get(k) else "–" }}</span>{% endif %}</td>
+        {% endfor %}</tr>
+    {% else %}
+      <tr><td colspan="{{ 2 + flags|length }}" class="muted">No fields match.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "fields") }}
+</div>
+{% endblock %}

@@ -1,0 +1,52 @@
+{% extends "tools/_base.html" %}
+{% block content %}
+<div class="bu-grid2">
+  <div class="card">
+    <h2>What are you uploading?</h2>
+    <p class="muted">Tickets are created with “{{ ctx.menu.name }}” and get {{ ctx.acronym }} numbers.</p>
+    <dl class="bu-dl">
+      <dt>Ticket category</dt><dd>{{ ctx.parent.emoji }} {{ ctx.parent.name }} · {{ ctx.menu.name }}</dd>
+      <dt>Template</dt><dd>{{ upload.template_name or "None, mapping from scratch" }}</dd>
+      <dt>Started</dt><dd>{{ upload.created_at|gst('%d %b %Y %I:%M %p') }}</dd>
+    </dl>
+    <form method="post" action="{{ url_for('tools.discard', upload_id=upload._id) }}" data-confirm="Discard this upload? Nothing has been saved yet.">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="btn btn-outline btn-sm btn-danger-outline" type="submit">Discard upload</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>Excel file</h2>
+    <p class="muted">.xlsx, at most {{ "{:,}".format(max_rows) }} rows. A new file keeps the mapping of the columns it still has.</p>
+    <form method="post" enctype="multipart/form-data" class="bu-drop done">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <span class="bu-drop-icon" aria-hidden="true">📄</span>
+      <b class="mono">{{ upload.filename }}</b>
+      <span class="caption muted">sheet “{{ upload.sheet }}” · {{ "{:,}".format(upload.row_count) }} rows · {{ headers|length }} columns with data{% if upload.dropped_columns %} · {{ "{:,}".format(upload.dropped_columns) }} empty column{{ "" if upload.dropped_columns == 1 else "s" }} ignored{% endif %}</span>
+      <span class="bu-replace"><input type="file" name="file" accept=".xlsx,.xlsm" aria-label="Choose another file"><button class="btn btn-outline btn-sm" type="submit">Use this file instead</button></span>
+    </form>
+    {% if upload.sheets|length > 1 %}
+    <form method="post" class="field bu-inline">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="sheet">Sheet</label>
+      <select class="input select" id="sheet" name="sheet">{% for s in upload.sheets %}<option {% if s == upload.sheet %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+      <button class="btn btn-outline btn-sm" type="submit">Read this sheet</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+<div class="card table-card">
+  <h2>First rows of the file</h2>
+  <p class="muted">Check it's the right file before mapping.</p>
+  <div class="table-wrap">
+  <table class="table bu-table">
+    <thead><tr><th>Row</th>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in preview %}<tr><td class="tnum muted">{{ r.n }}</td>{% for v in r.v %}<td>{{ v if v is not none else "" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  </div>
+</div>
+<form method="post" class="bu-foot">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="next">
+  <a class="btn btn-outline" href="{{ url_for('tools.new_upload') }}">← Start over</a>
+  <button class="btn btn-primary" type="submit">Next: map columns →</button>
+</form>
+{% endblock %}

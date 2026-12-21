@@ -1,0 +1,37 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">Every backup run, newest first. Started time in {{ tz_label() }}.</p>{% endblock %}
+{% block content %}
+<form class="card hub-filters" method="get" action="{{ url_for('admin.backup_history') }}">
+  <div class="hub-row">
+    <label class="hub-date"><span>Kind</span><select class="input select" name="kind" aria-label="Kind of backup">
+      <option value="">All kinds</option>{% for k, l in kinds %}<option value="{{ k }}" {% if f.kind == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+    {% include "partials/date_range.html" %}
+    <button class="btn btn-primary" type="submit">Show</button>
+  </div>
+</form>
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Started ({{ tz_label() }})</th><th>Kind</th><th>Backup</th><th>Result</th><th class="right">Database</th><th>Excel</th><th>Documents</th><th class="right">New space</th><th class="right">Time</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr><td class="tnum">{{ r.started_at|gst('%d %b %Y %I:%M %p', false) }}</td>
+        <td>{{ labels[r.kind] }}{% if r.manual %} <span class="caption muted">manual</span>{% endif %}</td>
+        <td class="mono">{{ r.name }}</td>
+        <td>{% include "admin/_backup_chip.html" %}{% if r.status == "failed" %}<div class="caption muted wrap">{{ r.error }}</div>{% endif %}</td>
+        <td class="right tnum">{{ "{:,}".format(r.tickets_total) if r.tickets_total is not none else "–" }}</td>
+        <td class="tnum">{% if r.excel_files is not none %}{{ r.excel_files }} · {{ "{:,}".format(r.excel_tickets) }}{% else %}–{% endif %}</td>
+        <td class="tnum">{% if r.files_total is not none %}{{ r.files_added }} new of {{ "{:,}".format(r.files_total) }}{% else %}–{% endif %}</td>
+        <td class="right tnum">{{ human(r.size_new) if r.size_new is not none else "–" }}</td>
+        <td class="right tnum">{% if r.seconds is not none %}{{ r.seconds // 60 }}m {{ "%02d"|format(r.seconds % 60) }}s{% endif %}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('admin.backup_run', run_id=r._id) }}">Details</a></td></tr>
+    {% else %}
+      <tr><td colspan="10" class="muted">No backups in this date range.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "runs") }}
+</div>
+{% endblock %}

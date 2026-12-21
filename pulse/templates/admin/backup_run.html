@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Excel covers {{ run.label }} · started {{ run.started_at|gst('%d %b %Y %I:%M %p') }} by {{ "schedule" if run.by == "schedule" else run.by }}</p>{% endblock %}
+{% block content %}
+{% set r = run %}
+<div class="card">
+  <p>{% include "admin/_backup_chip.html" %}{% if run.path %} &nbsp;<a href="{{ url_for('admin.backup_folders', path=run.rel) }}" class="mono">{{ run.rel }}</a>{% endif %}</p>
+  {% if run.error %}<p class="bk-err">{{ run.error }}</p>{% endif %}
+  {% for w in run.warnings %}<p class="caption">⚠ {{ w }}</p>{% endfor %}
+  <dl class="bk-dl">
+    <dt>Database</dt><dd>{{ "{:,}".format(run.tickets_total or 0) }} tickets · {{ run.db_method or "–" }}</dd>
+    <dt>Excel</dt><dd>{{ run.excel_files or 0 }} file(s) · {{ "{:,}".format(run.excel_tickets or 0) }} tickets created in the period</dd>
+    <dt>Documents</dt><dd>{{ "{:,}".format(run.files_total or 0) }} in total · {{ run.files_added or 0 }} new ({{ human(run.bytes_added) }})</dd>
+    <dt>New space</dt><dd>{{ human(run.size_new) }}</dd>
+    <dt>Email</dt><dd>{{ (run.email or {}).get("status", "–") }} {{ (run.email or {}).get("error", "") }}</dd>
+    {% set cp = run.get("copy") %}{% if cp %}<dt>Off-server copy</dt><dd>{{ cp.status }} {{ cp.get("error", "") }}</dd>{% endif %}
+  </dl>
+</div>
+<div class="card">
+  <h2>Log</h2>
+  <pre class="bk-log">{% for line in run.log or [] %}{{ line }}
+{% endfor %}</pre>
+</div>
+<a class="btn btn-outline" href="{{ url_for('admin.backup_history') }}">All runs</a>
+{% endblock %}

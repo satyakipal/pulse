@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ report.number }} report</title>
+<link rel="icon" href="{{ url_for('static', filename='img/favicon.png') }}">
+<style>
+@font-face{font-family:Inter;src:url("{{ url_for('static', filename='fonts/ttf/Inter-Regular.ttf') }}");font-weight:400}
+@font-face{font-family:Inter;src:url("{{ url_for('static', filename='fonts/ttf/Inter-SemiBold.ttf') }}");font-weight:600}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,"Segoe UI",Arial,sans-serif;color:#0d253d;background:#eceaf4}
+.bar{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #e0dcef;padding:8px 20px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.bar a,.bar button{font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;border:1px solid #cfc6ee;background:#fff;color:#4434d4;text-decoration:none;cursor:pointer}
+.bar a.on{background:#533afd;color:#fff;border-color:#533afd}
+.bar .sp{flex:1}
+.page{width:210mm;max-width:100%;min-height:297mm;margin:20px auto 40px;background:#fff;box-shadow:0 4px 18px rgba(30,20,80,.12);padding:16mm 18mm}
+.band{margin:-16mm -18mm 10mm;padding:10mm 18mm 8mm;background:#ede9ff}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600}
+.brand img{height:22px}
+h1{margin:8px 0 4px;font-size:24px;line-height:1.25}
+.meta{font-size:12px;color:#5b6a7d}
+.label{font-size:11px;letter-spacing:.12em;font-weight:600;color:#533afd}
+.formal .head{display:flex;gap:14px;border-bottom:3px solid #2d3f5c;padding-bottom:10px;margin-bottom:9mm}
+.formal .head h1{color:#2d3f5c}.formal .head img{height:30px}
+h2{font-size:18px;margin:9mm 0 4mm;display:flex;gap:10px;align-items:center;break-after:avoid}
+.pulse h2 .n{width:26px;height:26px;border-radius:50%;background:#533afd;color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.formal h2{color:#2d3f5c;border-bottom:1px solid #d6dce8;padding-bottom:4px}
+h3{font-size:14px;margin:5mm 0 2mm;break-after:avoid}
+.pulse h3{color:#533afd}.formal h3{color:#2d3f5c}
+table{border-collapse:collapse;width:100%;margin:2mm 0 5mm;font-size:12px}
+th,td{padding:6px 9px;text-align:left;vertical-align:top}
+.pulse td,.pulse th{border:1px solid #e3ddfb}.formal td,.formal th{border:1px solid #d6dce8}
+thead th{color:#fff}.pulse thead th{background:#533afd}.formal thead th{background:#2d3f5c}
+thead{display:table-header-group}tr{break-inside:avoid}
+.kv th{width:34%;font-weight:600}.pulse .kv th{background:#f4f1ff;color:#3a4560}.formal .kv th{background:#2d3f5c;color:#fff}
+.prose{font-size:13px;line-height:1.6}.prose p{margin:0 0 6px}.prose ul,.prose ol{margin:2px 0 6px;padding-left:20px}.prose mark{background:#fff36b}
+figure{margin:3mm 0 5mm;text-align:center;break-inside:avoid}
+figure img{max-width:100%;max-height:170mm}
+figure.half img{max-width:50%}
+figcaption{font-size:11px;color:#5b6a7d;margin-top:4px}
+.empty{color:#5b6a7d;font-size:13px}
+.draft{font-size:11px;color:#8a5a00;background:#fff4d6;border-radius:999px;padding:2px 8px;margin-left:8px;font-weight:600}
+.foot{margin-top:12mm;padding-top:3mm;border-top:1px solid #e3ddfb;font-size:10px;color:#5b6a7d}
+@media print{.bar{display:none}body{background:#fff}.page{margin:0;box-shadow:none;width:auto;min-height:0}@page{size:A4;margin:12mm}.band{margin:0 0 8mm}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <a href="{{ back }}">← Back</a>
+  <b>{{ "Section preview" if one else "Report preview" }}</b>
+  <span>Style:</span>
+  {% for k, l in styles %}<a class="{% if style == k %}on{% endif %}" href="{{ url_for('tools.tr_view', report_id=report._id, sid=sid, style=k, back=back) }}">{{ l }}</a>{% endfor %}
+  <span class="sp"></span>
+  {% if not one %}{% for k, l in kinds %}<a href="{{ url_for('tools.tr_download', report_id=report._id, kind=k, style=style) }}">⇩ {{ l }}</a>{% endfor %}{% endif %}
+</div>
+<div class="page {{ style }}">
+  {% if style == "pulse" %}
+  <div class="band"><div class="brand"><img src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="">pulse</div>
+    <h1>{{ report.number }}{% if report.title %} · {{ report.title }}{% endif %}</h1>
+    <div class="meta">Ticket report · {{ report.parent_name }} · {{ doc.made_at }}</div></div>
+  {% else %}
+  <div class="head"><div style="flex:1"><div class="label">TICKET REPORT</div><h1>{{ report.number }}{% if report.title %} · {{ report.title }}{% endif %}</h1><div class="meta">{{ report.parent_name }} · {{ doc.made_at }}</div></div>
+    <img src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="Pulse"></div>
+  {% endif %}
+  {% for s in doc.sections %}
+  <h2>{% if style == "pulse" %}<span class="n">{{ loop.index if not one else (report.sections|map(attribute='id')|list).index(s.id) + 1 }}</span>{% else %}{{ loop.index if not one else (report.sections|map(attribute='id')|list).index(s.id) + 1 }}&#160;&#160;{% endif %}{{ s.title }}{% if s.state != "complete" %}<span class="draft">not complete</span>{% endif %}</h2>
+    {% if s.fields %}<table class="kv"><tbody>{% for k, v in s.fields %}<tr><th scope="row">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    {% for p in s.paragraphs %}{% if p.title %}<h3>{{ p.title }}</h3>{% endif %}<div class="prose">{{ md(p.text)|safe }}</div>{% endfor %}
+    {% for im in s.images %}<figure class="{{ 'half' if im.width == 'half' }}"><img src="{{ url_for('tools.tr_image', report_id=report._id, iid=im.id) }}" alt="{{ im.caption }}">{% if im.caption %}<figcaption>{{ im.caption }}</figcaption>{% endif %}</figure>{% endfor %}
+    {% for t in s.tables %}{% if t.title %}<h3>{{ t.title }}</h3>{% endif %}<table><thead><tr>{% for h in t.head %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for r in t.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endfor %}
+    {% if not (s.fields or s.paragraphs or s.images or s.tables) %}<p class="empty">Nothing in this section yet.</p>{% endif %}
+  {% else %}
+  <p class="empty">This report has no sections yet.</p>
+  {% endfor %}
+  <div class="foot">Pulse · Ticket report {{ report.number }}</div>
+</div>
+</body>
+</html>

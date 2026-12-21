@@ -1,0 +1,77 @@
+{% extends "tools/_tr_base.html" %}
+{% block subtitle %}<p class="subtitle">A Word or PDF report for one ticket, written section by section. One report per ticket.</p>{% endblock %}
+{% block content %}
+{% set csrf %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endset %}
+<form class="card tr-new" method="post" action="{{ url_for('tools.tr_new') }}" data-tr-new data-lookup="{{ url_for('tools.tr_lookup') }}">{{ csrf }}
+  <h2>New report</h2>
+  <div class="tr-row">
+    <div class="field"><label for="tr-type">1. Ticket type</label>
+      <select class="input select" id="tr-type" name="parent_id" required data-tr-type>
+        <option value="">Choose…</option>
+        {% for t in types %}<option value="{{ t._id }}" {% if f.parent_id == t._id|string %}selected{% endif %}>{{ t.emoji }} {{ t.name }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="tr-ticket">2. Ticket number or Ref ID</label>
+      <input class="input" id="tr-ticket" name="ticket" required autocomplete="off" placeholder="e.g. 09-26-INC-042" data-tr-ticket></div>
+    <div class="field"><label for="tr-tpl">3. Start from</label>
+      <select class="input select" id="tr-tpl" name="template_id" data-tr-tpl>
+        <option value="">Blank report</option>
+        {% for t in templates %}<option value="{{ t._id }}" data-parent="{{ t.parent_id }}">Template: {{ t.name }} ({{ t.sections|length }} section{{ "" if t.sections|length == 1 else "s" }})</option>{% endfor %}
+      </select></div>
+    <div class="field tr-go"><button class="btn btn-primary" type="submit">Start report →</button></div>
+  </div>
+  <p class="caption tr-found" data-tr-found aria-live="polite"></p>
+  <p class="caption muted">If the ticket already has a report, it opens instead (delete it to start again). A template brings its sections, chosen fields and paragraph / table titles; text, images and CSV data start empty.</p>
+</form>
+
+<form class="card rb-filters" method="get">
+  <input class="input" type="search" name="q" value="{{ f.q }}" placeholder="Ticket number or title" aria-label="Search reports">
+  <select class="input select" name="parent_id" aria-label="Ticket type"><option value="">All ticket types</option>{% for t in types %}<option value="{{ t._id }}" {% if f.parent_id == t._id|string %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
+  <select class="input select" name="state" aria-label="Status"><option value="">Any status</option><option value="draft" {% if f.state == 'draft' %}selected{% endif %}>Not complete</option><option value="complete" {% if f.state == 'complete' %}selected{% endif %}>Complete</option></select>
+  {% include "partials/date_range.html" %}
+  <button class="btn btn-outline" type="submit">Filter</button>
+</form>
+
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Ticket</th><th>Ticket type</th><th>Title</th><th>Status</th><th>Sections</th><th>Last change ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set st = report_state(r) %}{% set pg = progress(r) %}
+      <tr>
+        <td><a class="mono" href="{{ url_for('tools.tr_report', report_id=r._id) }}"><b>{{ r.number }}</b></a></td>
+        <td>{{ r.parent_name }}</td>
+        <td class="wrap">{{ r.title }}</td>
+        <td><span class="rb-kid st-{{ 'complete' if st == 'complete' else st }}"><i class="rb-dot st-{{ st }}" aria-hidden="true"></i>{{ states[st] }}</span></td>
+        <td class="tnum">{% if pg.total %}{{ pg.complete }} of {{ pg.total }} complete{% else %}<span class="muted">none yet</span>{% endif %}</td>
+        <td class="tnum">{{ r.updated_at|gst('%d %b %Y %I:%M %p', false) }} · {{ name(r.updated_by) }}</td>
+        <td class="right rb-sec-actions"><a class="btn btn-outline btn-sm" href="{{ url_for('tools.tr_report', report_id=r._id) }}">Open</a>
+          {% if can_delete(r, current_user) %}<form class="inline" method="post" action="{{ url_for('tools.tr_delete', report_id=r._id) }}" data-confirm="Delete the report for {{ r.number }} with its sections and images? This cannot be undone.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit" aria-label="Delete the report for {{ r.number }}">Delete</button></form>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7"><div class="empty-state"><h2>No reports yet</h2><p class="muted">Start one above: pick the ticket type and the ticket.</p></div></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+
+<div class="card table-card" id="templates">
+  <div class="rb-table-head"><h2>Templates</h2><span class="caption muted">Saved from a report page with “Save as template”.</span></div>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Template</th><th>Ticket type</th><th>Sections</th><th>Saved ({{ tz_label() }})</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for t in templates %}
+      <tr><td><b>{{ t.name }}</b></td><td>{{ type_names.get(t.parent_id, "—") }}</td>
+        <td class="wrap caption">{{ t.sections|map(attribute='name')|join(', ') }}</td>
+        <td class="tnum">{{ t.at|gst('%d %b %Y', false) }} · {{ name(t.by) }}</td>
+        <td class="right"><form class="inline" method="post" action="{{ url_for('tools.tr_template_delete', tid=t._id) }}" data-confirm="Delete the template “{{ t.name }}”? Reports already started keep their sections.">{{ csrf }}<button class="btn btn-ghost btn-sm rb-danger" type="submit">Delete</button></form></td></tr>
+    {% else %}
+      <tr><td colspan="5" class="muted">No templates yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/ticket_reports.js') }}" defer></script>
+{% endblock %}

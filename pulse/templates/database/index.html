@@ -1,0 +1,24 @@
+{% extends "layout.html" %}
+{% block title %}Database browser{% endblock %}
+{% block subtitle %}<p class="subtitle">Read only. Nothing can be changed from here. Password hashes and tokens are hidden.</p>{% endblock %}
+{% block content %}
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Collection</th><th class="right">Documents</th><th class="right">Indexes</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for c in rows %}
+      <tr>
+        <td><a class="mono" href="{{ url_for('database.collection', name=c.name) }}"><b>{{ c.name }}</b></a></td>
+        <td class="right tnum">{{ "{:,}".format(c.count) }}</td>
+        <td class="right tnum">{{ c.indexes }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('database.collection', name=c.name) }}">Browse</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">The database has no collections yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">When backups run, how long they are kept, and who gets the result by email. The folder is set in config.yaml (backup.path): <span class="mono">{{ root }}</span>.</p>{% endblock %}
+{% block content %}
+<form method="post" class="pm-block">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card">
+    <h2><span class="n">1</span> Schedule</h2>
+    <label class="check"><input type="checkbox" name="enabled" value="1" {% if cfg.enabled %}checked{% endif %}><span>Make backups every night</span></label>
+    <div class="field"><label for="run_at">Run at ({{ tz_label() }})</label><input class="input" id="run_at" name="run_at" type="time" value="{{ cfg.run_at }}" required></div>
+    <p class="caption">Daily every night. Weekly when Friday ends (covers Saturday to Friday). Monthly when the last day of the month ends. A missed run starts as soon as the pulse-backup service is back the same day.</p>
+    <label class="check"><input type="checkbox" name="restore_test" value="1" {% if cfg.restore_test %}checked{% endif %}><span>Every Sunday, load the daily backup into a throwaway database and compare ticket counts</span></label>
+  </div>
+  <div class="card">
+    <h2><span class="n">2</span> Keep</h2>
+    <div class="field"><label for="keep_years">Keep every backup (Excel, documents, weekly and monthly database copies) for</label>
+      <div class="bk-inline"><input class="input" id="keep_years" name="keep_years" type="number" min="1" max="10" value="{{ cfg.keep_years }}"> years</div></div>
+    <div class="field"><label for="db_daily_days">Keep the database copy inside daily backups for</label>
+      <div class="bk-inline"><input class="input" id="db_daily_days" name="db_daily_days" type="number" min="7" max="3660" value="{{ cfg.db_daily_days }}"> days</div>
+      <span class="caption">A daily database copy is a full copy, so keeping one for every day of 3 years needs far more disk. Older days are still covered by their weekly copy. Raise it when you add disk.</span></div>
+  </div>
+  <div class="card">
+    <h2><span class="n">3</span> Email the result of every backup to</h2>
+    {% if not mail_on %}<p class="caption bk-err">Email is not set up in config.yaml (mail section), so nothing is sent until it is.</p>{% endif %}
+    {% if people %}
+    <div class="rep-people">{% for p in people %}<label class="check"><input type="checkbox" name="recipients" value="{{ p.username }}" {% if p.username in cfg.recipients %}checked{% endif %}><span>{{ p.name }} <span class="caption mono">{{ p.email }}</span></span></label>{% endfor %}</div>
+    {% else %}<p class="muted">No user has an email address yet. Add one on the user's Edit page.</p>{% endif %}
+    <div class="field"><label for="extra">Other email addresses</label><textarea class="input" id="extra" name="extra" rows="2" placeholder="ops@company.com, dba@company.com">{{ cfg.extra|join(', ') }}</textarea><span class="caption">Separate with commas.</span></div>
+  </div>
+  <div class="card">
+    <h2><span class="n">4</span> Off-server copy (optional)</h2>
+    <div class="field"><label for="copy_to">After each backup, copy the backup folder to</label><input class="input mono" id="copy_to" name="copy_to" value="{{ cfg.copy_to }}" placeholder="/mnt/dr-share/pulse">
+      <span class="caption">A folder on another machine, for example a mounted network share. Leave empty to switch it off. Uses rsync and keeps hard links, so it takes the same space as here.</span></div>
+  </div>
+  <div class="form-buttons pm-save"><button class="btn btn-primary" type="submit">Save settings</button></div>
+</form>
+{% endblock %}

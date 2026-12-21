@@ -1,0 +1,59 @@
+/* Login: "Split Spectrum" — gradient hero with floating bubbles and the animated logo, form on the right. */
+.auth-page.login-split { display: grid; grid-template-columns: 1.1fr 1fr; min-height: 100vh; padding: 0; place-items: stretch;
+  background: #f7f5ff; }
+.login-split .auth-hero { position: relative; overflow: hidden; isolation: isolate; display: flex; flex-direction: column;
+  justify-content: center; align-items: center; padding: 48px; color: #fff;
+  background: linear-gradient(135deg, #5b3dff 0%, #b23cff 38%, #ff3d8b 70%, #ff9a3d 100%);
+  background-size: 160% 160%; animation: hero-shift 18s ease-in-out infinite; }
+@keyframes hero-shift { 0%, 100% { background-position: 0% 0%; } 50% { background-position: 100% 100%; } }
+
+/* Bubbles rise from the bottom and sway, each on its own timing. */
+.login-split .bubbles { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.login-split .bubble { position: absolute; bottom: -260px; border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,.38), rgba(255,255,255,.08) 70%);
+  border: 1px solid rgba(255,255,255,.25); animation: bubble-rise linear infinite; }
+.login-split .bb1 { left: 4%;  width: 220px; height: 220px; animation-duration: 22s; animation-delay: -3s; }
+.login-split .bb2 { left: 22%; width: 90px;  height: 90px;  animation-duration: 14s; animation-delay: -9s; }
+.login-split .bb3 { left: 38%; width: 160px; height: 160px; animation-duration: 19s; animation-delay: -14s;
+  background: radial-gradient(circle at 30% 30%, rgba(255,224,102,.55), rgba(255,224,102,.1) 70%); }
+.login-split .bb4 { left: 58%; width: 60px;  height: 60px;  animation-duration: 11s; animation-delay: -2s; }
+.login-split .bb5 { left: 70%; width: 260px; height: 260px; animation-duration: 26s; animation-delay: -18s; }
+.login-split .bb6 { left: 84%; width: 110px; height: 110px; animation-duration: 16s; animation-delay: -6s;
+  background: radial-gradient(circle at 30% 30%, rgba(120,230,255,.5), rgba(120,230,255,.08) 70%); }
+.login-split .bb7 { left: 12%; width: 50px;  height: 50px;  animation-duration: 12s; animation-delay: -7s; }
+.login-split .bb8 { left: 48%; width: 120px; height: 120px; animation-duration: 21s; animation-delay: -1s; }
+@keyframes bubble-rise {
+  0%   { transform: translate(0, 0) scale(.9); opacity: 0; }
+  10%  { opacity: 1; }
+  50%  { transform: translate(40px, -60vh) scale(1); }
+  90%  { opacity: 1; }
+  100% { transform: translate(-30px, -125vh) scale(1.1); opacity: 0; } }
+
+.login-split .logo-badge { display: inline-grid; place-items: center; background: #fff; border-radius: 28px; padding: 22px 26px;
+  box-shadow: 0 20px 50px rgba(40, 0, 90, .35); }
+.login-split .login-brand { margin: 0; }
+.login-split .login-brand .wordmark { color: #fff; font-size: 56px; }
+.login-split .login-brand .login-caption { color: rgba(255,255,255,.92); }
+.login-split .hero-note { position: absolute; bottom: 22px; left: 0; right: 0; margin: 0; text-align: center;
+  font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.8); }
+
+.login-split .auth-card { align-self: center; justify-self: center; width: 100%; max-width: 420px; padding: 48px 32px;
+  background: transparent; box-shadow: none; }
+.login-split .auth-title { font: 600 28px/1.15 "Outfit", var(--font-sans); letter-spacing: -.02em; color: #111a2e; margin: 0 0 6px; }
+.login-split .auth-sub { margin: 0 0 24px; color: #64748d; font-size: 15px; }
+.login-split .field { margin-bottom: 14px; }
+.login-split .field label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 6px; color: #273951; }
+.login-split .input { height: 46px; border-radius: 12px; }
+.login-split .input:focus { border-color: #b23cff; box-shadow: 0 0 0 4px rgba(178, 60, 255, .15); }
+.login-split .login-btn { height: 48px; border-radius: 999px; font-weight: 600; font-size: 16px; margin-top: 6px; border: 0;
+  background: linear-gradient(90deg, #5b3dff, #d03cff 55%, #ff3d8b); box-shadow: 0 10px 24px rgba(155, 50, 255, .35); }
+.login-split .login-btn:hover { filter: brightness(1.06); }
+[data-mode="dark"] .auth-page.login-split { background: var(--page-bg); }
+[data-mode="dark"] .login-split .auth-title { color: #f1f2fb; }
+[data-mode="dark"] .login-split .field label { color: #c9cde0; }
+
+@media (max-width: 860px) {
+  .auth-page.login-split { grid-template-columns: 1fr; }
+  .login-split .auth-hero { padding: 40px 24px 56px; }
+}
+@media (prefers-reduced-motion: reduce) { .login-split .auth-hero, .login-split .bubble { animation: none; } .login-split .bubble { bottom: 20%; } }

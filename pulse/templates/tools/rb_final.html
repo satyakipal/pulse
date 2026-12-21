@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ report.title }}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,"Segoe UI",Arial,sans-serif;color:#0d253d;background:#eceaf4}
+.bar{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid #e0dcef;padding:8px 20px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px}
+.bar button{font:inherit;font-size:13px;padding:6px 14px;border-radius:999px;border:1px solid #cfc6ee;background:#fff;cursor:pointer}
+.draft{color:#8a5a00;background:#fff4d6;border-radius:999px;padding:3px 10px;font-weight:600}
+.pages{max-width:1240px;margin:0 auto;padding:20px 14px 50px;display:flex;flex-direction:column;gap:22px}
+.pg{background:#fff;width:100%;min-height:0;aspect-ratio:16/9;border-radius:6px;box-shadow:0 4px 18px rgba(30,20,80,.12);display:flex;flex-direction:column;overflow:hidden}
+.pg.tall{aspect-ratio:auto}
+.ph{display:flex;align-items:flex-end;gap:16px;padding:16px 28px 10px;border-bottom:2px solid #2d3f5c}
+.ph h2{margin:0;font-size:26px;font-weight:700;color:#2d3f5c;flex:1;line-height:1.15}
+.pn{font-size:11px;color:#5b6a7d;text-align:right;white-space:nowrap}
+.pb{flex:1;padding:14px 28px 18px;display:flex;flex-direction:column;gap:12px}
+.cover{justify-content:center;align-items:flex-start;padding:60px}
+.cover h1{font-size:40px;margin:0 0 10px;color:#2d3f5c}.cover p{font-size:16px;color:#5b6a7d;margin:0}
+.kpis{display:flex;gap:14px}
+.kpi{flex:1;border:1.5px solid #2d3f5c;border-radius:4px;padding:9px 6px;text-align:center}
+.kt{font-size:13px;font-weight:700}.ks{font-size:10px;font-weight:600;color:#5b6a7d}
+.kv{font-size:30px;font-weight:700;color:#8a6d4a;margin:4px 0}
+.kp{font-size:10.5px;color:#5b6a7d}.kp b{color:#8a6d4a}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;align-items:start}
+.box h3{margin:0 0 6px;font-size:13px;text-align:center}
+table{border-collapse:collapse;width:100%}
+th{background:#2d3f5c;color:#fff;font-size:11.5px;font-weight:600;padding:6px 7px;text-align:left;border:1px solid #2d3f5c}
+td{font-size:11.5px;padding:5px 7px;border:1px solid #d6dce8;vertical-align:top}
+td.n,th.n{text-align:right}
+td.c,th.c{text-align:center}.st{white-space:nowrap}.st i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
+tfoot td{font-weight:700;border-top:2px solid #2d3f5c}
+.prose p{margin:0 0 5px}.prose p:last-child{margin:0}.prose ul,.prose ol{margin:2px 0 4px;padding-left:18px}
+.prose mark{background:#fff36b}.prose a{color:#3b24d6}
+.notes{font-size:12.5px;line-height:1.55}
+.notes h3{margin:0 0 4px;font-size:14px;color:#2d3f5c}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.two{display:grid;grid-template-columns:1.15fr 1fr;gap:22px}
+.muted{color:#5b6a7d}
+@media (max-width:800px){.pg{aspect-ratio:auto}.kpis{flex-wrap:wrap}.kpi{flex:1 1 40%}.two{grid-template-columns:1fr}}
+@media print{.bar{display:none}body{background:#fff}.pages{padding:0;gap:0;max-width:none}.pg{box-shadow:none;border-radius:0;break-after:page;aspect-ratio:auto;min-height:100vh}
+  @page{size:13.333in 7.5in;margin:8mm}thead{display:table-header-group}tr{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="bar"><span><b>{{ report.title }}</b>{% if draft %} <span class="draft">{{ draft_note or "Draft" }}</span>{% endif %}</span><button type="button" onclick="window.print()">Print / Save as PDF</button></div>
+<div class="pages">
+{% set prev_word = {"monthly": "Previous month", "weekly": "Previous week"}.get(report.kind, "Previous period") %}
+{% set total = visible|length %}
+{% for s in visible %}{% set c = s.content or {} %}
+{% set nrows = namespace(n=0) %}{% for t in (c.tables or {}).values() %}{% set nrows.n = nrows.n + t.rows|length %}{% endfor %}
+<section class="pg {% if nrows.n > 8 %}tall{% endif %}" id="{{ s.id }}" aria-label="{{ s.title.value }}">
+  <div class="ph"><h2>{{ s.title.value }}</h2><div class="pn">{% if s.child_name %}<b>{{ s.child_name }}</b><br>{% endif %}{{ report.title }}{% if p.label not in report.title %}<br>{{ p.label }}{% endif %}</div></div>
+  <div class="pb">
+    {% set ks = (c.kpis or [])|rejectattr('hidden')|list %}
+    {% if ks %}<div class="kpis">{% for k in ks %}<div class="kpi"><div class="kt">{{ k.label.value }}</div><div class="ks">{{ k.sub.value }}</div><div class="kv">{{ k.value.value }}</div><div class="kp">{{ prev_word }}: <b>{{ k.prev.value }}</b></div></div>{% endfor %}</div>{% endif %}
+
+    {% set tb = c.tables or {} %}
+    {% set small = [] %}{% for n, t in tb.items() if table_kind(n, t) == "small" %}{% set _ = small.append(n) %}{% endfor %}
+    {% if small %}<div class="grid">
+      {% for n in small %}{% set t = tb[n] %}{% set rows = t.rows|rejectattr('hidden')|list %}
+      <div class="box">{% if t.title.value %}<h3>{{ t.title.value }}</h3>{% endif %}
+        <table><thead><tr>{% for h in t.head %}<th class="{% if loop.index0 >= 1 %}n{% endif %}">{{ h.value }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in rows %}<tr>{% for cell in r.cells %}<td class="{% if loop.index0 >= 1 %}n{% endif %}">{{ cell.value }}</td>{% endfor %}</tr>{% else %}<tr><td colspan="{{ t.head|length }}" class="muted">None in this period.</td></tr>{% endfor %}</tbody>
+        {% if t.totals and rows %}<tfoot><tr>{% for v in totals_row(t) %}<td class="{% if loop.index0 >= 1 %}n{% endif %}">{{ v }}</td>{% endfor %}</tr></tfoot>{% endif %}
+        </table></div>
+      {% endfor %}
+    </div>{% endif %}
+
+    {% for n, t in tb.items() if table_kind(n, t) == "list" %}{% set rows = t.rows|rejectattr('hidden')|list %}{% set notes = table_notes(n, t) %}
+      {% if t.title.value %}<h3 style="margin:0;font-size:14px;color:#2d3f5c">{{ t.title.value }}</h3>{% endif %}
+      <table><thead><tr><th>#</th>{% for h in t.head %}<th>{{ h.value }}</th>{% endfor %}{% if notes %}<th style="width:36%">Notes</th>{% endif %}</tr></thead>
+      <tbody>{% for r in rows %}<tr><td>{{ loop.index }}</td>{% for cell in r.cells %}<td>{% if loop.first %}<b>{{ cell.value }}</b>{% else %}{{ cell.value }}{% endif %}</td>{% endfor %}{% if notes %}<td class="prose">{{ md(r.note)|safe }}</td>{% endif %}</tr>
+      {% else %}<tr><td colspan="{{ t.head|length + 2 }}" class="muted">None in this period.</td></tr>{% endfor %}</tbody></table>
+    {% endfor %}
+
+    {% for n, t in tb.items() if table_kind(n, t) == "grid" %}{% set rows = t.rows|rejectattr('hidden')|list %}
+      {% if t.title.value %}<h3 style="margin:0;font-size:14px;color:#2d3f5c">{{ t.title.value }}</h3>{% endif %}
+      <table><thead><tr>{% for h in t.head %}<th class="{% if loop.index0 >= t.status_from %}c{% endif %}">{{ h.value }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for r in rows %}<tr>{% for cell in r.cells %}{% if loop.index0 >= t.status_from %}<td class="c"><span class="st"><i style="background:{{ state_colour(t, cell.value) }}"></i>{{ cell.value }}</span></td>{% else %}<td>{{ cell.value }}</td>{% endif %}{% endfor %}</tr>
+      {% else %}<tr><td colspan="{{ t.head|length }}" class="muted">No rows.</td></tr>{% endfor %}</tbody></table>
+    {% endfor %}
+
+    {% if c.chart %}{% set ch = c.chart %}
+      <div class="{% if s.notes %}two{% endif %}">
+        <div>
+          <h3 style="margin:0 0 6px;font-size:14px;color:#2d3f5c">{{ ch.title.value }}</h3>
+          {% set leg = legend(ch) %}{% if leg and ch.type != 'table' %}<div class="legend">{% for n, col in leg %}<span><i style="background:{{ col }}"></i>{{ n }}</span>{% endfor %}</div>{% endif %}
+          {% if ch.type != 'table' %}{{ svg(ch)|safe }}{% endif %}
+          {% if ch.type == 'table' %}<table><thead><tr><th></th>{% for pc in ch.periods %}<th class="n">{{ pc.value }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for sr in ch.series|rejectattr('hidden') %}<tr><td>{{ sr.name.value }}</td>{% for v in sr['values'] %}<td class="n">{{ v.value }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endif %}
+        </div>
+        {% if s.notes %}<div class="notes prose"><h3>{{ s.notes_title }}</h3>{{ md(s.notes)|safe }}</div>{% endif %}
+      </div>
+    {% elif s.notes %}
+      <div class="notes prose">{% if s.notes_title and s.type != 'text' %}<h3>{{ s.notes_title }}</h3>{% endif %}{{ md(s.notes)|safe }}</div>
+    {% endif %}
+  </div>
+</section>
+{% else %}
+<section class="pg"><div class="pb cover"><h1>{{ report.title }}</h1><p>This report has no sections.</p></div></section>
+{% endfor %}
+</div>
+</body>
+</html>

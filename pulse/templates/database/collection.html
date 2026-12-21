@@ -1,0 +1,35 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block title %}{{ name }}{% endblock %}
+{% block subtitle %}<p class="subtitle"><a href="{{ url_for('database.index') }}">← All collections</a> · Read only, newest first.</p>{% endblock %}
+{% block content %}
+<form class="card db-filter" method="get">
+  <label for="q">Filter (MongoDB JSON)</label>
+  <div class="db-filter-row">
+    <input class="input mono" id="q" name="q" value="{{ q }}" placeholder='{"number": "12-26-INC-001"}   or   {"_id": {"$oid": "…"}}'>
+    <button class="btn btn-primary" type="submit">Find</button>
+    {% if q %}<a class="btn btn-outline" href="{{ url_for('database.collection', name=name) }}">Clear</a>{% endif %}
+  </div>
+  <span class="caption muted">Examples: {"status": "open"} · {"data.severity": "p1"} · {"created_at": {"$gte": {"$date": "2026-12-01T00:00:00Z"}}}</span>
+  {% if error %}<ul class="flash"><li class="error">{{ error }}</li></ul>{% endif %}
+</form>
+<div class="card table-card">
+  <div class="table-wrap">
+  <table class="table db-table">
+    <thead><tr><th>_id</th><th>Document</th><th class="right"></th></tr></thead>
+    <tbody>
+    {% for d in docs %}
+      <tr>
+        <td class="mono">{{ id_text(d) }}</td>
+        <td class="mono db-preview wrap">{{ preview(d) }}</td>
+        <td class="right"><a class="btn btn-outline btn-sm" href="{{ url_for('database.document', name=name, doc_id=id_text(d)) }}">View</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="3" class="muted">No documents{% if q %} match this filter{% endif %}.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "documents") }}
+</div>
+{% endblock %}

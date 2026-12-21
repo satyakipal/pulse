@@ -1,0 +1,32 @@
+{% extends "tools/_base.html" %}
+{% block content %}
+{% if upload.status == "importing" %}
+<div class="card"><h2>Import running…</h2><p class="muted">Refresh this page in a moment.</p></div>
+{% else %}
+<p class="bu-note ok"><b>Upload {{ upload.ref }} finished</b> · {{ upload.imported_at|gst('%d %b %Y, %I:%M %p') }} · by {{ upload.user_name }}</p>
+<div class="kpi-row bu-kpis">
+  <div class="card kpi-tile"><div class="kpi-label">Rows in file</div><div class="kpi-value tnum">{{ "{:,}".format(counts.total) }}</div><div class="kpi-note mono">{{ upload.filename }}</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Tickets created</div><div class="kpi-value tnum bu-ok">{{ "{:,}".format(created|length) }}</div><div class="kpi-note mono">{{ upload.first_number }} … {{ upload.last_number }}</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Duplicates · skipped</div><div class="kpi-value tnum bu-dup">{{ "{:,}".format(dup_total) }}</div><div class="kpi-note">&nbsp;</div></div>
+  <div class="card kpi-tile"><div class="kpi-label">Failed · not imported</div><div class="kpi-value tnum bu-bad">{{ "{:,}".format(fail_total) }}</div><div class="kpi-note">listed in the result file</div></div>
+</div>
+<div class="bu-grid2">
+  <div class="card table-card">
+    <h2>Created by month</h2>
+    <table class="table bu-table">
+      <thead><tr><th>Ticket month</th><th class="right">Tickets</th><th>Numbers</th></tr></thead>
+      <tbody>{% for m in months %}<tr><td>{{ m.label }}</td><td class="right tnum">{{ "{:,}".format(m.count) }}</td><td class="mono">{{ m.prefix }}-…</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>Next</h2>
+    <p class="muted">The result file lists every row of the Excel file with its ticket number, or why it was skipped.</p>
+    <div class="form-buttons">
+      <a class="btn btn-primary" href="{{ url_for('tools.report', upload_id=upload._id) }}">⬇ Download result file</a>
+      {% if ledger %}<a class="btn btn-outline" href="{{ url_for('main.menu', slug=ledger.slug) }}">Open {{ ledger.name }}</a>{% endif %}
+      <a class="btn btn-outline" href="{{ url_for('tools.new_upload') }}">New upload</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

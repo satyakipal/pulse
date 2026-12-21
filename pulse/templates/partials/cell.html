@@ -1,0 +1,29 @@
+{#- One list-table cell for a configured field. "Fit data in table space" shows the whole value. -#}
+{%- macro cell(c, raw, off=false) -%}
+{%- set fit = c.fit -%}
+{%- set colattr = (' col-off' if off else '') ~ '" data-col="' ~ c.key -%}
+{%- if c.control == "table" -%}
+  {%- set rows = table_rows(c, raw) -%}
+  <td class="{{ 'fit' if fit else '' }}{{ colattr|safe }}">
+  {%- if rows and fit and c.transpose -%}
+    <div class="fit-box fit-box-wide"><table class="mini-table"><tbody>
+      {% for col in c.columns %}{% set ci = loop.index0 %}<tr><th>{{ col.label }}</th>{% for r in rows %}<td>{{ r[ci] }}</td>{% endfor %}</tr>{% endfor %}
+    </tbody></table></div>
+  {%- elif rows and fit -%}
+    <div class="fit-box fit-box-wide"><table class="mini-table"><thead><tr>{% for col in c.columns %}<th>{{ col.label }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for r in rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  {%- elif rows -%}<span class="muted">{{ rows|length }} row{{ "" if rows|length == 1 else "s" }}</span>
+  {%- endif -%}
+  </td>
+{%- elif c.control in ("dropdown", "radio", "multiselect", "multidropdown") -%}
+  {%- set values = raw if raw is iterable and raw is not string else ([raw] if raw else []) -%}
+  <td class="{{ 'fit' if fit else '' }}{{ colattr|safe }}">{% for v in values %}<span class="chip {{ chip_class(c, v) }}">{{ display_value(dict(c, control='dropdown'), v) }}</span>{% if not loop.last %} {% endif %}{% endfor %}</td>
+{%- else -%}
+  {%- set v = display_value(c, raw) -%}
+  {#- Short values keep the column as narrow as its content; only long text wraps, at a common width. -#}
+  {%- set long = v|length > 40 -%}
+  {%- if fit -%}<td class="fit{{ colattr|safe }}">{% if v %}<div class="{{ 'fit-box' if long else 'fit-short' }}">{{ v }}</div>{% endif %}</td>
+  {%- else -%}<td class="{{ 'wrap' if long else '' }}{{ colattr|safe }}">{{ v|truncate(60) }}</td>
+  {%- endif -%}
+{%- endif -%}
+{%- endmacro -%}

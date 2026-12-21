@@ -1,0 +1,27 @@
+{% extends "tools/_rb_base.html" %}
+{% set rb_step = "choose" %}
+{% block page_name %}Report builder / New report{% endblock %}
+{% block subtitle %}<p class="subtitle">Pick the type and period. The report opens with one part per ticket type; ticket types with a saved template get their sections, run for this period.</p>{% endblock %}
+{% block content %}
+<form class="card rb-new-form" method="post" action="{{ url_for('tools.rb_new') }}" data-rb-new>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if error %}<ul class="flash"><li class="error">{{ error }}</li></ul>{% endif %}
+  <h2>Report type</h2>
+  <div class="rb-kinds">
+    {% for k, l in kinds %}
+    <label class="rb-kind"><input type="radio" name="kind" value="{{ k }}" {% if kind == k %}checked{% endif %} data-rb-kind>
+      <span><b>{{ l }}</b><span class="caption">{{ {"monthly": "A calendar month, compared with the month before.", "weekly": "Monday to Sunday, compared with the week before.", "custom": "Any dates up to one year, compared with the same length just before."}[k] }}</span></span></label>
+    {% endfor %}
+  </div>
+  <div class="rb-when">
+    <div class="field" data-rb-for="monthly"><label for="rb-month">Month</label><input class="input" id="rb-month" type="month" name="month" value="{{ form.get('month') or (p.key if p and kind == 'monthly' else '') }}"><span class="caption">Empty = last full month</span></div>
+    <div class="field" data-rb-for="weekly" hidden><label for="rb-week">Any day in the week</label><input class="input" id="rb-week" type="date" name="week" value="{{ form.get('week', '') }}"><span class="caption">Empty = last full week</span></div>
+    <div class="field" data-rb-for="custom" hidden><label for="rb-from">From</label><input class="input" id="rb-from" type="date" name="from" value="{{ form.get('from', '') }}"></div>
+    <div class="field" data-rb-for="custom" hidden><label for="rb-to">To (inclusive)</label><input class="input" id="rb-to" type="date" name="to" value="{{ form.get('to', '') }}"></div>
+  </div>
+  <p class="caption muted">There is one report per period. If the period already has a report, you go straight to it.</p>
+  {% if recent %}<p class="caption">Recent: {% for r in recent[:6] %}{% set pg = progress(r) %}<a href="{{ url_for('tools.rb_report', report_id=r._id) }}">{{ r.period.label }}</a> ({{ pg.complete }}/{{ pg.total }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+  <div class="rb-actions"><a class="btn btn-outline" href="{{ url_for('tools.rb_list') }}">Cancel</a><button class="btn btn-primary" type="submit">Open report →</button></div>
+</form>
+<script src="{{ url_for('static', filename='js/report_builder.js') }}" defer></script>
+{% endblock %}

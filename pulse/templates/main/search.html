@@ -1,0 +1,36 @@
+{% extends "layout.html" %}
+{% import "partials/modals.html" as ui with context %}
+{% block subtitle %}<p class="subtitle">{% if q %}Results for “{{ q }}”: ticket numbers and reference IDs in every year; other text in the last 6 months.{% else %}Type a record number or any word in the search box above.{% endif %}</p>{% endblock %}
+{% block actions %}{% if q %}<form method="get" class="inline-form"><input type="hidden" name="q" value="{{ q }}">{{ ui.cancel_toggle(show_cancelled, has_cancelled) }}</form>{% endif %}{% if results %}{{ ui.column_picker("search", colset) }}{% endif %}{% endblock %}
+{% block content %}
+{{ ui.search_notes(q, total, cap, capped, window, id_match, "Use a ledger menu to search older tickets.") }}
+<div class="card table-card">
+  {% if results %}
+  <div class="table-wrap">
+  <table class="table" data-cols="search">
+    <thead><tr><th>Record No</th><th data-col="type">Type</th><th data-col="title">Title</th><th data-col="status">Status</th><th data-col="owner">Owner</th><th data-col="matched">Matched in</th><th data-col="created">Created ({{ tz_label() }})</th></tr></thead>
+    <tbody>
+    {% for r in results %}
+      {% set href = url_for('main.record', screen_slug=r.screen.slug, record_id=r.rec._id, mode='view') %}
+      <tr>
+        <td class="num"><a class="mono" href="{{ href }}">{{ r.rec.number }}</a></td>
+        <td>{{ r.screen.name }}</td>
+        <td class="wrap">{{ r.title|truncate(70) }}</td>
+        <td>{% if r.status %}<span class="chip {{ r.status[1] }}">{{ r.status[0] }}</span>{% endif %}</td>
+        <td>{{ r.owner }}</td>
+        <td class="muted">{{ r.matched }}</td>
+        <td class="tnum muted">{{ r.rec.created_at|gst('%d %b %y %H:%M', false) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {{ ui.pager(page, total, page_size, "results", cap if capped else 0) }}
+  {% else %}
+  <div class="empty-state"><h2>{% if q %}No tickets match “{{ q }}” in the last 6 months{% else %}Search all records{% endif %}</h2>
+    <p class="muted">{% if q %}Ticket numbers and reference IDs are searched in every year; other text only in tickets created in the last 6 months. To search older tickets, open the ledger of the menu and pick a time frame:{% else %}Searches ticket numbers and reference IDs in every year, and every other field in the last 6 months.{% endif %}</p>
+    {% if q and ledgers %}<div class="ledger-links">{% for parent, ledger, url in ledgers %}<a class="btn btn-outline btn-sm" href="{{ url }}">{{ parent.emoji }} {{ ledger.name }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,19 @@
+# Background export worker (Excel exports longer than 100 days). Runs next to pulse.service.
+# Install to /etc/systemd/system/pulse-worker.service, then:
+#   systemctl daemon-reload && systemctl enable --now pulse-worker
+[Unit]
+Description=Pulse export worker
+After=network.target mongod.service
+
+[Service]
+Type=simple
+User=pulse
+Group=pulse
+WorkingDirectory=/opt/pulse
+Environment=PULSE_CONFIG=/etc/pulse/config.yaml
+ExecStart=/opt/pulse/.venv/bin/flask --app wsgi export-worker
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
