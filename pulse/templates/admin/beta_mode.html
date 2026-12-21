@@ -1,0 +1,39 @@
+{% extends "layout.html" %}
+{% block subtitle %}<p class="subtitle">Turn this on for a test copy of the portal. Everyone then sees a badge next to the logo and a different side bar colour, so it is never mistaken for production. The setting stays on this server only: backups and restores never carry it to another server.</p>{% endblock %}
+{% block content %}
+<form method="post" class="pm-block" data-beta-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="card">
+    <h2><span class="n">1</span> Beta mode</h2>
+    <label class="check"><input type="checkbox" name="beta" value="1" {% if cfg.beta %}checked{% endif %}><span>Mark this portal as beta</span></label>
+    <div class="field"><label for="label">Badge text</label>
+      <input class="input" id="label" name="label" value="{{ cfg.label }}" maxlength="{{ max_label }}" style="max-width: 220px" data-beta-label>
+      <span class="caption">Up to {{ max_label }} characters, for example BETA, UAT or TEST. Browser tabs start with it too.</span></div>
+  </div>
+  <div class="card">
+    <h2><span class="n">2</span> Side bar colour</h2>
+    <div class="beta-swatches" role="radiogroup" aria-label="Side bar colour">
+      {% for key, (name, swatch) in colours.items() %}
+      <label class="beta-swatch">
+        <input type="radio" name="colour" value="{{ key }}" {% if cfg.colour == key %}checked{% endif %}>
+        <span class="beta-preview env-{{ key }}" aria-hidden="true">
+          <span class="beta-preview-nav"><img src="{{ url_for('static', filename='img/pulse-mark.png') }}" alt="" width="22" height="16"><span class="env-badge" data-beta-sample>{{ cfg.label }}</span><i></i><i></i><i></i></span>
+          <span class="beta-preview-page"></span>
+        </span>
+        <span class="beta-swatch-name"><span class="dot" style="background: {{ swatch }}"></span>{{ name }}</span>
+      </label>
+      {% endfor %}
+    </div>
+  </div>
+  {% if cfg.at %}<p class="caption muted">Last changed by {{ owner_name(cfg.by) }} on {{ cfg.at|gst('%d %b %Y %I:%M %p') }}.</p>{% endif %}
+  <div class="form-buttons pm-save"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+<script>
+  (function () {
+    var input = document.querySelector("[data-beta-label]");
+    input.addEventListener("input", function () {
+      document.querySelectorAll("[data-beta-sample]").forEach(function (el) { el.textContent = input.value.trim() || "BETA"; });
+    });
+  })();
+</script>
+{% endblock %}

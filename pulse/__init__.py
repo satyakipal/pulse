@@ -119,6 +119,16 @@ def _can_feature(key: str) -> bool:
         return False
 
 
+def _env() -> dict:
+    """Beta mode (Portal Management › System › Beta mode): badge by the logo and a coloured side bar."""
+    from . import environment
+
+    try:
+        return environment.get(get_db())
+    except Exception:
+        return {"beta": False}
+
+
 def _sys_fail() -> bool:
     """Red dot on Portal Management when the last system health check found a failure."""
     from .rbac import is_super_admin
@@ -199,6 +209,7 @@ def _register_template_helpers(app: Flask) -> None:
         if not has_request_context():
             # emails built by the worker and backup services: no signed-in user, no page chrome
             return {"app_name": app.config["PULSE"]["app"]["name"], "app_version": __version__}
+        env = _env()
         nav_tree, nav_counts = [], {}
         if current_user.is_authenticated:
             from .perms import EDIT, NONE, menu_level
@@ -241,6 +252,7 @@ def _register_template_helpers(app: Flask) -> None:
             "can_ticket_reports": _can_feature("ticket_reports"),
             "admin_nav": _admin_nav(),
             "sys_fail": _sys_fail(),
+            "env": env,
         }
 
     from .records import (chip_class, display_value, file_metas, file_suffix, form_value,
