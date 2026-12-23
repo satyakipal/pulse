@@ -195,6 +195,7 @@ def tr_section(report_id, sid):
     record = db.records.find_one({"_id": oid(report["record_id"])}) or {}
     screen = tr.ticket_screen(db, record, report.get("parent_id", "")) if record else None
     choices = tr.field_choices(screen)
+    tables = tr.table_fields(screen)
     me = current_user.username
     here = url_for("tools.tr_section", report_id=report_id, sid=sid)
     if request.method == "POST":
@@ -203,7 +204,7 @@ def tr_section(report_id, sid):
             tr.remove_section(db, report, sid, me, _root())
             flash("Section “%s” deleted." % sec["name"], "success")
             return redirect(url_for("tools.tr_report", report_id=report_id))
-        tr.apply_form(sec, request.form, choices)
+        tr.apply_form(sec, request.form, choices, tables)
         anchor = ""
         state = None
         try:
@@ -275,6 +276,7 @@ def tr_section(report_id, sid):
     i = ids.index(sid)
     return render_template("tools/tr_section.html", **_ctx(
         report=report, s=sec, n=i + 1, choices=choices, labels=labels, values=values,
+        table_fields=tables, picked_columns=tr.picked_columns, csv_columns=tr.csv_columns,
         prev_id=ids[i - 1] if i else None, next_id=ids[i + 1] if i + 1 < len(ids) else None,
         max_images=tr.MAX_IMAGES, page_title="%s · %s" % (sec["name"], report.get("number", ""))))
 
