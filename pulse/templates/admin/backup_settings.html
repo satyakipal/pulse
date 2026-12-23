@@ -5,7 +5,7 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="card">
     <h2><span class="n">1</span> Schedule</h2>
-    <label class="check"><input type="checkbox" name="enabled" value="1" {% if cfg.enabled %}checked{% endif %}><span>Make backups every night</span></label>
+    <p class="caption">Automatic backups are <b>{{ "on" if cfg.enabled else "off" }}</b>. The switch is on the <a href="{{ url_for('admin.backups') }}">Status</a> page.</p>
     <div class="field"><label for="run_at">Run at ({{ tz_label() }})</label><input class="input" id="run_at" name="run_at" type="time" value="{{ cfg.run_at }}" required></div>
     <p class="caption">Daily every night. Weekly when Friday ends (covers Saturday to Friday). Monthly when the last day of the month ends. A missed run starts as soon as the pulse-backup service is back the same day.</p>
     <label class="check"><input type="checkbox" name="restore_test" value="1" {% if cfg.restore_test %}checked{% endif %}><span>Every Sunday, load the daily backup into a throwaway database and compare ticket counts</span></label>

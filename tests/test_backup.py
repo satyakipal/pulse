@@ -249,7 +249,7 @@ def test_settings_save_and_back_up_now_request(bapp, client):
     change_admin_password(client)
     page = client.get("/admin/backups/settings").get_data(as_text=True)
     res = client.post("/admin/backups/settings", data={
-        "csrf_token": csrf_from(page), "enabled": "1", "run_at": "00:00", "keep_years": "3",
+        "csrf_token": csrf_from(page), "run_at": "00:00", "keep_years": "3",
         "db_daily_days": "60", "extra": "ops@example.com, dba@example.com", "copy_to": "/mnt/dr-share/pulse",
         "restore_test": "1"}, follow_redirects=True)
     assert "Backup settings saved" in res.get_data(as_text=True)
@@ -268,6 +268,53 @@ def test_settings_save_and_back_up_now_request(bapp, client):
         done = bk.tick(bapp)                                                 # the service picks it up
         assert done and done[0]["manual"] and done[0]["status"] == "ok"
         assert bk.worker_alive(get_db())
+
+
+def test_switch_automatic_backups_off_and_on(bapp, client, monkeypatch):
+    from pulse import readiness, timefmt
+
+    from .conftest import login
+
+    now = timefmt.now_local().replace(hour=9, minute=0)
+    monkeypatch.setattr(timefmt, "now_local", lambda: now)
+    change_admin_password(client)
+    page = client.get("/admin/backups").get_data(as_text=True)
+    assert 'aria-checked="true"' in page                                     # on by default
+    with bapp.app_context():
+        assert bk.settings(get_db())["enabled"] is True
+
+    def switch(c, on, page):
+        return c.post("/admin/backups/switch", data={"csrf_token": csrf_from(page), "on": on}, follow_redirects=True)
+
+    other = bapp.test_client()
+    login(other, "editor1", "Editor#2026x")
+    res = other.post("/admin/backups/switch", data={"csrf_token": csrf_from(other.get("/").get_data(as_text=True)),
+                                                    "on": "0"})
+    assert res.status_code in (302, 403)
+    with bapp.app_context():
+        assert bk.settings(get_db())["enabled"] is True                      # an editor cannot switch it
+
+    page = switch(client, "0", page).get_data(as_text=True)
+    assert 'aria-checked="false"' in page and "Switched off by" in page
+    with bapp.app_context():
+        assert bk.tick(bapp) is None and get_db().backup_runs.count_documents({}) == 0
+        checks = {r["name"]: r["status"] for r in readiness.checks(bapp)}
+        assert checks["Nightly schedule"] == "FAIL"
+        bk.request(get_db(), "run", "admin")
+        assert bk.tick(bapp)[0]["manual"]                                    # Back up now still works
+
+    form = client.get("/admin/backups/settings").get_data(as_text=True)      # saving Settings leaves the switch alone
+    client.post("/admin/backups/settings", data={"csrf_token": csrf_from(form), "run_at": "00:00",
+                                                 "keep_years": "3", "db_daily_days": "60"})
+    with bapp.app_context():
+        assert bk.settings(get_db())["enabled"] is False
+    assert client.post("/admin/backups/switch", data={"csrf_token": csrf_from(page), "on": "x"}).status_code == 400
+
+    res = switch(client, "1", page).get_data(as_text=True)
+    assert 'aria-checked="true"' in res and "it starts now" in res
+    with bapp.app_context():
+        runs = bk.tick(bapp)
+        assert runs and not runs[0].get("manual") and runs[0]["name"] == now.date().isoformat()
 
 
 def test_cli_run_list_verify_restore_dry_run(bapp):

@@ -4,7 +4,16 @@
 {% if not ov.alive %}
 <div class="card bk-alert" role="status"><b>The backup service is not running.</b> Backups and the buttons below need it. On the server: <span class="mono">systemctl enable --now pulse-backup</span> (set-up steps are in <span class="mono">deploy/pulse-backup.service</span>).</div>
 {% endif %}
-{% if not ov.cfg.enabled %}<div class="card bk-alert" role="status"><b>Nightly backups are switched off</b> in <a href="{{ url_for('admin.backup_settings') }}">Settings</a>. Back up now still works.</div>{% endif %}
+{% set on = ov.cfg.enabled %}
+<form method="post" action="{{ url_for('admin.backup_switch') }}" class="card bk-switch{{ '' if on else ' bk-alert' }}"{% if on %} data-confirm="Switch off automatic backups? No daily, weekly or monthly backup is made until you switch them on again. Existing backups are kept."{% endif %}>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="on" value="{{ '0' if on else '1' }}">
+  <button class="switch" type="submit" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-labelledby="bk-switch-name"><i></i></button>
+  <div>
+    <b><span id="bk-switch-name">Automatic backups</span>: {{ "On" if on else "Off" }}</b>
+    <div class="caption">{% if on %}Daily, weekly and monthly backups are made by themselves.{% else %}No daily, weekly or monthly backup is being made. Existing backups are kept, and Back up now still works.{% endif %}
+    {% if ov.cfg.enabled_at %}Switched {{ "on" if on else "off" }} by {{ owner_name(ov.cfg.enabled_by) }} on {{ ov.cfg.enabled_at|gst('%d %b %Y %I:%M %p') }}.{% endif %}</div>
+  </div>
+</form>
 {% if ov.disk.low %}<div class="card bk-alert" role="status"><b>Less than 20% of the disk is free.</b> Add disk space, or shorten the keep limits in Settings.</div>{% endif %}
 
 <div class="bk-head">
@@ -31,7 +40,7 @@
     {% if ov.next_run and ov.next_due %}<div class="kpi-value bk-small">Due now</div>
     {% elif ov.next_run %}<div class="kpi-value bk-small">{{ ov.next_run.strftime('%d %b %I:%M %p') }}</div>
     {% set nd = ov.next_run.date() %}<div class="kpi-note">Daily{% if nd.weekday() == 5 %} + Weekly (Friday ended){% endif %}{% if nd.day == 1 %} + Monthly{% endif %}</div>
-    {% else %}<div class="kpi-value bk-small">Off</div><div class="kpi-note">Switched off in Settings.</div>{% endif %}
+    {% else %}<div class="kpi-value bk-small">Off</div><div class="kpi-note">Automatic backups are switched off.</div>{% endif %}
   </div>
   <div class="card kpi-tile">
     <div class="kpi-label">Last restore test</div>
