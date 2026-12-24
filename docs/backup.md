@@ -70,6 +70,14 @@ Every backup holds a full database copy, structure JSON, Excel per ticket type, 
 (hard-linked when unchanged) and config.yaml, plus manifest.json with checksums. Keep: 3 years;
 daily database copies 60 days (weekly and monthly copies keep 3 years).
 
+## Switching automatic backups off and on
+
+Portal Management › Backups › Status has an **Automatic backups** switch (Super Admin only, on by
+default). Off stops the daily, weekly and monthly backups; existing backups are kept, and Back up now
+and `flask backup run` still work. While it is off, the Status page shows a red notice and System
+health and `check-ready` report a failure. Switching it on after today's run time makes today's
+backup straight away; nights missed while it was off are not made up.
+
 ## Recovery
 
 See Portal Management › Backups › Recovery, or `RESTORE.md` in the backup folder.

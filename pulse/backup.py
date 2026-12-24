@@ -117,10 +117,20 @@ def save_settings(db, form, by: str, root: str) -> Dict:
         if copy_to in ("/", root) or copy_to.startswith(root + os.sep) or root.startswith(copy_to + os.sep):
             raise BackupError("The off-server copy must be a different folder, outside the backup folder "
                               "(for example a network share mounted at /mnt/dr-share/pulse).")
-    doc = {"enabled": form.get("enabled") == "1", "run_at": run_at, "keep_years": years, "db_daily_days": db_days,
+    doc = {"run_at": run_at, "keep_years": years, "db_daily_days": db_days,
            "recipients": sorted(set(form.getlist("recipients"))), "extra": list(dict.fromkeys(extra)),
            "copy_to": copy_to, "restore_test": form.get("restore_test") == "1", "by": by, "saved_at": utcnow()}
     db.settings.update_one({"_id": SETTINGS_ID}, {"$set": doc}, upsert=True)
+    return settings(db)
+
+
+def set_enabled(db, app_cfg: Dict, on: bool, by: str) -> Dict:
+    """The on/off switch on Backups > Status. Off stops the nightly daily, weekly and monthly backups;
+    Back up now, verify and restore keep working, and existing backups stay."""
+    if on != bool(settings(db).get("enabled")):
+        db.settings.update_one({"_id": SETTINGS_ID},
+                               {"$set": {"enabled": on, "enabled_by": by, "enabled_at": utcnow()}}, upsert=True)
+        write_status(db, app_cfg)
     return settings(db)
 
 

@@ -50,6 +50,30 @@ def backup_now():
     return redirect(url_for("admin.backups"))
 
 
+@bp.route("/backups/switch", methods=["POST"])
+@role_required(SUPER_ADMIN)
+def backup_switch():
+    from .. import sysinfo
+
+    value = request.form.get("on")
+    if value not in ("0", "1"):
+        abort(400)
+    db = get_db()
+    bk.set_enabled(db, _cfg(), value == "1", current_user.username)
+    if value == "1":
+        due = bk.overview(db, _cfg())["next_due"]
+        flash("Automatic backups are on. %s" % ("Today's backup has not run yet, so it starts now."
+                                                if due else "The next one runs at the usual time."), "success")
+    else:
+        flash("Automatic backups are off. No daily, weekly or monthly backup is made until you switch them on again.",
+              "info")
+    try:  # the red dot in the side bar: no nightly run refreshes it while backups are off
+        sysinfo.health(current_app, db)
+    except Exception:
+        current_app.logger.exception("System health check after the backup switch failed")
+    return redirect(url_for("admin.backups"))
+
+
 @bp.route("/backups/history")
 @role_required(SUPER_ADMIN)
 def backup_history():

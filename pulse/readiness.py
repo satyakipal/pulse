@@ -160,7 +160,7 @@ def checks(app, deep: bool = False) -> List[Dict]:
         add(B, "Free disk", FAIL if du["free_ratio"] < 0.10 else (WARN if du["low"] else PASS),
             "%s free of %s (%d%%)" % (bk.human(du["free"]), bk.human(du["total"]), du["free_ratio"] * 100))
     add(B, "Nightly schedule", PASS if bcfg.get("enabled") else FAIL,
-        ("on at %s %s" % (bcfg["run_at"], "GST")) if bcfg.get("enabled") else "switched off in Backups › Settings")
+        ("on at %s %s" % (bcfg["run_at"], "GST")) if bcfg.get("enabled") else "switched off in Backups › Status")
     to = bk.recipients(db, bcfg)
     add(B, "Backup email list", PASS if to else WARN, "%d address(es)" % len(to) if to else "nobody chosen")
     if bcfg.get("copy_to"):
@@ -180,7 +180,8 @@ def checks(app, deep: bool = False) -> List[Dict]:
         except (KeyError, ValueError):
             age = 1e9
         add(B, "Latest backup", PASS if age < 26 else FAIL,
-            "%s, %.0f h ago%s" % (newest["rel"], age, "" if age < 26 else ": nightly backups are not running"))
+            "%s, %.0f h ago%s" % (newest["rel"], age, "" if age < 26 else (
+                ": nightly backups are not running" if bcfg.get("enabled") else ": nightly backups are switched off")))
         if last and last.get("status") == "failed":
             add(B, "Last run", FAIL, "failed: %s" % last.get("error", ""))
         elif last and last.get("status") == "warning":
