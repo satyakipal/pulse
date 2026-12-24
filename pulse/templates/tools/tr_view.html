@@ -65,7 +65,8 @@ figcaption{font-size:11px;color:#5b6a7d;margin-top:4px}
   {% endif %}
   {% for s in doc.sections %}
   <h2>{% if style == "pulse" %}<span class="n">{{ loop.index if not one else (report.sections|map(attribute='id')|list).index(s.id) + 1 }}</span>{% else %}{{ loop.index if not one else (report.sections|map(attribute='id')|list).index(s.id) + 1 }}&#160;&#160;{% endif %}{{ s.title }}{% if s.state != "complete" %}<span class="draft">not complete</span>{% endif %}</h2>
-    {% if s.fields %}<table class="kv"><tbody>{% for k, v in s.fields %}<tr><th scope="row">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    {% for b in s.fields %}{% if b.kind == "table" %}<h3>{{ b.title }}</h3><table><thead><tr>{% for h in b.head %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for r in b["rows"] %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>
+    {% else %}<table class="kv"><tbody>{% for k, v in b["rows"] %}<tr><th scope="row">{{ k }}</th><td>{{ v }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endfor %}
     {% for p in s.paragraphs %}{% if p.title %}<h3>{{ p.title }}</h3>{% endif %}<div class="prose">{{ md(p.text)|safe }}</div>{% endfor %}
     {% for im in s.images %}<figure class="{{ 'half' if im.width == 'half' }}"><img src="{{ url_for('tools.tr_image', report_id=report._id, iid=im.id) }}" alt="{{ im.caption }}">{% if im.caption %}<figcaption>{{ im.caption }}</figcaption>{% endif %}</figure>{% endfor %}
     {% for t in s.tables %}{% if t.title %}<h3>{{ t.title }}</h3>{% endif %}<table><thead><tr>{% for h in t.head %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for r in t.rows %}<tr>{% for v in r %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endfor %}

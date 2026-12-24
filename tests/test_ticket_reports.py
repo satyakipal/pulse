@@ -207,3 +207,65 @@ def test_fields_are_read_live_from_every_screen_of_the_ticket_type(data, app):
         labels = [l for _, l in tr.field_choices(tr.ticket_screen(db, rec, rep["parent_id"]))]
         assert "Vendor Ticket" in labels and "Timeline" in labels
         assert "Vendor Ticket" in [l for _, l in tr.field_choices(tr.ticket_screen(db, rec))]
+
+
+def test_table_columns_picked_and_ordered(data, app, tmp_path):
+    """Table fields and CSV tables print the ticked columns, in the order picked, in every output."""
+    from docx import Document
+
+    from pulse.screens import ScreenRepository, clean_columns
+
+    with app.test_request_context():
+        db = get_db()
+        parent = data["parent"]
+        rec = tr.find_ticket(db, str(parent["_id"]), "11-26-IM-003")
+        own = db.screens.find_one({"_id": rec["screen_id"]})
+        ScreenRepository(db).save_field(own, {
+            "tab_id": own["tabs"][0]["id"], "label": "Affected parts", "control": "table",
+            "columns": clean_columns(["Service", "Impact", "Team"], [""] * 3, ["text"] * 3, [""] * 3, [])})
+        rep = tr.create(db, parent, rec, "editor1")
+        screen = tr.ticket_screen(db, rec, rep["parent_id"])
+        tables, choices = tr.table_fields(screen), tr.field_choices(screen)
+        key = next(k for k, f in tables.items() if f["label"] == "Affected parts")
+        db.records.update_one({"_id": rec["_id"]}, {"$set": {"data." + key: [
+            {"service": "Billing", "impact": "Full", "team": "Core"}, {"service": "SMS", "impact": "", "team": "Msg"}]}})
+        sec = tr.add_section(db, rep, "Summary", "Summary", "editor1")
+        t = tr.add_table(sec, "Flows", "f.csv", b"A,B,C\n1,2,3\n")
+
+        def form(cols, csv_cols):
+            return MultiDict([("fields_shown", "1"), ("fields", "title"), ("fields", key), ("fields", "severity"),
+                              ("fields_order", "title,%s,severity" % key), ("tc_%s_shown" % key, "1"),
+                              ("cc_%s_shown" % t["id"], "1")] + [("tc_" + key, c) for c in cols]
+                             + [("cc_" + t["id"], c) for c in csv_cols])
+
+        def saved():
+            tr.store_section(db, rep, sec, "editor1")
+            return tr.printable(db, tr.get(db, rep["_id"]))
+
+        tr.apply_form(sec, form(["service", "impact", "team"], "012"), choices, tables)
+        assert not sec["table_cols"] and not t["cols"]            # everything, so new columns show too
+        assert saved()["sections"][0]["fields"][1]["rows"][1] == ["SMS", "", "Msg"]     # blanks keep their place
+        tr.apply_form(sec, form(["team", "service", "nope"], ["2", "0", "9", "x"]), choices, tables)
+        doc = saved()
+        rows, table, rest = doc["sections"][0]["fields"]
+        assert rows["rows"][0][0] == "Title" and rest["rows"][0][0] == "Severity"       # chosen field order kept
+        assert table["head"] == ["Team", "Service"] and table["rows"] == [["Core", "Billing"], ["Msg", "SMS"]]
+        assert doc["sections"][0]["tables"][0]["rows"] == [["3", "1"]]
+        for style in ("pulse", "formal"):
+            assert build(doc, "pdf", style, str(tmp_path))[:5] == b"%PDF-"
+            d = Document(io.BytesIO(build(doc, "docx", style, str(tmp_path))))
+            got = [[[c.text for c in r.cells] for r in x.rows] for x in d.tables]
+            assert [["Team", "Service"], ["Core", "Billing"], ["Msg", "SMS"]] in got
+            assert [["C", "A"], ["3", "1"]] in got
+        tr.apply_form(sec, form([], []), choices, tables)         # none ticked: the choice stays
+        assert sec["table_cols"][key] == ["team", "service"] and t["cols"] == [2, 0]
+        # a template carries the choice; a CSV with another layout finds its columns by header
+        tpl, _ = tr.save_template(db, tr.get(db, rep["_id"]), "T", "editor1")
+        s2 = tr.from_template(tpl, screen)[0]
+        assert s2["table_cols"][key] == ["team", "service"]
+        for x in (tr.replace_table(s2, s2["tables"][0]["id"], "g.csv", b"C,X,A\n3,9,1\n"),
+                  tr.replace_table(sec, t["id"], "g.csv", b"C,X,A\n3,9,1\n")):
+            assert tr.csv_printed(x)["head"] == ["C", "A"] and tr.csv_printed(x)["rows"] == [["3", "1"]]
+        # picked columns that no longer exist: back to all
+        sec["table_cols"][key] = ["gone"]
+        assert len(tr.picked_columns(sec, tables[key])) == 3

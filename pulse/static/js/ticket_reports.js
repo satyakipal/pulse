@@ -118,6 +118,8 @@
         var li = list.querySelector('[data-key="' + cb.value + '"]');
         if (cb.checked && !li) list.appendChild(chip(cb.value, cb.getAttribute("data-label")));
         if (!cb.checked && li) li.remove();
+        var cols = form.querySelector('[data-cols-for="' + cb.value + '"]');
+        if (cols) cols.hidden = !cb.checked;
         sync();
       });
     });
@@ -130,4 +132,23 @@
       form.dispatchEvent(new Event("change"));
     });
   }
+
+  // columns of a table field or CSV table: ticked ones are sent in the order they stand here
+  form.querySelectorAll("[data-tr-cols]").forEach(function (box) {
+    var warn = box.querySelector("[data-col-msg]");
+    box.addEventListener("change", function (e) {
+      var none = !box.querySelector("input[type=checkbox]:checked");
+      if (none) e.target.checked = true;
+      warn.textContent = none ? "A table needs at least one column." : "";
+      e.target.closest("li").classList.toggle("off", !e.target.checked);
+    });
+    box.addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      var li = b.closest("li"), up = b.hasAttribute("data-chip-up"), other = up ? li.previousElementSibling : li.nextElementSibling;
+      if (!other) return;
+      li.parentNode.insertBefore(up ? li : other, up ? other : li);
+      b.focus();
+      form.dispatchEvent(new Event("change"));
+    });
+  });
 })();

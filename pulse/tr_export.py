@@ -138,6 +138,15 @@ def _pdf_table(pdf: _PDF, st: Dict, head: List[str], rows: List[List[str]], widt
     pdf.ln(4)
 
 
+def _pdf_table_title(pdf: _PDF, text: str) -> None:
+    if pdf.get_y() > pdf.h - 45:      # keep the title with the table's first rows
+        pdf.add_page()
+    pdf.set_font("Inter", "B", 10)
+    pdf.set_text_color(*INK)
+    pdf.multi_cell(0, 5.5, text, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+
+
 def _pdf_image(pdf: _PDF, path: str, im: Dict) -> None:
     if not os.path.exists(path):
         return
@@ -173,8 +182,12 @@ def build_pdf(doc: Dict, style: str, upload_root: str) -> bytes:
         pdf.cell(0, 6, "This report has no sections yet.")
     for n, s in enumerate(doc["sections"], 1):
         _pdf_heading(pdf, st, n, s["title"], style)
-        if s["fields"]:
-            _pdf_table(pdf, st, [], [[k, v] for k, v in s["fields"]], widths=(34, 66), key_col=True)
+        for b in s["fields"]:
+            if b["kind"] == "table":
+                _pdf_table_title(pdf, b["title"])
+                _pdf_table(pdf, st, b["head"], b["rows"])
+            else:
+                _pdf_table(pdf, st, [], b["rows"], widths=(34, 66), key_col=True)
         for p in s["paragraphs"]:
             if p.get("title"):
                 pdf.set_font("Inter", "B", 10.5)
@@ -190,10 +203,7 @@ def build_pdf(doc: Dict, style: str, upload_root: str) -> bytes:
             _pdf_image(pdf, image_path(upload_root, report, im), im)
         for t in s["tables"]:
             if t.get("title"):
-                pdf.set_font("Inter", "B", 10)
-                pdf.set_text_color(*INK)
-                pdf.multi_cell(0, 5.5, t["title"], new_x="LMARGIN", new_y="NEXT")
-                pdf.ln(1)
+                _pdf_table_title(pdf, t["title"])
             _pdf_table(pdf, st, t["head"], t["rows"] or [[""] * len(t["head"])])
         pdf.ln(2)
     return bytes(pdf.output())
@@ -294,6 +304,30 @@ def _cell_text(cell, text: str, bold=False, color=None, size=9) -> None:
         r.font.color.rgb = RGBColor(*color)
 
 
+def _docx_table_title(d, text: str) -> None:
+    from docx.shared import Pt
+
+    p = d.add_paragraph()
+    p.paragraph_format.keep_with_next = True
+    r = p.add_run(text)
+    r.bold, r.font.size = True, Pt(10.5)
+
+
+def _docx_table(d, st: Dict, head: List[str], rows: List[List[str]]) -> None:
+    t = d.add_table(rows=1, cols=len(head))
+    _borders(t, st["line"])
+    hdr = t.rows[0]
+    _repeat_header(hdr)
+    for i, hv in enumerate(head):
+        _shade(hdr.cells[i], st["accent"])
+        _cell_text(hdr.cells[i], hv, bold=True, color=st["head_fg"])
+    for rv in rows:
+        cells = t.add_row().cells
+        for i, v in enumerate(rv[:len(head)]):
+            _cell_text(cells[i], v)
+    d.add_paragraph()
+
+
 def build_docx(doc: Dict, style: str, upload_root: str) -> bytes:
     from docx import Document
     from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -359,10 +393,15 @@ def build_docx(doc: Dict, style: str, upload_root: str) -> bytes:
         r.font.color.rgb = RGBColor(*(st["accent"] if style == "pulse" else st["title"]))
         if style == "formal":
             _rule(h, st["line"])
-        if s["fields"]:
+        for b in s["fields"]:
+            if b["kind"] == "table":
+                _docx_table_title(d, b["title"])
+                _docx_table(d, st, b["head"], b["rows"])
+                continue
             t = d.add_table(rows=0, cols=2)
             _borders(t, st["line"])
-            for k, v in s["fields"]:
+            t.columns[0].width, t.columns[1].width = int(width * 0.34), int(width * 0.66)
+            for k, v in b["rows"]:
                 row = t.add_row()
                 _shade(row.cells[0], st["key_bg"])
                 _cell_text(row.cells[0], k, bold=True, color=st["key_fg"])
@@ -395,22 +434,8 @@ def build_docx(doc: Dict, style: str, upload_root: str) -> bytes:
                 r.italic, r.font.size, r.font.color.rgb = True, Pt(8.5), RGBColor(*MUTE)
         for tb in s["tables"]:
             if tb.get("title"):
-                p = d.add_paragraph()
-                p.paragraph_format.keep_with_next = True
-                r = p.add_run(tb["title"])
-                r.bold, r.font.size = True, Pt(10.5)
-            t = d.add_table(rows=1, cols=len(tb["head"]))
-            _borders(t, st["line"])
-            hdr = t.rows[0]
-            _repeat_header(hdr)
-            for i, hv in enumerate(tb["head"]):
-                _shade(hdr.cells[i], st["accent"])
-                _cell_text(hdr.cells[i], hv, bold=True, color=st["head_fg"])
-            for rv in tb["rows"]:
-                cells = t.add_row().cells
-                for i, v in enumerate(rv[:len(tb["head"])]):
-                    _cell_text(cells[i], v)
-            d.add_paragraph()
+                _docx_table_title(d, tb["title"])
+            _docx_table(d, st, tb["head"], tb["rows"])
     foot = sec.footer.paragraphs[0]
     r = foot.add_run("Pulse · Ticket report %s" % report.get("number", ""))
     r.font.size, r.font.color.rgb = Pt(8), RGBColor(*MUTE)

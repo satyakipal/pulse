@@ -2,7 +2,8 @@
 written section by section.
 
 Every section has the same parts, printed in this order: a name (in Pulse) and a title (printed),
-fields of the ticket (current values, as a two-column table), paragraphs (each with a title,
+fields of the ticket (current values, as a two-column table; a field that is itself a table prints
+as a table with the columns picked for it), paragraphs (each with a title,
 Markdown text), images (pasted or uploaded, each with a caption) and tables (from CSV files).
 A section is marked complete on its own; the report can be marked complete once every section is.
 One report per ticket. A report's structure can be saved as a template for the next ticket of
@@ -121,12 +122,49 @@ def field_value(screen: Optional[dict], record: dict, key: str) -> str:
     return display_value(f, v)
 
 
-def field_rows(db, report: dict, sec: Dict) -> List[Tuple[str, str]]:
-    """(label, value) for the section's fields, from the ticket as it is now."""
+def field_rows(db, report: dict, sec: Dict, with_keys: bool = False) -> List[Tuple]:
+    """(label, value) for the section's fields, from the ticket as it is now; (key, label, value) with_keys."""
     record = db.records.find_one({"_id": oid(report["record_id"])}) or {}
     screen = ticket_screen(db, record, report.get("parent_id", "")) if record else None
     labels = dict(field_choices(screen))
-    return [(labels.get(k, k), field_value(screen, record, k)) for k in sec.get("fields", []) if k in labels]
+    rows = [(k, labels[k], field_value(screen, record, k)) for k in sec.get("fields", []) if k in labels]
+    return rows if with_keys else [r[1:] for r in rows]
+
+
+def table_fields(screen: Optional[dict]) -> Dict[str, dict]:
+    """The ticket type's fields that are tables themselves, by key."""
+    return {f["key"]: f for f in (ScreenRepository.fields(screen) if screen else [])
+            if f["control"] == "table" and f.get("columns")}
+
+
+def picked_columns(sec: Dict, field: dict) -> List[dict]:
+    """The columns a table field prints, in the section's order. Nothing picked (or every picked
+    column is gone from the field) = all of them, so columns added later show too."""
+    by_key = {c["key"]: c for c in field["columns"]}
+    return [by_key[k] for k in (sec.get("table_cols") or {}).get(field["key"], []) if k in by_key] or field["columns"]
+
+
+def field_blocks(db, report: dict, sec: Dict) -> List[Dict]:
+    """The section's fields as printed, in the chosen order: runs of (label, value) rows, with
+    table fields that have data as tables of their own in between."""
+    from .records import table_rows
+
+    record = db.records.find_one({"_id": oid(report["record_id"])}) or {}
+    tables = table_fields(ticket_screen(db, record, report.get("parent_id", ""))) if record else {}
+    labels_values = field_rows(db, report, sec, with_keys=True)
+    out: List[Dict] = []
+    for key, label, value in labels_values:
+        rows = []
+        if key in tables:
+            cols = picked_columns(sec, tables[key])
+            rows = table_rows(dict(tables[key], columns=cols), (record.get("data") or {}).get(key))
+        if rows:
+            out.append({"kind": "table", "title": label, "head": [c["label"] for c in cols], "rows": rows})
+        elif out and out[-1]["kind"] == "rows":
+            out[-1]["rows"].append((label, value))
+        else:
+            out.append({"kind": "rows", "rows": [(label, value)]})
+    return out
 
 
 # ------------------------------------------------------------------ reports
@@ -307,7 +345,7 @@ def ensure_indexes(db) -> None:
 
 
 # ------------------------------------------------------------------ editing a section from its form
-def apply_form(sec: Dict, form, choices: List[Tuple[str, str]]) -> None:
+def apply_form(sec: Dict, form, choices: List[Tuple[str, str]], tables: Optional[Dict[str, dict]] = None) -> None:
     if "name" in form:
         sec["name"] = (form.get("name") or "").strip()[:120] or sec["name"]
     if "title" in form:
@@ -318,6 +356,15 @@ def apply_form(sec: Dict, form, choices: List[Tuple[str, str]]) -> None:
         order = [k for k in (form.get("fields_order") or "").split(",") if k in picked]
         sec["fields"] = list(dict.fromkeys(order + [k for k in sec.get("fields", []) if k in picked]
                                            + [k for k in allowed if k in picked]))
+    for key, f in (tables or {}).items():
+        if "tc_%s_shown" % key in form:         # ticked columns arrive in the order shown on the page
+            every = [c["key"] for c in f["columns"]]
+            cols = [k for k in dict.fromkeys(form.getlist("tc_" + key)) if k in every]
+            saved = sec.setdefault("table_cols", {})
+            if cols == every:
+                saved.pop(key, None)
+            elif cols:                          # none ticked: keep what was there
+                saved[key] = cols
     for p in sec.get("paragraphs", []):
         pre = "p_%s_" % p["id"]
         if pre + "title" in form:
@@ -333,6 +380,11 @@ def apply_form(sec: Dict, form, choices: List[Tuple[str, str]]) -> None:
     for t in sec.get("tables", []):
         if "t_%s_title" % t["id"] in form:
             t["title"] = (form.get("t_%s_title" % t["id"]) or "").strip()[:200]
+        if t.get("head") and "cc_%s_shown" % t["id"] in form:
+            every = [str(i) for i in range(len(t["head"]))]
+            cols = [int(i) for i in dict.fromkeys(form.getlist("cc_%s" % t["id"])) if i in every]
+            if cols:
+                t["cols"] = [] if cols == list(range(len(every))) else cols
 
 
 def add_paragraph(sec: Dict) -> Dict:
@@ -440,6 +492,16 @@ def parse_csv(data: bytes) -> Tuple[List[str], List[List[str]]]:
     return head, body
 
 
+def csv_columns(t: Dict) -> List[int]:
+    """Positions of the CSV columns that print, in order (none picked = all, as in the file)."""
+    return [i for i in t.get("cols") or [] if i < len(t["head"])] or list(range(len(t["head"])))
+
+
+def csv_printed(t: Dict) -> Dict:
+    idx = csv_columns(t)
+    return dict(t, head=[t["head"][i] for i in idx], rows=[[r[i] for i in idx] for r in t["rows"]])
+
+
 def add_table(sec: Dict, title: str, filename: str, data: bytes) -> Dict:
     head, rows = parse_csv(data)
     t = {"id": new_id(), "title": (title or "").strip()[:200], "head": head, "rows": rows, "file": (filename or "")[:160]}
@@ -451,7 +513,12 @@ def replace_table(sec: Dict, table_id: str, filename: str, data: bytes) -> Dict:
     t = next((x for x in sec.get("tables", []) if x["id"] == table_id), None)
     if not t:
         raise ReportError("That table is no longer in this section.")
-    t["head"], t["rows"] = parse_csv(data)
+    old, cols = t.get("head") or [], t.get("cols") or []
+    head, rows = parse_csv(data)
+    if head != old:                 # another layout: find the picked columns again by their header
+        want = [old[i] for i in cols if i < len(old)] if old else t.get("want") or []
+        t["cols"] = list(dict.fromkeys(head.index(h) for h in want if h in head))
+    t["head"], t["rows"] = head, rows
     t["file"] = (filename or "")[:160]
     return t
 
@@ -469,7 +536,8 @@ def get_template(db, template_id) -> Optional[dict]:
 
 
 def save_template(db, report: dict, name: str, by: str) -> Tuple[dict, bool]:
-    """The report's structure: sections (name, title, fields), paragraph titles and table titles.
+    """The report's structure: sections (name, title, fields), paragraph titles, table titles and
+    the columns picked for tables (CSV columns by their header).
     Text, images and CSV data are not kept. A template with the same name is replaced."""
     name = (name or "").strip()[:120]
     if not name:
@@ -478,7 +546,10 @@ def save_template(db, report: dict, name: str, by: str) -> Tuple[dict, bool]:
         raise ReportError("Add a section first: the template keeps the report's sections.")
     secs = [{"name": s["name"], "title": s.get("title", ""), "fields": list(s.get("fields", [])),
              "paragraphs": [p.get("title", "") for p in s.get("paragraphs", [])],
-             "tables": [t.get("title", "") for t in s.get("tables", [])]} for s in report["sections"]]
+             "table_cols": dict(s.get("table_cols") or {}),
+             "tables": [t.get("title", "") for t in s.get("tables", [])],
+             "csv_cols": [[t["head"][i] for i in csv_columns(t)] if t.get("cols") and t.get("head")
+                          else t.get("want") or [] for t in s.get("tables", [])]} for s in report["sections"]]
     q = {"parent_id": report["parent_id"], "name_lower": name.lower()}
     old = db.tr_templates.find_one(q)
     doc = db.tr_templates.find_one_and_update(
@@ -498,7 +569,10 @@ def from_template(tpl: dict, screen: Optional[dict]) -> List[Dict]:
         s = _section(x.get("name", ""), x.get("title", ""))
         s["fields"] = [k for k in x.get("fields", []) if k in allowed]
         s["paragraphs"] = [{"id": new_id(), "title": t, "text": ""} for t in x.get("paragraphs", [])]
-        s["tables"] = [{"id": new_id(), "title": t, "head": [], "rows": [], "file": ""} for t in x.get("tables", [])]
+        s["table_cols"] = dict(x.get("table_cols") or {})
+        want = x.get("csv_cols") or []
+        s["tables"] = [{"id": new_id(), "title": t, "head": [], "rows": [], "file": "",
+                        "want": want[i] if i < len(want) else []} for i, t in enumerate(x.get("tables", []))]
         out.append(s)
     return out
 
@@ -511,10 +585,10 @@ def printable(db, report: dict, only: Optional[str] = None) -> dict:
         if only and s["id"] != only:
             continue
         secs.append({"id": s["id"], "title": s.get("title") or s["name"], "state": s.get("state", "todo"),
-                     "fields": field_rows(db, report, s),
+                     "fields": field_blocks(db, report, s),
                      "paragraphs": [p for p in s.get("paragraphs", []) if (p.get("title") or p.get("text", "").strip())],
                      "images": s.get("images", []),
-                     "tables": [t for t in s.get("tables", []) if t.get("head")]})
+                     "tables": [csv_printed(t) for t in s.get("tables", []) if t.get("head")]})
     return {"report": report, "sections": secs, "made_at": timefmt.fmt(utcnow(), "%d %b %Y", with_label=False)}
 
 
